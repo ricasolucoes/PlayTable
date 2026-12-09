@@ -24,10 +24,12 @@
 - [x] **Moldura do Reversi e de Damas em retalhos** — o topo da moldura e o feltro ficavam no mesmo plano e brigavam no depth buffer; o feltro desceu 4 mm e a moldura subiu 8 mm
 - [x] **Botões do rodapé vazando da tela** (`shared/BaseGame.gd`) — a faixa de baixo descontava a margem de dentro da própria altura; o "Jogar de novo" do 21 saía da tela de vez em quando (o teste M6 falhava intermitente também na `master`)
 - [x] **Teste do painel de regras dependia do idioma da máquina** (`tests/gdscript/integration/test_rolagem.gd`) — em espanhol a regra do gamão cabe inteira na tela e o teste falhava por não ter o que rolar; agora fixa `pt_BR` pelo `LocaleManager` antes de montar a cena e devolve o idioma anterior no `after_each`
+- [x] **Dominó com a orientação da pedra copiada na cena** (`games/domino/DominoGame.gd`) — o jogador e a IA tinham cada um a sua conta inline para virar a pedra, e `DominoRules.orient_tile_for_side`, a que a suíte cobria, não era chamada por ninguém. As duas jogadas passam por `assentar_pedra()`, que chama a regra; teste pela cena nas duas pontas e guarda contra a cópia voltar. Era o último resto do achado *Regras duplicadas* da v0.4.0
 
 ### 🔧 Técnico
 
 - [x] **Capturas no próprio aparelho** (`core/debug/DeviceShots.gd`) — com `--device-shots` (ou `Documents/device_shots.flag`) o app percorre as 31 telas, grava um PNG de cada em `Documents/device_shots/` e sai; com o gatilho `probe`, `MaterialProbe.gd` desenha um material por vez para achar o que o Metal não compila
+- [x] **Os seis achados da v0.4.0 conferidos no código atual** — cinco já estavam resolvidos em versões anteriores e seguiam com `- [ ]`; agora marcados com a versão e o commit que os resolveu. Testes novos pela cena onde só a regra solta era testada: a cor do curinga da IA do UNO (jogado da mão e comprado, com desempate fixo) e o Quatro em Linha do toque na coluna até a vitória, conferindo que a ficha para no furo desenhado para ela
 
 ---
 
@@ -401,12 +403,12 @@
 
 **Achados registrados, ainda sem decisão:**
 
-- [ ] **Regras duplicadas e código morto** — `TicTacToeRules.gd`, `ConnectFourRules.gd` e `MemoryRules.gd` não são referenciados por ninguém: as cenas têm a própria cópia das regras. `DominoGame` repete a orientação da pedra inline em dois lugares em vez de chamar `DominoRules.orient_tile_for_side`. Enquanto as duas versões existirem, os testes cobrem as duas — no Jogo da Velha, um teste compara as 6.561 posições possíveis para travar a divergência
-- [ ] **IA do Uno joga com a cor fixa** — `UnoRules.pick_best_color_for_hand` implementa a heurística de maioria que o teste Python cobria, mas `UnoLikeGame` não a chama: ao jogar um curinga, a IA fixa `active_color` em azul (ou vermelho, no caminho de comprar-e-jogar)
-- [ ] **`ConnectFourAI` promete minimax e não entrega** — o cabeçalho diz *"minimax with alpha-beta pruning"*; o código é vencer/bloquear/aleatório, sem poda e sem a preferência pela coluna central que o `ConnectFourRules` tem
-- [ ] **Tabuleiro do Quatro em Linha desenhado de cabeça para baixo** — `ConnectFourGame._make_move` calcula `visual_row = (ROWS - 1) - row` apoiado num comentário que diz *"logic row 0 is bottom"*, mas `drop_piece` preenche do índice 5 para o 0, então a linha 0 é o topo. A primeira ficha de cada coluna é desenhada em cima e a pilha cresce para baixo
-- [ ] **Nomes dos jogos nunca são traduzidos** — o `GameCatalog` aponta para chaves `GAME_DESC_*` que não existem no `translations.csv`, enquanto o CSV traz 16 chaves `GAME_*` com o nome de cada jogo que ninguém consome: `MenuTabuleiro` e `MenuCartas` montam o botão com `game.title`, texto fixo em português
-- [ ] **`KlondikeRules.can_place_on_foundation` não confere o naipe na fundação vazia** — aceita qualquer ás em qualquer uma das quatro. Só não vira bug porque `KlondikeGame` confere `card.suit == req_suit` antes de chamar
+- [x] **Regras duplicadas e código morto** — *Jogo da Velha e Memória resolvidos na v0.5.0 (`4470448`, `f0d1fdd`), Quatro em Linha na v0.5.0 (`8e3df06`); a orientação do Dominó em [Unreleased]* — `TicTacToeRules.gd`, `ConnectFourRules.gd` e `MemoryRules.gd` não são referenciados por ninguém: as cenas têm a própria cópia das regras. `DominoGame` repete a orientação da pedra inline em dois lugares em vez de chamar `DominoRules.orient_tile_for_side`. Enquanto as duas versões existirem, os testes cobrem as duas — no Jogo da Velha, um teste compara as 6.561 posições possíveis para travar a divergência
+- [x] **IA do Uno joga com a cor fixa** — *resolvido na v0.5.0 (`195bcc9`); teste pela cena em [Unreleased]* — `UnoRules.pick_best_color_for_hand` implementa a heurística de maioria que o teste Python cobria, mas `UnoLikeGame` não a chama: ao jogar um curinga, a IA fixa `active_color` em azul (ou vermelho, no caminho de comprar-e-jogar)
+- [x] **`ConnectFourAI` promete minimax e não entrega** — *resolvido na v0.7.0 (`4494b52`), negamax com poda alfa-beta* — o cabeçalho diz *"minimax with alpha-beta pruning"*; o código é vencer/bloquear/aleatório, sem poda e sem a preferência pela coluna central que o `ConnectFourRules` tem
+- [x] **Tabuleiro do Quatro em Linha desenhado de cabeça para baixo** — *resolvido na v0.5.0 (`195bcc9`); teste do toque à vitória em [Unreleased]* — `ConnectFourGame._make_move` calcula `visual_row = (ROWS - 1) - row` apoiado num comentário que diz *"logic row 0 is bottom"*, mas `drop_piece` preenche do índice 5 para o 0, então a linha 0 é o topo. A primeira ficha de cada coluna é desenhada em cima e a pilha cresce para baixo
+- [x] **Nomes dos jogos nunca são traduzidos** — *resolvido na v0.7.0 (`977aa1f`)* — o `GameCatalog` aponta para chaves `GAME_DESC_*` que não existem no `translations.csv`, enquanto o CSV traz 16 chaves `GAME_*` com o nome de cada jogo que ninguém consome: `MenuTabuleiro` e `MenuCartas` montam o botão com `game.title`, texto fixo em português
+- [x] **`KlondikeRules.can_place_on_foundation` não confere o naipe na fundação vazia** — *resolvido na v0.5.0 (`195bcc9`)* — aceita qualquer ás em qualquer uma das quatro. Só não vira bug porque `KlondikeGame` confere `card.suit == req_suit` antes de chamar
 
 ## [v0.3.0 (2026-08-23)](https://github.com/ricasolucoes/PlayTable/compare/v0.2.1...v0.3.0)
 
