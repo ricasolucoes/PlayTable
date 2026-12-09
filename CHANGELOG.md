@@ -23,6 +23,7 @@
 - [x] **A mão do UNO saía cortada**, **a tabela do Pôquer cobria o status**, **o Memória cortava a última fileira e mostrava 0/8 com 10 pares**, **o botão de modo do General caía em cima do status** e **a barra da Spider cortava os rótulos**
 - [x] **Moldura do Reversi e de Damas em retalhos** — o topo da moldura e o feltro ficavam no mesmo plano e brigavam no depth buffer; o feltro desceu 4 mm e a moldura subiu 8 mm
 - [x] **Botões do rodapé vazando da tela** (`shared/BaseGame.gd`) — a faixa de baixo descontava a margem de dentro da própria altura; o "Jogar de novo" do 21 saía da tela de vez em quando (o teste M6 falhava intermitente também na `master`)
+- [x] **Teste do painel de regras dependia do idioma da máquina** (`tests/gdscript/integration/test_rolagem.gd`) — em espanhol a regra do gamão cabe inteira na tela e o teste falhava por não ter o que rolar; agora fixa `pt_BR` pelo `LocaleManager` antes de montar a cena e devolve o idioma anterior no `after_each`
 
 ### 🔧 Técnico
 

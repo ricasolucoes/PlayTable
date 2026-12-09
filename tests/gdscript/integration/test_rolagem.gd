@@ -22,13 +22,23 @@ const UNO := "res://games/unolike/UnoLikeGame.tscn"
 ## GUT ocupa parte da janela e roubaria o toque de quem esta sendo medido.
 var _tela: SubViewport = null
 
+## O idioma ligado antes do teste. Quem troca devolve pelo `after_each`, que
+## roda mesmo quando o teste sai no meio.
+var _idioma_antes: String = ""
+
 
 func before_each() -> void:
+	_idioma_antes = LocaleManager.current_locale
 	_tela = SubViewport.new()
 	_tela.size = Vector2i(720, 1280)
 	_tela.handle_input_locally = true
 	_tela.gui_embed_subwindows = false
 	add_child_autofree(_tela)
+
+
+func after_each() -> void:
+	if LocaleManager.current_locale != _idioma_antes:
+		LocaleManager.set_locale(_idioma_antes)
 
 
 func _dentro(no: Node) -> Node:
@@ -320,6 +330,12 @@ func test_a_mao_cheia_do_uno_rola_de_lado() -> void:
 func test_o_painel_de_regras_rola_no_dedo() -> void:
 	# A regra do gamao nao cabe numa tela de telefone, e cortar a regra pela
 	# metade e pior do que nao te-la.
+	#
+	# Isso vale em portugues e em ingles: 1004 px de regra para 952 de painel.
+	# Em espanhol o texto e mais curto, cabe inteiro (880 px) e nao ha o que
+	# rolar -- sem idioma fixo o teste falhava em aparelho em espanhol. O painel
+	# traduz ao ser montado, por isso a troca vem antes da cena.
+	LocaleManager.set_locale("pt_BR")
 	var jogo := await _montar("res://games/gamao/BackgammonGame.tscn")
 	jogo.show_rules()
 	await wait_process_frames(3)
