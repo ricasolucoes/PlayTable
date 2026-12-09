@@ -88,7 +88,8 @@ platform :ios do
     review_notes_path = File.join(PROJECT_ROOT, "fastlane/metadata/review_information/notes.txt")
     review_notes = File.read(review_notes_path).strip
     recording_reference = ENV.fetch("IOS_REVIEW_RECORDING_REFERENCE", "").strip
-    if ENV.fetch("IOS_SUBMIT_FOR_REVIEW", "false").casecmp("true").zero? && recording_reference.empty?
+    submit_for_review = ENV.fetch("IOS_SUBMIT_FOR_REVIEW", "false").casecmp("true").zero?
+    if submit_for_review && recording_reference.empty?
       UI.user_error!("IOS_REVIEW_RECORDING_REFERENCE must point to the physical-device recording before submitting for review")
     end
     review_notes += "\n\nPhysical-device recording reference: #{recording_reference}" unless recording_reference.empty?
@@ -96,7 +97,13 @@ platform :ios do
       UI.user_error!("App Review notes exceed Apple's 4000-byte limit")
     end
 
-    attachment_path = File.join(PROJECT_ROOT, "fastlane/metadata/review_information/playtable_review_demo.mp4")
+    attachment_path = File.join(PROJECT_ROOT, "fastlane/metadata/review_information/playtable_review_demo_latest_ios.mp4")
+    if submit_for_review && !File.file?(attachment_path)
+      UI.user_error!("A new physical-device recording for the latest supported iOS must be added before submitting for review")
+    end
+    if submit_for_review && review_notes.include?("A replacement recording on the latest supported iOS has not been uploaded.")
+      UI.user_error!("Update App Review notes to describe the new recording before submitting for review")
+    end
 
     deliver(
       api_key: playtable_app_store_connect_api_key,
@@ -106,7 +113,7 @@ platform :ios do
       screenshots_path: File.join(PROJECT_ROOT, "fastlane/screenshots"),
       skip_metadata: false,
       skip_screenshots: false,
-      submit_for_review: ENV.fetch("IOS_SUBMIT_FOR_REVIEW", "false") == "true",
+      submit_for_review: submit_for_review,
       automatic_release: ENV.fetch("IOS_AUTOMATIC_RELEASE", "true") == "true",
       force: true,
       run_precheck_before_submit: false,
@@ -123,7 +130,7 @@ platform :ios do
         add_id_info_tracks_action: false,
         add_id_info_tracks_install: false,
         content_rights_has_rights: true,
-        content_rights_contains_third_party_content: false,
+        content_rights_contains_third_party_content: true,
         export_compliance_uses_encryption: ENV.fetch("IOS_EXPORT_COMPLIANCE_USES_ENCRYPTION").casecmp("true").zero?,
         export_compliance_is_exempt: ENV.fetch("IOS_EXPORT_COMPLIANCE_IS_EXEMPT").casecmp("true").zero?,
         export_compliance_contains_proprietary_cryptography: false,

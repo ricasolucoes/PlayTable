@@ -1,7 +1,7 @@
 PlayTable — App Review Information
 
 1. Screen recording
-Before submitting this build, attach a recording made on a physical iPhone running the latest supported iOS. It starts on the Home Screen, launches PlayTable, opens the catalog, starts a game, plays a turn, returns to the menu, and opens Settings. With two devices it may also show a local Wi-Fi match. There is no account creation, sign-in, account deletion, user-generated content, reporting/blocking, or paid feature.
+The attached video is an earlier iPhone 11 / iOS 18.x walkthrough. It begins on the iPhone Home Screen, opens PlayTable, shows the game catalog, and demonstrates gameplay. It does not open Settings or demonstrate a two-device Wi-Fi match. A replacement recording on the latest supported iOS has not been uploaded.
 
 2. Purpose and target audience
 PlayTable is a free collection of 22 classic board, card, and logic games for casual players and families. It provides a private tabletop experience without registration, advertising, subscription, or internet access for the core games. Rules, AI opponents, local statistics, and settings run on the device.
@@ -16,7 +16,7 @@ Single-player uses the bundled Godot runtime and local device storage. Local mul
 The app functions the same worldwide. The only variation is the selected interface language: Brazilian Portuguese, English, or Spanish. Catalog, rules, price (free), privacy behavior, and features are the same worldwide. Local matches require the same Wi-Fi; internet matches require access to RicaGames.
 
 6. Regulated industry and third-party material
-PlayTable is not a regulated service. It contains traditional game mechanics, no real-money gambling or wagering, and no medical, financial, or age-restricted service. There is no user-generated content or protected third-party media/brand. Code and content are original, procedural, owned, or covered by project licenses; source code is MIT-licensed. No authorization credentials are needed.
+PlayTable is not a regulated service. It contains traditional game mechanics, no real-money gambling or wagering, and no medical, financial, or age-restricted service. There is no user-generated content or third-party game brand. The app includes Noto fonts under the SIL Open Font License 1.1; source code is MIT-licensed. No authorization credentials are needed.
 
 Additional review answers
 - Accounts: none; there is no registration, login, profile, or deletion flow, so no demo credentials are needed.
@@ -24,3 +24,5 @@ Additional review answers
 - Paid content: none; there are no in-app purchases, subscriptions, ads, or paywalls.
 - Business model: general consumer app, not restricted to a business or employee group.
 - Screenshots: actual PlayTable menu and active gameplay in each listed language.
+
+Current attachment: playtable_review_demo.mp4 (iPhone 11 / iOS 18.x; menu, catalog, and gameplay).

@@ -30,6 +30,7 @@
 
 - [x] **Capturas no próprio aparelho** (`core/debug/DeviceShots.gd`) — com `--device-shots` (ou `Documents/device_shots.flag`) o app percorre as 31 telas, grava um PNG de cada em `Documents/device_shots/` e sai; com o gatilho `probe`, `MaterialProbe.gd` desenha um material por vez para achar o que o Metal não compila
 - [x] **Os seis achados da v0.4.0 conferidos no código atual** — cinco já estavam resolvidos em versões anteriores e seguiam com `- [ ]`; agora marcados com a versão e o commit que os resolveu. Testes novos pela cena onde só a regra solta era testada: a cor do curinga da IA do UNO (jogado da mão e comprado, com desempate fixo) e o Quatro em Linha do toque na coluna até a vitória, conferindo que a ficha para no furo desenhado para ela
+- [x] **Ficha da App Store revisada** (`fastlane/`, `export_presets.cfg`) — marketing aponta para o repositório no GitHub e suporte para o contato da RicaSoluções, nos três idiomas; as notas da revisão descrevem o vídeo anexado hoje (iPhone 11, iOS 18) e citam as fontes Noto sob a SIL OFL 1.1, cuja licença (`shared/assets/fonts/OFL.txt`) passa a ir no pacote; `content_rights_contains_third_party_content` vira `true`. Com `IOS_SUBMIT_FOR_REVIEW=true`, o envio para a revisão para com erro enquanto faltar a gravação nova (`playtable_review_demo_latest_ios.mp4`) ou as notas ainda falarem da antiga
 
 ---
 
