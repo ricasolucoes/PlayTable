@@ -234,6 +234,35 @@ func test_a_pilha_cresce_do_fundo_para_o_topo() -> void:
 		"a segunda ficha da coluna e desenhada acima da primeira")
 
 
+## Do toque a vitoria, pela cena: o botao da coluna c joga na coluna c, a ficha
+## para no furo que o BoardBack desenha para (linha, coluna), a pilha sobe a
+## partir do fundo e quatro em pe fecham a partida.
+func test_toque_desenho_e_vitoria_concordam_sobre_linha_e_coluna() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	jogo.vs_ai = false
+	await wait_process_frames(2)
+	var botoes: Array = jogo.col_buttons_container.get_children().filter(
+		func(b): return not b.is_queued_for_deletion())
+	assert_eq(botoes.size(), COLS, "um botao por coluna")
+
+	# Vermelho empilha na coluna 0, amarelo na 1; o quarto vermelho vence.
+	for col in [0, 1, 0, 1, 0, 1, 0]:
+		botoes[col].pressed.emit()
+		await wait_seconds(0.9)
+
+	for r in range(ROWS - 4, ROWS):
+		var peca = jogo.piece_instances.get(Vector2i(r, 0))
+		assert_not_null(peca, "ficha na linha %d da coluna 0" % r)
+		if peca != null:
+			var furo := Vector2(0 * jogo.CELL_SIZE + jogo.CELL_SIZE * 0.5,
+				r * jogo.CELL_SIZE + jogo.CELL_SIZE * 0.5)
+			assert_almost_eq(peca.position, furo, Vector2(0.5, 0.5),
+				"a ficha (%d, 0) para no furo desenhado para ela" % r)
+	assert_eq(jogo.board.get_cell(ROWS - 4, 0), 1, "a quarta vermelha esta acima das outras tres")
+	assert_eq(jogo.board.get_cell(ROWS - 5, 0), 0, "nada acima da quarta")
+	assert_true(jogo.game_over, "quatro em pe fecham a partida")
+
+
 # ------------------------------------------------------------- ConnectFourAI
 #
 # A IA antiga enxergava zero lances a frente: vencer agora, bloquear a vitoria
