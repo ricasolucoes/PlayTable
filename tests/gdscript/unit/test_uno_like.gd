@@ -259,6 +259,51 @@ func test_pick_best_color_com_mao_vazia_devolve_uma_cor_valida() -> void:
 		"mao vazia ainda devolve cor jogavel, nunca curinga")
 
 
+## Prepara a cena com a IA so podendo jogar o curinga.
+func _mesa_para_o_curinga_da_ia(mao_ia: Array) -> Node:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	jogo.discard_pile.clear()
+	jogo.discard_pile.push(_numero(7, VERMELHO))
+	jogo.active_color = VERMELHO
+	jogo.ai_hand.clear()
+	for c in mao_ia:
+		jogo.ai_hand.add(c)
+	jogo.is_player_turn = false
+	return jogo
+
+
+## A cor do curinga da IA sai da mao que sobrou, pela cena de verdade.
+##
+## `pick_best_color_for_hand` existia e era testada sozinha enquanto a cena
+## fixava azul (ou vermelho, no caminho de comprar-e-jogar). Os testes acima nao
+## pegavam isso porque nao passavam pelo `_play_ai_turn`.
+func test_o_curinga_da_ia_pela_cena_pede_a_cor_que_a_mao_tem_mais() -> void:
+	var jogo = _mesa_para_o_curinga_da_ia([
+		_acao(13, CURINGA, "wild"), _numero(1, VERDE), _numero(4, VERDE), _numero(2, AMARELO)])
+	jogo._play_ai_turn()
+	assert_eq(jogo.discard_pile.peek().color_type, CURINGA, "a IA jogou o curinga")
+	assert_eq(jogo.active_color, VERDE, "verde e a cor que mais sobrou na mao")
+
+
+func test_o_curinga_comprado_pela_ia_tambem_pede_a_cor_da_mao() -> void:
+	var jogo = _mesa_para_o_curinga_da_ia([_numero(3, AMARELO), _numero(8, AMARELO), _numero(5, AZUL)])
+	jogo.draw_pile.cards.clear()
+	jogo.draw_pile.add_card(_acao(13, CURINGA, "wild"))
+	jogo._play_ai_turn()
+	assert_eq(jogo.discard_pile.peek().color_type, CURINGA, "a IA comprou e jogou o curinga")
+	assert_eq(jogo.active_color, AMARELO, "amarelo e a cor que mais sobrou na mao")
+
+
+## Empate e decidido pela ordem fixa vermelho, azul, verde, amarelo: a mesma mao
+## pede sempre a mesma cor.
+func test_empate_no_curinga_da_ia_e_deterministico() -> void:
+	for _rodada in range(3):
+		var jogo = _mesa_para_o_curinga_da_ia([
+			_acao(13, CURINGA, "wild"), _numero(1, AMARELO), _numero(2, AZUL)])
+		jogo._play_ai_turn()
+		assert_eq(jogo.active_color, AZUL, "azul vem antes de amarelo no desempate")
+
+
 # --------------------------------------------------------------------- UnoAI
 #
 # A IA antiga era `playable_indices.pick_random()`. Ela guardava o +2 para o
