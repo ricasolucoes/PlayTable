@@ -298,29 +298,28 @@ func _on_btn_play_left_pressed() -> void:
 func _on_btn_play_right_pressed() -> void:
 	_play_player_tile("right")
 
+## Encosta a pedra na ponta `side` da corrente e atualiza aquela ponta.
+##
+## Quem decide se a pedra vira e `DominoRules.orient_tile_for_side`. O jogador e
+## a IA tinham cada um a sua copia inline dessa conta, e a regra que a suite
+## exercitava nao era chamada por nenhum dos dois.
+func assentar_pedra(tile: Dictionary, side: String) -> void:
+	var r := DominoRules.orient_tile_for_side(tile, side, left_end, right_end)
+	if side == "left":
+		board_chain.push_front(r["oriented_tile"])
+	else:
+		board_chain.push_back(r["oriented_tile"])
+	left_end = r["new_left_end"]
+	right_end = r["new_right_end"]
+
+
 func _play_player_tile(side: String) -> void:
 	if selected_tile_idx < 0: return
 	var tile = player_hand.pop_at(selected_tile_idx)
 	selected_tile_idx = -1
 	consecutive_passes = 0
 	
-	if side == "left":
-		if tile["b"] == left_end:
-			board_chain.push_front(tile)
-			left_end = tile["a"]
-		else:
-			var flipped := {"a": tile["b"], "b": tile["a"]}
-			board_chain.push_front(flipped)
-			left_end = flipped["a"]
-	else:
-		if tile["a"] == right_end:
-			board_chain.push_back(tile)
-			right_end = tile["b"]
-		else:
-			var flipped := {"a": tile["b"], "b": tile["a"]}
-			board_chain.push_back(flipped)
-			right_end = flipped["b"]
-			
+	assentar_pedra(tile, side)
 	_render_table_tiles_3d()
 	_update_ui()
 	
@@ -376,23 +375,7 @@ func _play_ai_turn() -> void:
 		var tile = ai_hand.pop_at(t_idx)
 		consecutive_passes = 0
 		
-		if side == "left":
-			if tile["b"] == left_end:
-				board_chain.push_front(tile)
-				left_end = tile["a"]
-			else:
-				var flipped := {"a": tile["b"], "b": tile["a"]}
-				board_chain.push_front(flipped)
-				left_end = flipped["a"]
-		else:
-			if tile["a"] == right_end:
-				board_chain.push_back(tile)
-				right_end = tile["b"]
-			else:
-				var flipped := {"a": tile["b"], "b": tile["a"]}
-				board_chain.push_back(flipped)
-				right_end = flipped["b"]
-				
+		assentar_pedra(tile, side)
 		_render_table_tiles_3d()
 		set_status(tr("DOMINO_AI_PLAYED") % tr("DOMINO_SIDE_LEFT" if side == "left" else "DOMINO_SIDE_RIGHT"))
 		

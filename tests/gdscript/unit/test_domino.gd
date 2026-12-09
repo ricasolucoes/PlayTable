@@ -124,6 +124,38 @@ func test_distribuicao_inicial_da_cena() -> void:
 	assert_eq(jogo.right_end, jogo.board_chain[0]["b"], "ponta direita")
 
 
+## A cena encosta a pedra pela regra, e nao por uma copia inline dela.
+##
+## O jogador e a IA tinham cada um a sua conta de virar a pedra, e
+## `orient_tile_for_side`, que e o que os testes acima cobrem, nao era chamada
+## por ninguem.
+func test_a_cena_assenta_a_pedra_pela_regra_nas_duas_pontas() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	jogo.board_chain.clear()
+	jogo.board_chain.append({"a": 6, "b": 2})
+	jogo.left_end = 6
+	jogo.right_end = 2
+
+	jogo.assentar_pedra({"a": 6, "b": 4}, "left")
+	assert_eq(jogo.board_chain[0], {"a": 4, "b": 6}, "virada para o 6 encostar no 6")
+	assert_eq(jogo.left_end, 4, "a ponta esquerda passa a ser o 4")
+	assert_eq(jogo.right_end, 2, "a direita nao mexe")
+
+	jogo.assentar_pedra({"a": 5, "b": 2}, "right")
+	assert_eq(jogo.board_chain[jogo.board_chain.size() - 1], {"a": 2, "b": 5},
+		"virada para o 2 encostar no 2")
+	assert_eq(jogo.right_end, 5, "a ponta direita passa a ser o 5")
+	assert_eq(jogo.board_chain.size(), 3, "duas pedras somadas a de abertura")
+
+
+func test_a_cena_nao_tem_copia_propria_da_orientacao() -> void:
+	var codigo := FileAccess.get_file_as_string("res://games/domino/DominoGame.gd")
+	assert_false(codigo.contains('{"a": tile["b"], "b": tile["a"]}'),
+		"virar a pedra e trabalho de DominoRules.orient_tile_for_side")
+	assert_true(codigo.contains("DominoRules.orient_tile_for_side"),
+		"a cena chama a regra")
+
+
 func test_nenhuma_pedra_aparece_duas_vezes_na_distribuicao() -> void:
 	for _partida in range(5):
 		var jogo = add_child_autofree(GameScene.instantiate())
