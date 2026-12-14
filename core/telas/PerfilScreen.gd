@@ -21,6 +21,7 @@ extends Control
 ## precisariam ser refeitos a cada conquista nova.
 
 const ABAS := ["overview", "quests", "achievements", "mastery", "collection"]
+const CASINO_UI := preload("res://core/telas/CasinoUI.gd")
 const ABA_KEYS := {
 	"overview": "PROFILE_TAB_OVERVIEW",
 	"quests": "PROFILE_TAB_QUESTS",
@@ -44,6 +45,7 @@ func _ready() -> void:
 		vp.size_changed.connect(_atualizar_safe_area)
 	_atualizar_cabecalho()
 	_trocar_aba("overview")
+	WalletService.changed.connect(_atualizar_cabecalho)
 	if GameEventBus:
 		GameEventBus.quest_progressed.connect(_on_mudou_quest)
 		GameEventBus.achievement_unlocked.connect(_on_mudou_str)
@@ -140,8 +142,15 @@ func _voltar() -> void:
 
 ## O Voltar do aparelho: sobe para o menu principal.
 func voltar_do_aparelho() -> bool:
+	if CASINO_UI.dismiss_panel(self):
+		return true
 	_voltar()
 	return true
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and CASINO_UI.dismiss_panel(self):
+		get_viewport().set_input_as_handled()
 
 
 func _trocar_aba(aba: String) -> void:
@@ -213,6 +222,8 @@ func _atualizar_cabecalho() -> void:
 	if int(r["freezes"]) > 0:
 		rodape.add_child(UIKit.rotulo("❄ %d" % r["freezes"], UIKit.FONTE_MIUDA, UIKit.TEXTO_FRACO))
 	_cabecalho.add_child(rodape)
+	if WalletService.is_available() and WalletService.is_healthy():
+		_cabecalho.add_child(CASINO_UI.balance(self))
 
 
 # --------------------------------------------------------------------- resumo

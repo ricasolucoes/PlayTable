@@ -206,11 +206,10 @@ func _on_mode_selected(index: int) -> void:
 	if index < 0 or index >= SUIT_COUNTS.size() or daily_mode:
 		return
 	current_suit_count = SUIT_COUNTS[index]
-	_start_new_game()
+	restart_game()
 
 
 func _on_daily_pressed() -> void:
-	play_click()
 	if daily_mode:
 		daily_mode = false
 		current_suit_count = 4
@@ -218,7 +217,7 @@ func _on_daily_pressed() -> void:
 		daily_mode = true
 		daily_date = Time.get_date_string_from_system()
 		current_suit_count = 1 + (absi(hash(daily_date)) % 4)
-	_start_new_game()
+	restart_game()
 
 
 func _on_tableau_pressed(col: int) -> void:

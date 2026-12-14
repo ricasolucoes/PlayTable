@@ -10,6 +10,7 @@ Aqui você encontra a listagem detalhada de todos os jogos previstos, seus está
 
 | Documento | Descrição |
 | :--- | :--- |
+| [Cassino e carteira](server/cassino.md) | Roleta, serviço de mesas, integração com o Gestão do RicaGames e testes. |
 | [Catálogo Completo de Jogos e Estágios](CATALOGO_JOGOS.md) | Lista exaustiva de todos os jogos possíveis (Recomendações, Cartas, Tabuleiro, Brasileiros), regras, stack recomendada e status atual de cada um. |
 | [Estágios e Roadmap de Desenvolvimento](ESTAGIOS_E_ROADMAP.md) | Cronograma de implementação, fases da esteira de produção e a ordem estratégica recomendada de execução. |
 | [Arquitetura e Stacks (Godot vs Flutter)](ARQUITETURA_E_STACK.md) | Estrutura modular (`core/`, `shared/`, `games/`), isolamento de regras de negócio, persistência local e guia de escolha de engine por tipo de jogo. |

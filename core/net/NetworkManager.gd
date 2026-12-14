@@ -145,9 +145,21 @@ func rooms() -> Array:
 
 # --------------------------------------------------------------------- sala
 
+## A rede só pode abrir as mesmas cenas oferecidas pelo lobby. Um jogo solo,
+## inclusive um simulador bloqueado, nunca é destino de anúncio ou RPC.
+static func _network_game(id: String) -> GameDefinition:
+	for game in GameCatalog.get_net_games():
+		if GameCatalog.game_id_of(game) == id:
+			return game
+	return null
+
+
 ## Abre uma sala na rede local para `p_game_id` e passa a responder a quem
 ## procura. Quem entrar comeca a partida nos dois aparelhos.
 func host(p_game_id: String) -> bool:
+	if _network_game(p_game_id) == null:
+		failed.emit("NET_ERROR_HOST")
+		return false
 	leave()
 	var enet := ENetMultiplayerPeer.new()
 	var erro := enet.create_server(PORT, 1)
@@ -205,6 +217,9 @@ func stop_scan() -> void:
 ## e o socket so abre depois, no endereco que a resposta trouxer. Sem servidor,
 ## termina em ONLINE_UNAVAILABLE sem atrapalhar o resto do aplicativo.
 func connect_online(p_game_id: String, code: String = "") -> void:
+	if (code.is_empty() or not p_game_id.is_empty()) and _network_game(p_game_id) == null:
+		failed.emit("NET_ERROR_JOIN")
+		return
 	leave()
 	transport = Transport.RELAY
 	game_id = p_game_id
@@ -283,6 +298,9 @@ func _on_sala_respondida(resultado: int, codigo_http: int, _cabecalhos: PackedSt
 	room_code = str(dados.get("code", room_code))
 	if dados.get("game", "") != "":
 		game_id = str(dados["game"])
+		if _network_game(game_id) == null:
+			_falhar("NET_ERROR_JOIN")
+			return
 	room_ready.emit(room_code)
 	_abrir_socket(endereco)
 
@@ -409,12 +427,15 @@ func _rpc_restart() -> void:
 
 
 func _comecar() -> void:
+	var def := _network_game(game_id)
+	if def == null:
+		_falhar("NET_ERROR_JOIN")
+		return
 	_fechar_udp()
 	set_process(false)
 	_set_state(State.CONNECTED)
 	match_started.emit(game_id)
-	var def := GameCatalog.find_by_id(game_id)
-	if def != null and SceneManager != null:
+	if SceneManager != null:
 		SceneManager.goto_scene(def.scene_path)
 
 
@@ -563,7 +584,7 @@ static func parse_beacon(texto: String) -> Dictionary:
 		return {}
 	if int(partes[1]) != PROTOCOL:
 		return {}
-	if partes[2] == "" or GameCatalog.find_by_id(partes[2]) == null:
+	if _network_game(partes[2]) == null:
 		return {}
 	return {"game_id": partes[2], "name": partes[3]}
 

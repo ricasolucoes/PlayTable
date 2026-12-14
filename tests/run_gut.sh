@@ -30,6 +30,15 @@ echo "Godot: $GODOT_BIN ($(godot_version "$GODOT_BIN"))"
 # 9.3.0 (Godot 4.3) sobrevivendo a migracao para a 4.6, onde ele nem carrega:
 # o 9.3.0 declara `class_name Logger`, que na 4.6 e uma classe nativa.
 "$REPO_ROOT/tests/install_gut.sh"
+"$REPO_ROOT/scripts/build_casino.sh"
+
+# Os testes de partida escrevem JSON, backup, carteira e fila de sincronização.
+# O perfil descartável também isola os testes quando o jogo está aberto.
+TEST_HOME="$(mktemp -d)"
+trap 'rm -rf "$TEST_HOME"' EXIT
+export HOME="$TEST_HOME" CFFIXED_USER_HOME="$TEST_HOME" XDG_DATA_HOME="$TEST_HOME/data"
+unset PLAYTABLE_CASINO_URL PLAYTABLE_TOKEN PLAYTABLE_DEVICE_KEY
+SAIDA="$TEST_HOME/gut.log"
 
 # O GUT registra class_names proprios; sem importar, o gut_cmdln.gd aborta.
 # Trocar de versao da engine tambem invalida o cache, por isso o carimbo.
@@ -46,7 +55,7 @@ echo "Godot: $GODOT_BIN ($(godot_version "$GODOT_BIN"))"
 STAMP="$REPO_ROOT/.godot/.gut_import_stamp"
 CLASSES="$(grep -rHE '^class_name ' "$REPO_ROOT/core" "$REPO_ROOT/games" "$REPO_ROOT/shared" \
 	--include='*.gd' 2>/dev/null | sort | shasum | cut -d' ' -f1)"
-WANT="$(godot_version "$GODOT_BIN")|$(cat "$REPO_ROOT/addons/gut/.gut_version" 2>/dev/null || echo none)|$CLASSES"
+WANT="$(godot_version "$GODOT_BIN")|$(cat "$REPO_ROOT/addons/gut/.gut_version" 2>/dev/null || echo none)|$CLASSES|$(shasum "$REPO_ROOT/core/i18n/translations.csv" | cut -d' ' -f1)"
 if [[ ! -f "$STAMP" || "$(cat "$STAMP")" != "$WANT" ]]; then
 	echo "Importando recursos (engine ou GUT mudaram)..."
 	"$GODOT_BIN" --headless --path "$REPO_ROOT" --import >/dev/null 2>&1 || true
@@ -58,44 +67,6 @@ fi
 # "Ignoring script ... because it does not extend GutTest", um aviso no meio da
 # saida, e segue com os outros. O arquivo some da suite sem ninguem notar --
 # aconteceu com test_table_item_3d.gd, que sumiu por um `:=` que nao inferia.
-# A suite roda contra o mesmo `user://` do jogo instalado nesta maquina: quem
-# joga aqui tem perfil, XP, fila do Play Games e degrau de dificuldade
-# gravados nele. Varios testes terminam partida de verdade -- e fim de partida
-# grava. Guardar o arquivo antes e devolver depois e o que impede a suite de
-# mexer no progresso de quem esta jogando.
-#
-# Fica no shell, e nao em `before_each`, porque assim vale para os 30 arquivos
-# de teste de uma vez, inclusive os que ainda nao existem.
-USER_DIR="$HOME/Library/Application Support/user_data"
-if [[ "$(uname)" != "Darwin" ]]; then
-	USER_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/godot/app_userdata/user_data"
-fi
-# Os tres arquivos que o SaveManager conhece: o unificado de hoje
-# (save_data.cfg) e os dois legados que ele migra na primeira abertura. Guardar
-# so o config.save, como era, deixava a suite gravar no perfil de verdade
-# desde que o save virou um ConfigFile so.
-SAVE_ARQUIVOS=(save_data.cfg config.save player_profile.cfg)
-SAVE_BAK="$(mktemp -d)"
-for arq in "${SAVE_ARQUIVOS[@]}"; do
-	if [[ -f "$USER_DIR/$arq" ]]; then
-		cp "$USER_DIR/$arq" "$SAVE_BAK/$arq"
-	fi
-done
-
-restaurar_save() {
-	for arq in "${SAVE_ARQUIVOS[@]}"; do
-		if [[ -f "$SAVE_BAK/$arq" ]]; then
-			cp "$SAVE_BAK/$arq" "$USER_DIR/$arq"
-		else
-			rm -f "$USER_DIR/$arq"
-		fi
-	done
-	rm -rf "$SAVE_BAK"
-}
-
-
-SAIDA="$(mktemp)"
-trap 'rm -f "$SAIDA"; restaurar_save' EXIT
 
 set +e
 "$GODOT_BIN" --headless --path "$REPO_ROOT" -s addons/gut/gut_cmdln.gd "$@" 2>&1 | tee "$SAIDA"

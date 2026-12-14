@@ -1,0 +1,154 @@
+extends Node
+
+## Um único pedido em trânsito. Edições usam o relógio e a versão do servidor.
+## A fila de partidas é o próprio diário autenticado, não uma lista em Settings.
+signal snapshot(data: Dictionary)
+signal connection_lost
+signal page_loaded(offset: int)
+signal room_changed
+var room := {}
+var status := {}
+var pages := {}
+var received_at := 0
+var watching := false
+var pending := false
+var _http := HTTPRequest.new()
+var _backend: RefCounted
+var _url: String
+var _token: String
+var _request := {}
+var _command := {}
+var _notice := 0
+var _page := 0
+var _next := 0
+var _sent := 0
+var _edits := {}
+var _failed := false
+
+
+func start(backend: RefCounted, url: String) -> void:
+	_backend = backend
+	_token = OS.get_environment("PLAYTABLE_TOKEN")
+	var local := url.begins_with("http://127.0.0.1:") and url.trim_prefix("http://127.0.0.1:").is_valid_int()
+	if not (url.begins_with("https://") or local) or _token.length() != 64 \
+			or OS.get_environment("PLAYTABLE_DEVICE_KEY").length() != 64:
+		set_process(false)
+		Log.error("casino", "invalid_server_config")
+		return
+	_url = url + "/api/v1/casino/sync"
+	add_child(_http)
+	_http.timeout = 4
+	_http.max_redirects = 0
+	_http.body_size_limit = 1024 * 1024
+	_http.request_completed.connect(_completed)
+
+
+func join(table: int = 0) -> void:
+	watching = true
+	_command = {"action":"join", "table":table}
+	_next = 0
+
+
+func leave() -> void:
+	watching = false
+	_edits.clear()
+	_command = {"action":"leave", "table":room.get("id", 0)}
+	_next = 0
+
+
+func select(bets: Dictionary) -> void:
+	_edits = {"action":"set", "table":room.id, "round":room.round, "bets":bets.duplicate()}
+	pending = true
+	_next = 0
+
+
+func accept(version: int) -> void:
+	_notice = version
+	_next = 0
+
+
+func fetch(offset: int) -> void:
+	_page = offset
+	_next = 0
+
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	if _url.is_empty() or not _request.is_empty() or now < _next:
+		return
+	if not _command.is_empty():
+		_request = _command
+		_command = {}
+	elif not _edits.is_empty():
+		_request = _edits
+		_request.edit = room.edit
+		_edits = {}
+	else:
+		_request = {"action":"watch" if watching else "state"}
+	if _notice:
+		_request.notice = _notice
+	if not status.is_empty():
+		if pages.has(0):
+			_request.revision = status.revision
+		if _page:
+			_request.page = _page
+		var proof: String = _backend.report(status.matches)
+		if not proof.is_empty():
+			_request.proof = WalletService._decode(proof)
+	_sent = now
+	var headers := PackedStringArray(["Content-Type: application/json", "Authorization: Bearer " + _token])
+	if _http.request(_url, headers, HTTPClient.METHOD_POST, JSON.stringify(_request)) != OK:
+		_error()
+
+
+func _error() -> void:
+	_request = {}
+	_edits.clear()
+	_failed = true
+	pending = false
+	_next = Time.get_ticks_msec() + 900
+	connection_lost.emit()
+
+
+func _completed(result: int, code: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		if not _failed:
+			Log.warn("casino", "sync_failed", {"http":code, "result":result})
+		_error()
+		return
+	var data: Variant = WalletService._decode(bytes.get_string_from_utf8())
+	if not data is Dictionary or not data.has("status"):
+		_error()
+		return
+	var now := Time.get_ticks_msec()
+	var old_matches: int = status.get("matches", 0)
+	var changed: bool = _failed or status != data.status
+	_failed = false
+	status = data.status
+	if status.notice_version == _notice:
+		_notice = 0
+	if changed:
+		pages.clear()
+	if data.has("page"):
+		pages[data.page] = {"history":data.history, "transactions":data.transactions}
+		_page = 0
+	if changed:
+		snapshot.emit(status)
+	if data.has("page"):
+		page_loaded.emit(data.page)
+	if data.has("room"):
+		room = data.room
+		received_at = now - mini(350, (now - _sent) >> 1)
+		if not watching:
+			_command = {"action":"leave", "table":room.id}
+		else:
+			if _edits.get("round", room.round) != room.round or not room.pocket.is_empty():
+				_edits.clear()
+			pending = not _edits.is_empty()
+			room_changed.emit()
+	elif _request.action == "leave":
+		room = {}
+	_request = {}
+	_next = now + (450 if watching else 4000)
+	if _notice or not _command.is_empty() or not _edits.is_empty() or status.matches > old_matches or not pages.has(0):
+		_next = now + 60

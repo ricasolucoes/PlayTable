@@ -73,6 +73,9 @@ jobs:
           path: addons/gut
           key: gut-${{ env.GUT_VERSION }}
 
+      - name: Validar o motor da carteira e da roleta
+        run: cargo test --locked --manifest-path rust/Cargo.toml --features server
+
       - name: Rodar a suite
         # Passa pelo mesmo runner da maquina local, e nao pelo gut_cmdln.gd
         # direto. O runner instala o GUT na versao fixada, reimporta quando a
@@ -84,6 +87,9 @@ jobs:
           # em silencio e o job passa sem publicar nada.
           mkdir -p .gut_report
           tests/run_gut.sh -gjunit_xml_file=res://.gut_report/results.xml
+
+      - name: Conferir seis clientes, carteira e estatísticas da mesa
+        run: python3 tests/run_casino_network.py
 
       - name: Publicar o relatorio JUnit
         if: always()

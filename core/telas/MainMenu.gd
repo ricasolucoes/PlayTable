@@ -26,6 +26,8 @@ extends Control
 const PERFIL := "res://core/telas/PerfilScreen.tscn"
 const MENU_TABULEIRO := "res://core/telas/MenuTabuleiro.tscn"
 const MENU_CARTAS := "res://core/telas/MenuCartas.tscn"
+const MENU_CASSINO := "res://core/telas/MenuCassino.tscn"
+const CASINO_UI := preload("res://core/telas/CasinoUI.gd")
 const LOBBY := "res://core/telas/LobbyScreen.tscn"
 
 ## Margem lateral. A mesma de `MenuTabuleiro.tscn` e da barra dos jogos, para
@@ -85,6 +87,7 @@ var _barra: Button
 
 func _ready() -> void:
 	_montar()
+	WalletService.changed.connect(_remontar)
 	if LocaleManager and LocaleManager.has_signal("locale_changed"):
 		LocaleManager.locale_changed.connect(_on_mudou_idioma)
 	# O bônus de abertura é concedido em `call_deferred`, ou seja, depois deste
@@ -205,6 +208,8 @@ func _preencher_corpo() -> void:
 		_corpo.add_child(novos)
 
 	_corpo.add_child(_secao_categorias())
+	if WalletService.is_available():
+		_corpo.add_child(_secao_cassino())
 
 	# A folga fica aqui, entre as categorias e os ajustes: quando a tela tem
 	# conteudo de sobra ela vale zero, e quando falta empurra ajustes e rodape
@@ -697,6 +702,56 @@ func _on_categoria_pressed(destino: String) -> void:
 	if AudioManager:
 		AudioManager.play_click()
 	SceneManager.goto_scene(destino)
+
+
+func _secao_cassino() -> HBoxContainer:
+	var fila := UIKit.hbox(12)
+	var b := UIKit.botao("")
+	b.name = "BtnCassino"
+	b.custom_minimum_size.y = 152
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for estado in ["normal", "hover", "pressed", "focus"]:
+		b.add_theme_stylebox_override(estado, _estilo_cartao(Color("#184337"), estado != "normal"))
+	CASINO_UI.connect_action(b, _on_categoria_pressed.bind(MENU_CASSINO))
+	fila.add_child(b)
+
+	var linha := UIKit.hbox(12)
+	linha.set_anchors_preset(Control.PRESET_FULL_RECT)
+	linha.offset_left = 12
+	linha.offset_right = -12
+	b.add_child(linha)
+	var roda := CASINO_UI.wheel()
+	roda.custom_minimum_size.x = 96
+	linha.add_child(roda)
+	var coluna := UIKit.vbox(8)
+	coluna.alignment = BoxContainer.ALIGNMENT_CENTER
+	linha.add_child(UIKit.expandir(coluna))
+	var saudavel := WalletService.is_healthy()
+	var bloqueado := saudavel and not WalletService.is_unlocked()
+	var nome := tr("CASINO_LOCKED") if bloqueado else tr("CASINO_TITLE")
+	b.accessibility_name = nome
+	coluna.add_child(UIKit.rotulo(nome, UIKit.FONTE_SECAO, UIKit.OURO))
+	if bloqueado:
+		CASINO_UI.add_progress(coluna)
+	else:
+		var jogos := GameCatalog.get_casino_games()
+		var detalhe := jogos[0].display_name() if jogos.size() == 1 else tr("FILTER_COUNT") % jogos.size()
+		coluna.add_child(UIKit.paragrafo(detalhe if saudavel else tr("CASINO_UNAVAILABLE")))
+		linha.add_child(UIKit.rotulo("›", UIKit.FONTE_TITULO, UIKit.OURO_FRACO))
+	UIKit.ignorar_toque_dos_filhos(b)
+	if saudavel:
+		fila.add_child(CASINO_UI.balance(self, true))
+	return fila
+
+
+## No topo da pilha, só o histórico consome o Voltar do aparelho.
+func handle_back() -> bool:
+	return CASINO_UI.dismiss_panel(self)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and handle_back():
+		get_viewport().set_input_as_handled()
 
 
 # -------------------------------------------------------------------- ajustes

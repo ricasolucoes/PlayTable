@@ -80,7 +80,9 @@ func _start_new_game() -> void:
 
 	game_over = false
 	is_transitioning = false
-	_result_reported = false
+	# A transição de fase reutiliza a cena sem passar por restart_game().
+	if _result_reported:
+		_begin_round()
 	level_start_ticks = Time.get_ticks_msec()
 	time_elapsed = 0.0
 
@@ -219,6 +221,7 @@ func _on_time_out() -> void:
 
 	var extra_data: Dictionary = {
 		"timeout": true,
+		"abandoned": num_board.model == null or num_board.model.moves_count == 0,
 		"level": current_level,
 		"time": time_elapsed,
 		"score": 0,
@@ -268,6 +271,9 @@ func _on_level_completed() -> void:
 	total_score += int(score_data["score"])
 	score_data["total_score"] = total_score
 	score_data["level"] = current_level
+	# Cada dica executa um movimento. Uma fase inteira resolvida pelo botão
+	# de ajuda não vale moedas.
+	score_data["assisted"] = num_board.model == null or hints >= num_board.model.moves_count
 
 	_update_header()
 

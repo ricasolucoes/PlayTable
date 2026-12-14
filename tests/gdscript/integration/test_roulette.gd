@@ -1,0 +1,236 @@
+extends GutTest
+
+const GAME := preload("res://games/roleta_americana/RouletteGame.tscn")
+const CLASSIC := preload("res://games/caminho_numerico/NumberPathGame.tscn")
+const Wheel := preload("res://games/roleta_americana/RouletteWheel.gd")
+var _profile: String
+var _viewport: SubViewport
+var _old_motion: bool
+var _old_animations: bool
+var _game
+
+
+func before_each() -> void:
+	_profile = "user://test_roulette_%d_%d" % [Time.get_ticks_usec(), randi()]
+	assert_true(WalletService.use_profile(_profile))
+	_old_motion = WalletService.preference("reduced_motion")
+	_old_animations = WalletService.preference("animations")
+	WalletService.set_preference("reduced_motion", true)
+	var classic := CLASSIC.instantiate()
+	add_child(classic)
+	WalletService.prepare_result(classic, {"win": true, "score": 9900, "level": 1})
+	WalletService.finish_result(classic)
+	classic.free()
+	assert_true(WalletService.accept_notice())
+	_viewport = SubViewport.new()
+	_viewport.size = Vector2i(720, 1280)
+	_viewport.handle_input_locally = true
+	_viewport.gui_embed_subwindows = false
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child_autofree(_viewport)
+	_game = GAME.instantiate()
+	_viewport.add_child(_game)
+	await wait_process_frames(4)
+	assert_false(_game.table.locked)
+
+
+func after_each() -> void:
+	WalletService.set_preference("reduced_motion", _old_motion)
+	WalletService.set_preference("animations", _old_animations)
+	WalletService.use_profile("")
+	var path := ProjectSettings.globalize_path(_profile)
+	for file in DirAccess.get_files_at(path):
+		DirAccess.remove_absolute(path.path_join(file))
+	DirAccess.remove_absolute(path)
+
+
+func _tap(point: Vector2) -> void:
+	for down in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = point
+		event.pressed = down
+		_viewport.push_input(event)
+		await wait_process_frames(1)
+
+
+func _button(id: String) -> void:
+	var button := _game.find_child(id, true, false) as Button
+	assert_not_null(button, id)
+	if button:
+		await _tap(button.get_global_rect().get_center())
+		await wait_process_frames(3)
+
+
+func _pick(id: String) -> void:
+	await _tap(_game.table.get_global_transform_with_canvas() * _game.table.bet_position(id))
+
+
+func test_touch_edit_confirm_repeat_and_recover_round() -> void:
+	var original := WalletService.balance()
+	assert_true(_game.find_child("Chip500", true, false).disabled)
+	await _pick("00")
+	await _pick("00")
+	assert_eq(_game.bets, {"00":20})
+	await _button("Undo")
+	assert_eq(_game.bets, {"00":10})
+	await _button("Clear")
+	assert_eq(_game.total, 0)
+	await _button("Chip50")
+	await _pick("1-2-4-5")
+	assert_eq(_game.bets, {"1-2-4-5":50})
+	assert_eq(WalletService.balance(), original)
+	var revision := WalletService.revision()
+	assert_null(_game.find_child("Spin", true, false))
+	_game._tick(16999)
+	assert_false(_game._busy())
+	assert_eq(WalletService.revision(), revision)
+	_game._tick(17000)
+	assert_true(_game._busy())
+	assert_eq(_game._message.text, tr("ROULETTE_CLOSED"))
+	assert_eq(WalletService.revision(), revision + 1)
+	assert_eq(_game.total, 50)
+	_game._tick(20000)
+	var receipt: Dictionary = WalletService.history()[0]
+	assert_eq(receipt.stake, 50)
+	assert_eq(receipt.balance, original - 50 + receipt.payout)
+	assert_eq(_game.wheel._pocket, receipt.pocket)
+	assert_eq(_game.table._winner, receipt.pocket)
+	assert_eq(WalletService.spin(receipt.bets, revision), receipt)
+	assert_eq(WalletService.statistics().rounds, 1)
+	assert_true(WalletService.use_profile(_profile))
+	assert_eq(WalletService.history()[0], receipt)
+	assert_eq(WalletService.balance(), receipt.balance)
+	_game._tick(24000)
+	assert_eq(_game.total, 0)
+	await _button("Repeat")
+	assert_eq(_game.bets, receipt.bets)
+	assert_eq(WalletService.revision(), revision + 1)
+	await _button("Undo")
+	assert_eq(_game.total, 0)
+	await _button("History")
+	assert_true(_game.has_node("CasinoPanel"))
+	await _button("ClosePanel")
+	assert_false(_game.has_node("CasinoPanel"))
+
+
+func test_real_animation_blocks_changes_after_no_more_bets_and_survives_exit() -> void:
+	WalletService.set_preference("reduced_motion", false)
+	WalletService.set_preference("animations", true)
+	_game.place("red")
+	_game._tick(10000)
+	assert_false(_game._busy())
+	_game._tick(17000)
+	assert_true(_game._busy())
+	_game._tick(17040)
+	_game.place("black")
+	_game.clear()
+	_game.undo()
+	assert_eq(_game.bets, {"red":10})
+	assert_eq(WalletService.statistics().rounds, 1)
+	var result: Dictionary = WalletService.history().front()
+	_game.free()
+	await wait_process_frames(2)
+	assert_true(WalletService.use_profile(_profile))
+	_game = GAME.instantiate()
+	_viewport.add_child(_game)
+	assert_eq(_game._last.pocket, result.pocket)
+	assert_eq(_game.total, 0)
+	assert_eq(WalletService.balance(), result.balance)
+	assert_eq(WalletService.statistics().rounds, 1)
+
+
+func test_spectator_sees_new_round_without_wallet_movement() -> void:
+	var revision := WalletService.revision()
+	_game._tick(20000)
+	assert_has(Wheel.ORDER, _game.wheel._pocket)
+	assert_eq(_game._recent.get_child_count(), 1)
+	_game._tick(24000)
+	assert_false(_game._busy())
+	assert_eq(_game.total, 0)
+	assert_eq(WalletService.revision(), revision)
+
+
+func test_keyboard_and_large_targets_for_small_intersections() -> void:
+	await _button("Bets")
+	await _button("Type9")
+	await _button("Position1-2-4-5")
+	assert_eq(_game.bets, {"1-2-4-5":10})
+	assert_false(_game.has_node("CasinoPanel"))
+	_game.table.grab_focus()
+	for key in [KEY_RIGHT, KEY_ENTER]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = true
+		_viewport.push_input(event)
+		await wait_process_frames(1)
+	assert_eq(_game.total, 20)
+	assert_ne(_game.table.accessibility_name, "")
+	await _button("Settings")
+	assert_true(_game.has_node("CasinoPanel"))
+	await _button("ClosePanel")
+	assert_eq(_game.total, 20)
+
+
+func test_all_touch_areas_and_controls_survive_resize() -> void:
+	var valid := WalletService.bet_options()
+	assert_eq(valid.size(), 161)
+	for size in [Vector2i(720,1280), Vector2i(720,960), Vector2i(720,1620),
+			Vector2i(1024,1366), Vector2i(1280,720), Vector2i(1440,850), Vector2i(3072,1280)]:
+		_viewport.size = size
+		await wait_process_frames(4)
+		var rect := Rect2(Vector2.ZERO, Vector2(size))
+		var table: Rect2 = _game.table.get_global_rect()
+		assert_gte(table.size.y, 140.0)
+		for item in [_game._header, _game.table, _game._actions, _game._message, _game._recent,
+				_game._total, _game.wheel, _game._strip]:
+			var bounds: Rect2 = item.get_global_rect()
+			assert_true(rect.encloses(bounds), "%s %s %s" % [size, item.name, bounds])
+			if item != _game.table:
+				assert_false(bounds.intersects(table), "%s %s %s" % [size, item.name, bounds])
+		for id in valid:
+			var point: Vector2 = _game.table.bet_position(id)
+			assert_eq(_game.table.bet_at(point), id, "%s %s" % [size, id])
+		for button in _game.find_children("*", "Button", true, false):
+			assert_true(button.text != "" or button.accessibility_name != "", button.name)
+			assert_gte(minf(button.size.x, button.size.y), 88.0, button.name)
+
+
+func test_wheel_matches_business_rules_and_every_landing() -> void:
+	assert_eq(Wheel.ORDER, WalletService._config.pockets)
+	for pocket in Wheel.ORDER:
+		_game.wheel.render_time(20000, pocket, true)
+		var radians: float = _game.wheel._rotor + Wheel.ORDER.find(pocket) * Wheel.STEP
+		assert_almost_eq(radians, _game.wheel._ball, 0.0001, pocket)
+		assert_eq(_game.wheel._pocket, pocket)
+		_game.wheel.render_time(23000, pocket, false)
+		assert_eq(_game.wheel._rotor, 0.0)
+		assert_almost_eq(_game.wheel._ball, Wheel.ORDER.find(pocket) * Wheel.STEP, 0.0001, pocket)
+
+
+func test_rotor_and_ball_move_in_opposite_directions_until_cutoff() -> void:
+	var wheel = _game.wheel
+	wheel.render_time(8000, "", true)
+	assert_false(wheel._visible_ball)
+	wheel.render_time(11000, "", true)
+	var rotor: float = wheel._rotor
+	var ball: float = wheel._ball
+	wheel.render_time(11100, "", true)
+	assert_true(wheel._visible_ball)
+	assert_gt(wheel._rotor, rotor)
+	assert_lt(wheel._ball, ball)
+	assert_eq(wheel._pocket, "")
+	wheel.render_time(18000, "00", true)
+	assert_eq(wheel._pocket, "")
+	wheel.render_time(20000, "00", true)
+	assert_eq(wheel._pocket, "00")
+
+
+func test_invalid_stakes_unknown_combination_and_wrong_revision() -> void:
+	var rev := WalletService.revision()
+	for bad in [{"00":-10}, {"1":0}, {"1":10.5}, {"1":true}, {"red":"10"}, {0:10},
+			{"1-5":10}, {"1":11}, {"0":1000}, {"1":10, "red":1000}]:
+		assert_eq(WalletService.spin(bad, rev), {})
+	assert_eq(WalletService.spin({"1":10}, rev + 1), {})
+	assert_eq(WalletService.revision(), rev)
+	assert_eq(WalletService.history(), [])
+	assert_eq(WalletService.statistics().spent, 0)

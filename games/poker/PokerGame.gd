@@ -61,7 +61,8 @@ func _update_payout_table() -> void:
 ## O Video Poker nao passa por `restart_game()`, que e quem normalmente
 ## destrava, porque nao tem botao de reiniciar -- a rodada recomeca sozinha.
 func _reset_to_bet_phase() -> void:
-	_result_reported = false
+	if _result_reported:
+		_begin_round()
 	begin_match()
 	game_phase = "bet"
 	if chips <= 0:
@@ -83,6 +84,9 @@ func _update_chips_ui() -> void:
 
 func _on_btn_action_pressed() -> void:
 	if game_phase == "bet":
+		# A mão anterior continua visível até o jogador pedir a próxima.
+		if _result_reported:
+			_reset_to_bet_phase()
 		if chips < current_bet:
 			set_status(tr("POKER_NOT_ENOUGH_CHIPS"))
 			return

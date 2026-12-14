@@ -75,7 +75,16 @@ static func get_card_games() -> Array[GameDefinition]:
 	]
 
 
-## Returns all games across all categories.
+## Os simuladores têm acesso próprio pelo MenuCassino. Entrar na lista geral
+## os colocaria nas sugestões da tela inicial antes do desbloqueio e do aviso.
+static func get_casino_games() -> Array[GameDefinition]:
+	return [
+		GameDefinition.create("GAME_ROULETTE", "🎰", "res://games/roleta_americana/RouletteGame.tscn", &"casino", "GAME_DESC_ROULETTE")
+			.tagged("GENRE_CASINO", SOLO | GameDefinition.Mode.TABLE),
+	]
+
+
+## Jogos da coleção clássica que contam para o progresso, missões e maestria.
 static func get_all_games() -> Array[GameDefinition]:
 	var all: Array[GameDefinition] = []
 	all.append_array(get_board_games())
@@ -112,7 +121,7 @@ static func id_from_scene_path(scene_path: String) -> String:
 	return "playtable"
 
 
-## Categoria do jogo (`board` ou `cards`) a partir do id. Vazio quando o id não
+## Categoria do jogo (`board`, `cards` ou `casino`) a partir do id. Vazio quando o id não
 ## corresponde a nenhum jogo do catálogo.
 static func categoria(game_id: String) -> StringName:
 	var def := find_by_id(game_id)
@@ -123,10 +132,13 @@ static func find_by_id(game_id: String) -> GameDefinition:
 	for def in get_all_games():
 		if game_id_of(def) == game_id:
 			return def
+	for def in get_casino_games():
+		if game_id_of(def) == game_id:
+			return def
 	return null
 
 
-## Ids de todos os jogos, na ordem em que aparecem nos menus.
+## Ids da coleção clássica, na ordem em que aparecem nos menus.
 static func all_game_ids() -> Array[String]:
 	var ids: Array[String] = []
 	for def in get_all_games():

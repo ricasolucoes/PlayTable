@@ -34,6 +34,7 @@ var move_history: Array[Dictionary] = []
 var move_count: int = 0
 
 var is_auto_solving: bool = false
+var _used_auto_solver: bool = false
 var auto_solution_steps: Array[Dictionary] = []
 var auto_step_index: int = 0
 
@@ -219,11 +220,10 @@ static func degrau_dos_discos(discos: int) -> int:
 ## O botao de discos empurra a escada, e a escada e quem grava. Antes o numero
 ## escolhido morria ao fechar a cena.
 func _on_difficulty_selected(new_disk_count: int) -> void:
-	play_click()
 	if is_animating or is_auto_solving:
 		_cancel_auto_solver()
 	DifficultyManager.set_level(game_id, degrau_dos_discos(new_disk_count))
-	_start_new_game()
+	restart_game()
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +234,7 @@ func _start_new_game() -> void:
 	game_over = false
 	is_animating = false
 	is_auto_solving = false
+	_used_auto_solver = false
 	selected_peg = -1
 	selected_disk_node = null
 	move_history.clear()
@@ -562,6 +563,7 @@ func _on_btn_auto_solve_pressed() -> void:
 		
 	_start_new_game()
 	is_auto_solving = true
+	_used_auto_solver = true
 	btn_auto_solve.text = tr("HANOI_BTN_STOP")
 	auto_solution_steps = Rules.generate_optimal_solution(disk_count)
 	auto_step_index = 0
@@ -654,6 +656,7 @@ func _handle_game_won() -> void:
 		audio.play_win()
 		
 	finish_game(tr("HANOI_WIN") % disk_count, true, {
+		"assisted": _used_auto_solver,
 		"flags": fatos,
 		"xp": total_xp,
 		"perfect": is_perfect,

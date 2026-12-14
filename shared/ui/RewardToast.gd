@@ -38,6 +38,7 @@ func _init() -> void:
 func _ready() -> void:
 	layer = 100
 	_build()
+	WalletService.coins_earned.connect(_on_coins_earned)
 	if GameEventBus:
 		GameEventBus.xp_gained.connect(_on_xp_gained)
 		GameEventBus.player_leveled_up.connect(_on_level_up)
@@ -103,6 +104,17 @@ func _build() -> void:
 
 
 # ------------------------------------------------------------------- eventos
+
+func _on_coins_earned(amount: int, unlocked_now: bool) -> void:
+	if not WalletService.is_available() or amount <= 0:
+		return
+	var earned := tr("CASINO_EARNED_ONE") if amount == 1 else tr("CASINO_EARNED") % WalletService.format_coins(amount)
+	if unlocked_now:
+		# Uma sequência de conquistas na mesma partida não pode apagar o desbloqueio.
+		_push("🎰", tr("CASINO_UNLOCKED"), earned, true)
+	else:
+		_push("🪙", earned, tr("CASINO_BALANCE") % WalletService.format_coins(WalletService.balance()))
+
 
 func _on_xp_gained(amount: int, _source: String) -> void:
 	if amount <= 0:
@@ -180,11 +192,14 @@ func _on_toast_requested(message: String, _duration: float = 2.0) -> void:
 
 ## Os avisos entram numa fila em vez de se atropelarem: uma vitoria pode
 ## disparar XP, subida de nivel e conquista no mesmo quadro.
-func _push(icon: String, title: String, detail: String) -> void:
+func _push(icon: String, title: String, detail: String, priority: bool = false) -> void:
 	if _queue.size() >= FILA_MAX:
-		_queue[FILA_MAX - 1] = {"icon": icon, "title": title, "detail": detail}
-		return
-	_queue.append({"icon": icon, "title": title, "detail": detail})
+		_queue.pop_back()
+	var item := {"icon": icon, "title": title, "detail": detail}
+	if priority:
+		_queue.push_front(item)
+	else:
+		_queue.append(item)
 	if not _showing:
 		_drain()
 

@@ -52,6 +52,7 @@
 | Recall | `/api/v1/recall/*` | lado servidor da Recall API (service account, persona por PGS Player) | Fase 3 | a definir |
 | Gamificação | `/api/v1/gamification/*` | espelhar perfil, XP, conquistas e missões do `PlayerProfile` | Fase 8 | a definir |
 | Salas | `/api/v1/rooms/*` | criar, listar, entrar e sair de sala; convite entre amigos | Fase 7.1 | **de pé** |
+| [Cassino](cassino.md) | `/api/v1/casino/*` | mesas com relógio comum, carteira e estatísticas privadas do Gestão | Testes internos | Serviço local, sem publicação |
 | Partidas | `/api/v1/matches/*` | estado, turno, reconexão e abandono | Fase 7.1 | a definir |
 | Integridade | `/api/v1/integrity/*` | verificar o token do Play Integrity, que só pode ser verificado no servidor | Fase 10 | a definir |
 

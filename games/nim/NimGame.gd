@@ -732,23 +732,20 @@ func _on_btn_hint_pressed() -> void:
 
 
 func _on_btn_mode_toggle_pressed() -> void:
-	play_click()
 	is_vs_ai = not is_vs_ai
 	btn_mode_toggle.text = tr("NIM_BTN_VS_AI") if is_vs_ai else tr("NIM_BTN_TWO_PLAYERS")
-	_start_new_game()
+	restart_game()
 
 
 func _on_btn_rule_toggle_pressed() -> void:
-	play_click()
 	is_misere = not is_misere
 	btn_rule_toggle.text = tr("NIM_BTN_MISERE") if is_misere else tr("NIM_BTN_NORMAL")
-	_start_new_game()
+	restart_game()
 
 
 func _on_preset_selected(p_key: String) -> void:
-	play_click()
 	preset_name = p_key
-	_start_new_game()
+	restart_game()
 
 
 ## Degraus em que os botoes param. Um por faixa de
@@ -767,8 +764,7 @@ func _on_difficulty_selected(degrau: int) -> void:
 
 
 func _on_btn_rematch_pressed() -> void:
-	play_click()
-	_start_new_game()
+	restart_game()
 
 
 # ---------------------------------------------------------------------------

@@ -920,12 +920,10 @@ func _on_btn_undo_pressed() -> void:
 
 
 func _on_btn_mode_toggle_pressed() -> void:
-	if AudioManager:
-		AudioManager.play_click()
 	is_vs_ai = not is_vs_ai
 	var modo := tr("MODE_VS_AI") if is_vs_ai else tr("MODE_TWO_PLAYERS")
 	btn_mode_toggle.text = tr("MODE_LABEL") % modo
-	_start_new_game()
+	restart_game()
 
 
 ## Degraus em que o botao para. Um por faixa de `DifficultyManager.tier_name()`:
@@ -957,9 +955,7 @@ func _pintar_degrau() -> void:
 
 
 func _on_btn_rematch_pressed() -> void:
-	if AudioManager:
-		AudioManager.play_click()
-	_start_new_game()
+	restart_game()
 
 
 func _update_ui_stats() -> void:

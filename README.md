@@ -10,10 +10,16 @@ Bem-vindo ao repositório do **PlayTable** — um aplicativo unificado, gratuito
 2. **Offline First:** Nenhuma dependência de servidores de internet para jogar o núcleo dos 22 jogos. Três jogos também oferecem multiplayer opcional pela internet por código de sala; o modo local continua funcionando sem servidor.
 3. **Internacionalização Nativa (i18n):** Suporte nativo a múltiplos idiomas (Português, Inglês, Espanhol) com troca dinâmica em tempo de execução.
 4. **Sem Anúncios (Zero Ads):** Zero propagandas, sem banners, sem intersticiais e sem SDKs de rastreamento.
-5. **Sem Sistema de Contas/Login:** Sem telemetria predatória e sem cadastro. Configurações e estatísticas salvas 100% localmente.
+5. **Sem cadastro obrigatório.** Preferências e estatísticas dos clássicos ficam no aparelho. No teste interno das mesas compartilhadas, o servidor mantém a carteira e a atividade dos perfis provisionados.
 6. **Sem Compras no App (Zero IAP):** Todos os 22 jogos liberados nativamente, sem paywalls ou microtransações.
 
 ---
+
+## Cassino nas builds internas
+
+Depois de executar `scripts/build_casino.sh`, abra o projeto com Godot 4.7.2. Os 22 jogos concedem moedas PlayTable. A categoria é liberada com 10 moedas e exige o aceite do aviso. Na Roleta Americana a mesa controla o tempo. As fichas são confirmadas no “No más” e a seleção volta vazia no próximo ciclo.
+
+Consulte o [guia de integração, validação e operação do Cassino](docs/server/cassino.md) para configurar mesas de seis lugares e o painel do RicaGames. Sem configuração de rede, a mesa é individual e local. A categoria está desativada nas builds de distribuição.
 
 ## 🎮 Catálogo dos 22 Jogos Implementados
 

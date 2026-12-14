@@ -86,6 +86,8 @@ func _init() -> void:
 ## visual, e `finish_game()` passa a publicar o resultado da partida.
 func _enter_tree() -> void:
 	game_id = _derive_game_id()
+	# O Blackjack pode terminar durante a distribuição inicial em _ready().
+	_begin_round()
 	if get_node_or_null("RewardToast") == null:
 		var toast := RewardToast.new()
 		toast.name = "RewardToast"
@@ -188,7 +190,7 @@ func _on_net_move(_payload: Dictionary) -> void:
 func _on_net_restart() -> void:
 	if not net_active():
 		return
-	_result_reported = false
+	_begin_round()
 	if result_panel != null:
 		result_panel.dismiss()
 	if top_bar != null:
@@ -200,6 +202,8 @@ func _on_net_restart() -> void:
 ## O outro lado saiu. A partida trava sem contar na escada, e o cartao oferece
 ## jogar de novo -- agora sem rede, no modo local do jogo.
 func _on_net_peer_left() -> void:
+	# Uma animação pendente não pode publicar vitória depois da desconexão.
+	_result_reported = true
 	game_over = true
 	var aviso := tr("NET_OPPONENT_LEFT") % net_opponent_name()
 	set_status(aviso)
@@ -624,6 +628,7 @@ func _on_back_pressed() -> void:
 
 
 func go_back_to_menu() -> void:
+	_result_reported = true
 	play_click()
 	if NetworkManager != null and NetworkManager.state != NetworkManager.State.OFFLINE:
 		NetworkManager.leave()
@@ -657,9 +662,17 @@ func _on_restart_pressed() -> void:
 	restart_game()
 
 
+## Só uma nova partida reabre o resultado. Anúncios de início no barramento
+## podem se repetir e não concedem outra oportunidade de crédito.
+func _begin_round() -> void:
+	_result_reported = false
+	if WalletService != null:
+		WalletService.begin_game(self)
+
+
 func restart_game() -> void:
 	play_click()
-	_result_reported = false
+	_begin_round()
 	if result_panel != null:
 		result_panel.dismiss()
 	if top_bar != null:
@@ -726,8 +739,8 @@ func begin_match(mode: String = "solo") -> void:
 ## conquistas e o aviso na tela. Jogos que terminam por modal em vez de
 ## `finish_game()` -- o Jogo da Velha e um -- chamam isto direto.
 ##
-## Ignora chamadas repetidas na mesma partida; `_start_new_game()` de cada jogo
-## nao precisa lembrar de destravar, quem destrava e `restart_game()`.
+## Ignora chamadas repetidas na mesma partida. A carteira recebe os recordes
+## anteriores e inclui as conquistas disparadas durante a publicação.
 func report_match_result(player_won: bool, extra: Dictionary = {}) -> void:
 	if _result_reported:
 		return
@@ -739,7 +752,11 @@ func report_match_result(player_won: bool, extra: Dictionary = {}) -> void:
 	payload.merge(_close_difficulty(player_won, bool(payload.get("draw", false))))
 	if payload.has("difficulty"):
 		last_difficulty = {"level": int(payload["difficulty"]), "delta": int(payload.get("difficulty_delta", 0))}
+	if WalletService != null:
+		WalletService.prepare_result(self, payload)
 	GameEventBus.emit_match_completed(game_id, payload)
+	if WalletService != null:
+		WalletService.finish_result(self)
 
 
 ## Fecha a partida na escada de dificuldade e devolve o que a gamificacao

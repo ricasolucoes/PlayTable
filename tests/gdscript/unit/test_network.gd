@@ -48,6 +48,14 @@ func test_os_assentos() -> void:
 	assert_eq(NetworkManager.local_seat, 0, "e o assento some")
 
 
+func test_mesa_compartilhada_nao_pode_ser_aberta_pelo_lobby_de_duplas() -> void:
+	var id := "roleta_americana"
+	assert_false(NetworkManager.host(id))
+	assert_true(NetworkManager.parse_beacon(NetworkManager.build_beacon("Mesa", id)).is_empty())
+	NetworkManager.connect_online(id)
+	assert_eq(NetworkManager.state, NetworkManager.State.OFFLINE)
+
+
 func test_abrir_uma_sala_de_verdade_e_fechar() -> void:
 	var ok := NetworkManager.host("reversi")
 	assert_true(ok, "o servidor ENet abre na porta %d" % NetworkManager.PORT)
@@ -67,7 +75,9 @@ func test_os_jogos_em_rede_estao_no_catalogo() -> void:
 	assert_has(ids, "reversi", "Reversi em rede")
 	for id in ids:
 		var cena := load(GameCatalog.find_by_id(id).scene_path) as PackedScene
-		var script: Script = cena.instantiate().get_script()
+		var instance := cena.instantiate()
+		var script: Script = instance.get_script()
+		instance.free()
 		assert_true(script.has_method("_on_net_move") or _tem_metodo_proprio(script, "_on_net_move"),
 			"%s implementa _on_net_move" % id)
 
