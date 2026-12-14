@@ -55,11 +55,22 @@ SAIDA="$TEST_HOME/gut.log"
 STAMP="$REPO_ROOT/.godot/.gut_import_stamp"
 CLASSES="$(grep -rHE '^class_name ' "$REPO_ROOT/core" "$REPO_ROOT/games" "$REPO_ROOT/shared" \
 	--include='*.gd' 2>/dev/null | sort | shasum | cut -d' ' -f1)"
-WANT="$(godot_version "$GODOT_BIN")|$(cat "$REPO_ROOT/addons/gut/.gut_version" 2>/dev/null || echo none)|$CLASSES|$(shasum "$REPO_ROOT/core/i18n/translations.csv" | cut -d' ' -f1)"
+WANT="native-v2|$(godot_version "$GODOT_BIN")|$(cat "$REPO_ROOT/addons/gut/.gut_version" 2>/dev/null || echo none)|$CLASSES|$(shasum "$REPO_ROOT/core/i18n/translations.csv" | cut -d' ' -f1)"
 if [[ ! -f "$STAMP" || "$(cat "$STAMP")" != "$WANT" ]]; then
 	echo "Importando recursos (engine ou GUT mudaram)..."
-	"$GODOT_BIN" --headless --path "$REPO_ROOT" --import >/dev/null 2>&1 || true
+	# Na primeira importação, carregue a extensão não recarregável já no
+	# início do editor. Preserve a lista de extensões de instalações existentes.
 	mkdir -p "$(dirname "$STAMP")"
+	EXTENSIONS="$REPO_ROOT/.godot/extension_list.cfg"
+	if [[ ! -e "$EXTENSIONS" ]]; then
+		echo "res://casino_native/casino.gdextension" > "$EXTENSIONS"
+	fi
+	# Um import interrompido deixa o cache incompleto. Não valide o carimbo
+	# nem execute a suíte com recursos faltando.
+	if ! "$GODOT_BIN" --headless --path "$REPO_ROOT" --import >"$TEST_HOME/import.log" 2>&1; then
+		tail -n 100 "$TEST_HOME/import.log" >&2
+		exit 1
+	fi
 	echo "$WANT" > "$STAMP"
 fi
 
