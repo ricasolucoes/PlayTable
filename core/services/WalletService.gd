@@ -26,9 +26,9 @@ var network: Connection
 
 
 func _ready() -> void:
-	# A publicação exige revisão etária e jurídica por território. Nem flags
-	# remotas nem o save podem habilitar o módulo em uma build de produção.
-	if not OS.is_debug_build() or not FileAccess.file_exists(EXTENSION):
+	# A extensão está incluída nos pacotes assinados de produção e nos builds
+	# internos. Sua disponibilidade depende do artefato, nunca de flags remotas.
+	if not FileAccess.file_exists(EXTENSION):
 		return
 	if not ClassDB.class_exists("PlayTableWallet"):
 		GDExtensionManager.load_extension(EXTENSION)
@@ -73,7 +73,7 @@ func use_profile(path: String) -> bool:
 
 
 func is_available() -> bool:
-	return OS.is_debug_build() and _backend != null
+	return _backend != null
 
 
 func is_healthy() -> bool:

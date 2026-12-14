@@ -47,6 +47,15 @@ mkdir -p "$PROJECT_DIR/android/build/src/main/assets"
 unzip -qo "$TEMP_ZIP" -d "$PROJECT_DIR/android/build/src/main/assets"
 rm -f "$TEMP_ZIP"
 
+# This build uses the Gradle template directly rather than Godot's Android
+# exporter, so copy GDExtension binaries into the release JNI source set.
+CASINO_LIBS="$PROJECT_DIR/android/build/libs/release"
+mkdir -p "$CASINO_LIBS/arm64-v8a" "$CASINO_LIBS/armeabi-v7a"
+install -m 755 "$PROJECT_DIR/casino_native/arm64-v8a/libplaytable_casino.so" \
+    "$CASINO_LIBS/arm64-v8a/libplaytable_casino.so"
+install -m 755 "$PROJECT_DIR/casino_native/armeabi-v7a/libplaytable_casino.so" \
+    "$CASINO_LIBS/armeabi-v7a/libplaytable_casino.so"
+
 echo "=> Compilando AAB via Gradle..."
 mkdir -p "$PROJECT_DIR/android/build/assetPackInstallTime/src/main/assets"
 # --- Integracao Play Games -------------------------------------------------

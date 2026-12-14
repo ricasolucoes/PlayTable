@@ -3,6 +3,7 @@
 # contém o descritor nem bibliotecas nativas que exigiriam outro pipeline.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+PROJECT_DIR="$PWD"
 export CARGO_TARGET_DIR="$PWD/rust/target"
 out="$PWD/casino_native"
 mkdir -p "$out"
@@ -44,3 +45,8 @@ PLIST
     *) echo "Uso: scripts/build_casino.sh [android] [ios]" >&2; exit 2 ;;
   esac
 done
+
+# Register generated native libraries with Godot before export. Otherwise the
+# descriptor can enter the PCK while freshly built Android .so files are left out.
+godot_bin="$("$PROJECT_DIR/scripts/godot_bin.sh")"
+"$godot_bin" --headless --path "$PROJECT_DIR" --editor --import
