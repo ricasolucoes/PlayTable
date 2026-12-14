@@ -81,6 +81,16 @@ static func get_casino_games() -> Array[GameDefinition]:
 	return [
 		GameDefinition.create("GAME_ROULETTE", "🎰", "res://games/roleta_americana/RouletteGame.tscn", &"casino", "GAME_DESC_ROULETTE")
 			.tagged("GENRE_CASINO", SOLO | GameDefinition.Mode.TABLE),
+		GameDefinition.create("GAME_KENO", "⑧", "res://games/keno/KenoGame.tscn", &"casino", "GAME_DESC_KENO")
+			.tagged("GENRE_CASINO", SOLO),
+		GameDefinition.create("GAME_BACCARAT", "♠", "res://games/baccarat/BaccaratGame.tscn", &"casino", "GAME_DESC_BACCARAT")
+			.tagged("GENRE_CASINO", SOLO),
+		GameDefinition.create("GAME_SLOTS", "7", "res://games/caca_niqueis/SlotsGame.tscn", &"casino", "GAME_DESC_SLOTS")
+			.tagged("GENRE_CASINO", SOLO),
+		GameDefinition.create("GAME_FORTUNE", "✧", "res://games/roda_da_fortuna/FortuneGame.tscn", &"casino", "GAME_DESC_FORTUNE")
+			.tagged("GENRE_CASINO", SOLO),
+		GameDefinition.create("GAME_DRAGON_TIGER", "♦", "res://games/dragon_tiger/DragonTigerGame.tscn", &"casino", "GAME_DESC_DRAGON_TIGER")
+			.tagged("GENRE_CASINO", SOLO),
 	]
 
 

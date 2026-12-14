@@ -2,6 +2,7 @@ use godot::prelude::*;
 use std::path::Path;
 
 pub mod economy;
+mod engines;
 pub mod ledger;
 pub mod roulette;
 
@@ -87,7 +88,17 @@ impl PlayTableWallet {
         json(serde_json::json!({
             "notice": economy::NOTICE, "threshold": economy::UNLOCK_AT,
             "bets": roulette::options(), "pockets": roulette::POCKETS.as_slice(),
+            "games": engines::configs(),
         }))
+    }
+
+    #[func]
+    fn play(&mut self, payload: GString) -> GString {
+        let request = serde_json::from_str(&payload.to_string()).map_err(|_| Error::Invalid);
+        match request.and_then(|p| self.inner.as_mut().ok_or(Error::Storage)?.play(p)) {
+            Ok(round) => json(round),
+            Err(err) => json(serde_json::json!({"error": format!("{err:?}")})),
+        }
     }
 
     #[func]
@@ -99,6 +110,14 @@ impl PlayTableWallet {
         match bets.and_then(|b| w.spin(b, revision.try_into().map_err(|_| Error::Invalid)?)) {
             Ok(round) => json(round),
             Err(err) => json(serde_json::json!({"error": format!("{err:?}")})),
+        }
+    }
+
+    #[func]
+    fn recent(&self, game: GString) -> GString {
+        match self.inner.as_ref() {
+            Some(w) if w.healthy => json(w.recent(&game.to_string())),
+            _ => "[]".into(),
         }
     }
 

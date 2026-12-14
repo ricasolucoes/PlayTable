@@ -1,0 +1,379 @@
+extends GutTest
+
+## Cenas reais, carteira nativa e entradas de toque/teclado em uma instalação
+## descartável. Somente as verificações geométricas injetam resultados na UI.
+const GAMES := ["keno", "baccarat", "caca_niqueis", "roda_da_fortuna", "dragon_tiger"]
+const MENU := "res://core/telas/MenuCassino.tscn"
+const CLASSIC := preload("res://games/caminho_numerico/NumberPathGame.tscn")
+
+var _profile: String
+var _locale: String
+var _old_motion: bool
+var _old_animations: bool
+var _swapper: Callable
+var _path: String
+var _destination: String
+var _viewport: SubViewport
+var _game
+
+
+func before_each() -> void:
+	_locale = TranslationServer.get_locale()
+	_old_motion = WalletService.preference("reduced_motion")
+	_old_animations = WalletService.preference("animations")
+	WalletService.set_preference("reduced_motion", true)
+	_path = SceneManager.current_path
+	_swapper = SceneManager.scene_swapper
+	SceneManager.scene_swapper = _capture_scene
+	_profile = "user://test_casino_games_%d_%d" % [Time.get_ticks_usec(), randi()]
+	assert_true(WalletService.use_profile(_profile))
+	var classic := CLASSIC.instantiate()
+	add_child(classic)
+	WalletService.prepare_result(classic, {"win": true, "score": 99900, "level": 1})
+	WalletService.finish_result(classic)
+	classic.free()
+	assert_true(WalletService.accept_notice())
+	_viewport = SubViewport.new()
+	_viewport.size = Vector2i(720, 1280)
+	_viewport.handle_input_locally = true
+	_viewport.gui_embed_subwindows = false
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child_autofree(_viewport)
+
+
+func after_each() -> void:
+	if is_instance_valid(_game):
+		_game.free()
+	SceneManager.scene_swapper = _swapper
+	SceneManager.current_path = _path
+	TranslationServer.set_locale(_locale)
+	WalletService.set_preference("reduced_motion", _old_motion)
+	WalletService.set_preference("animations", _old_animations)
+	WalletService.use_profile("")
+	await wait_process_frames(2)
+	var path := ProjectSettings.globalize_path(_profile)
+	for file in DirAccess.get_files_at(path):
+		DirAccess.remove_absolute(path.path_join(file))
+	DirAccess.remove_absolute(path)
+
+
+func _capture_scene(scene: Node) -> void:
+	_destination = scene.scene_file_path
+	scene.free()
+
+
+func _mount(id: String) -> void:
+	if is_instance_valid(_game):
+		_game.free()
+	var path := MENU if id.is_empty() else GameCatalog.find_by_id(id).scene_path
+	_game = (load(path) as PackedScene).instantiate()
+	_viewport.add_child(_game)
+	await wait_process_frames(4)
+	if not id.is_empty():
+		assert_eq(_game.game_id, id)
+		assert_not_null(_game.board)
+		assert_false(_game.locked)
+
+
+func _button(id: String) -> Button:
+	var button := _game.find_child(id, true, false) as Button
+	assert_not_null(button, id)
+	return button
+
+
+func _tap(id: String) -> void:
+	var button := _button(id)
+	if not button:
+		return
+	var parent := button.get_parent()
+	while parent:
+		if parent is ScrollContainer:
+			parent.ensure_control_visible(button)
+		parent = parent.get_parent()
+	await wait_process_frames(2)
+	var point := button.get_global_rect().get_center()
+	assert_true(_viewport.get_visible_rect().has_point(point), "%s · %s" % [id, point])
+	for down in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = point
+		event.pressed = down
+		_viewport.push_input(event)
+		await wait_process_frames(1)
+	if SceneManager.is_navigating():
+		await wait_until(func(): return not SceneManager.is_navigating(), 3.0)
+	await wait_process_frames(2)
+
+
+func _confirm(expected: int) -> Dictionary:
+	var rev := WalletService.revision()
+	var before := WalletService.balance()
+	assert_false(_button("Submit").disabled)
+	await _tap("Submit")
+	if _game.locked:
+		await wait_until(func(): return not _game.locked, 5.0)
+	assert_false(_game.locked)
+	assert_eq(WalletService.revision(), rev + 1)
+	var history := WalletService.history()
+	assert_false(history.is_empty())
+	if history.is_empty():
+		return {}
+	var r: Dictionary = history.front()
+	assert_eq(r.game, _game.game_id)
+	assert_eq(r.state, "completed")
+	assert_false(r.user_id.is_empty())
+	assert_false(r.request_id.is_empty())
+	assert_gte(r.completed_at, r.timestamp)
+	assert_gte(r.rules_version, 1)
+	assert_gte(r.paytable_version, 1)
+	assert_eq(r.stake, expected)
+	assert_eq(r.net, r.payout - expected)
+	assert_eq(r.balance, before + r.net)
+	assert_gte(r.balance, 0)
+	assert_eq(WalletService.balance(), r.balance)
+	return r
+
+
+func test_lobby_registers_all_six_games_and_opens_the_new_scenes() -> void:
+	assert_eq(GameCatalog.get_casino_games().size(), 6)
+	await _mount("")
+	for id in GAMES:
+		var game := GameCatalog.find_by_id(id)
+		assert_not_null(game)
+		assert_eq(game.category, &"casino")
+		assert_does_not_have(GameCatalog.all_game_ids(), id)
+		for locale in ["pt_BR", "en", "es"]:
+			TranslationServer.set_locale(locale)
+			assert_ne(game.display_name(), game.title)
+			assert_ne(game.display_description(), game.description)
+		TranslationServer.set_locale(_locale)
+		await _tap("Btn_" + id)
+		assert_eq(_destination, game.scene_path)
+	await _mount("keno")
+	await _tap("Back")
+	assert_eq(_destination, MENU)
+
+
+func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
+	WalletService.set_preference("animations", true)
+	WalletService.set_preference("reduced_motion", false)
+	var initial := WalletService.balance()
+	var net := 0
+	var receipts := []
+	var requests := {}
+	for id in GAMES:
+		await _mount(id)
+		await _tap("Chip10")
+		var expected := 10
+		match id:
+			"keno":
+				assert_true(_button("Submit").disabled)
+				await _tap("Number1")
+				await _tap("Number80")
+			"baccarat":
+				await _tap("Bet_banker")
+				assert_true(_button("Submit").disabled)
+				await _tap("Bet_banker")
+				await _tap("Bet_player")
+				await _tap("Bet_tie")
+				await _tap("Undo")
+				assert_eq(_game.bets, {"banker": 20, "player": 10})
+				expected = 30
+			"dragon_tiger":
+				await _tap("Bet_dragon")
+				await _tap("Clear")
+				assert_true(_game.bets.is_empty())
+				await _tap("Bet_tiger")
+				await _tap("Bet_tie")
+				expected = 20
+			"caca_niqueis":
+				await _tap("Plus")
+				assert_eq(_game.bets.stake, 20)
+				await _tap("Minus")
+		assert_eq(WalletService.balance(), initial + net)
+		var receipt := await _confirm(expected)
+		if receipt.is_empty():
+			return
+		assert_does_not_have(requests, receipt.request_id)
+		requests[receipt.request_id] = true
+		receipts.push_front(receipt)
+		net += receipt.net
+		var result: Dictionary = receipt.result
+		match id:
+			"keno":
+				assert_eq(receipt.picks, [1, 80])
+				assert_eq(result.drawn.size(), 20)
+				var hits := 0
+				for n in result.drawn:
+					var mark := "✓" if n in receipt.picks else "•"
+					assert_eq(_button("Number%d" % n).text, mark + str(n))
+					hits += int(n in receipt.picks)
+				assert_eq(result.hits, hits)
+				assert_eq(receipt.paytable_version, 2)
+				assert_eq(result.multiplier_tenths, 158 if hits == 2 else 0)
+				assert_eq(receipt.payout, result.multiplier_tenths)
+			"baccarat", "dragon_tiger":
+				var sides := ["player", "banker"] if id == "baccarat" else ["dragon", "tiger"]
+				for side in 2:
+					var cards: Array = result.left if side == 0 else result.right
+					for i in cards.size():
+						var face: Node = _game.board.find_child("%s%d" % [sides[side], i + 1], true, false)
+						assert_true(face.revealed)
+						assert_eq(face.card, cards[i])
+				await _tap("Repeat")
+				assert_eq(_game.bets, receipt.bets)
+				assert_eq(WalletService.balance(), receipt.balance)
+			"caca_niqueis":
+				assert_eq(_game.board.displayed_symbols(), result.symbols)
+			"roda_da_fortuna":
+				assert_eq(_game.board.pointer_segment(), result.segment)
+	assert_eq(WalletService.statistics().rounds, 5)
+	_game.free()
+	assert_true(WalletService.use_profile(_profile))
+	assert_eq(WalletService.history(), receipts)
+	assert_eq(WalletService.balance(), initial + net)
+
+
+func test_keno_localized_rules_and_historical_receipts() -> void:
+	var ui := preload("res://core/telas/CasinoUI.gd")
+	await _mount("keno")
+	for locale in ["pt_BR", "en", "es"]:
+		TranslationServer.set_locale(locale)
+		var factor := "3.8×" if locale == "en" else "3,8×"
+		var lines: Array = _game.board.rules()
+		assert_eq(lines.size(), 12)
+		assert_true(lines[2].ends_with("1 → " + factor))
+		assert_true(lines[11].contains("5000"))
+		var receipt := {"game": "keno", "picks": [1], "result": {"hits": 1, "multiplier": 3}}
+		assert_true(ui.summary(receipt).ends_with("3×"))
+		receipt.result = {"hits": 1, "multiplier_tenths": 38}
+		assert_true(ui.summary(receipt).ends_with(factor))
+	TranslationServer.set_locale(_locale)
+
+
+func test_keno_quick_pick_is_editable_and_never_charges() -> void:
+	await _mount("keno")
+	var rev := WalletService.revision()
+	for i in 4:
+		await _tap("RandomLess")
+	assert_true(_button("RandomLess").disabled)
+	for count in range(1, 11):
+		if count > 1:
+			await _tap("RandomMore")
+		await _tap("RandomPicks")
+		var picks: Array = _game.board.picks()
+		assert_eq(picks.size(), count)
+		for n in picks:
+			assert_between(n, 1, 80)
+			assert_eq(picks.count(n), 1)
+	assert_true(_button("RandomMore").disabled)
+	var current: Array = _game.board.picks()
+	await _tap("Number%d" % current.front())
+	assert_eq(_game.board.picks().size(), 9)
+	await _tap("ClearPicks")
+	assert_true(_game.board.picks().is_empty())
+	assert_true(_button("Submit").disabled)
+	assert_eq(WalletService.revision(), rev)
+
+
+func test_invalid_rounds_keep_the_entire_wallet_unchanged() -> void:
+	var before := WalletService.statistics()
+	for args in [
+		["keno", {"stake": 10}, []],
+		["keno", {"stake": 10}, [1, 1]],
+		["keno", {"stake": 10}, [1.5]],
+		["keno", {"stake": 10}, [81]],
+		["baccarat", {"banker": 10}, []],
+		["baccarat", {"player": 10, "winner": 10}, []],
+		["dragon_tiger", {"tiger": -10}, []],
+		["dragon_tiger", {"dragon": 10, "tiger": 100000}, []],
+		["caca_niqueis", {"stake": 10, "payout": 400}, []],
+		["caca_niqueis", {"stake": 10}, [1, 2, 3]],
+		["roda_da_fortuna", {"stake": 10.5}, []],
+		["roda_da_fortuna", {"stake": 10}, [7]],
+		["roleta_americana", {"red": 10}, []],
+	]:
+		var receipt := await WalletService.play_round(args[0], args[1], args[2])
+		assert_has(receipt, "error", str(args))
+		assert_eq(WalletService.statistics(), before)
+	assert_true(WalletService.history().is_empty())
+
+
+func test_all_125_reel_positions_and_12_pointer_landings_match_receipts() -> void:
+	await _mount("caca_niqueis")
+	var symbols := {"cherry": 8, "lemon": 4, "bell": 12, "diamond": 16, "seven": 40}
+	for a in symbols:
+		for b in symbols:
+			for c in symbols:
+				var line: Array[String] = [a, b, c]
+				var value: int = symbols[a] if a == b and b == c else (2 if a == b else 0)
+				await _game.board.present({"result": {"symbols": line, "multiplier": value}}, false)
+				assert_eq(_game.board.displayed_symbols(), line)
+	await _mount("roda_da_fortuna")
+	var units := [2, 0, 4, 1, 0, 2, 0, 8, 0, 1, 4, 0]
+	var rotor := _game.board.find_child("Rotor", true, false) as Control
+	for i in units.size():
+		await _game.board.present({"result": {"segment": i, "half_units": units[i]}}, false)
+		assert_eq(_game.board.pointer_segment(), i)
+		assert_almost_eq(sin(rotor.rotation + i * TAU / 12), 0.0, 0.00001)
+	assert_true(WalletService.history().is_empty(), "a apresentação nunca liquida uma rodada")
+
+
+func test_help_history_keyboard_and_touch_targets_after_resize() -> void:
+	for id in GAMES:
+		await _mount(id)
+		_button("Help").grab_focus()
+		for down in [true, false]:
+			var event := InputEventKey.new()
+			event.keycode = KEY_ENTER
+			event.pressed = down
+			_viewport.push_input(event)
+			await wait_process_frames(2)
+		assert_true(_game.has_node("CasinoPanel"), id)
+		await _tap("ClosePanel")
+		await _tap("History")
+		assert_true(_game.has_node("CasinoPanel"), id)
+		await _tap("ClosePanel")
+		for size in [Vector2i(720, 960), Vector2i(720, 1600), Vector2i(1280, 720),
+				Vector2i(1920, 1080), Vector2i(720, 1280)]:
+			_viewport.size = size
+			await wait_process_frames(4)
+			var visible := _viewport.get_visible_rect()
+			for b in _game.find_children("*", "Button", true, false):
+				if not b.is_visible_in_tree():
+					continue
+				var context := "%s · %s · %s" % [id, size, b.name]
+				assert_true(b.text != "" or b.accessibility_name != "", context)
+				assert_eq(b.focus_mode, Control.FOCUS_ALL, context)
+				assert_gte(minf(b.size.x, b.size.y), UIKit.TOQUE_MIN, context)
+				var parent: Node = b.get_parent()
+				var target: Control = b
+				while parent:
+					if parent is ScrollContainer:
+						target = parent
+					parent = parent.get_parent()
+				assert_true(visible.encloses(target.get_global_rect()), context)
+			if id == "keno":
+				var grid := _game.find_child("KenoGrid", true, false) as GridContainer
+				assert_eq(grid.get_child_count(), 80)
+				if size.x == 1920:
+					assert_eq(grid.columns, 10)
+				elif size.x == 720:
+					assert_between(grid.columns, 5, 7)
+
+
+func test_interrupted_animation_cannot_replay_or_lose_a_round() -> void:
+	WalletService.set_preference("animations", true)
+	WalletService.set_preference("reduced_motion", false)
+	await _mount("roda_da_fortuna")
+	await _tap("Submit")
+	if WalletService.animations_enabled():
+		assert_true(_game.locked)
+		assert_true(_button("Submit").disabled)
+		await _tap("Submit")
+	assert_eq(WalletService.statistics().rounds, 1)
+	var receipt: Dictionary = WalletService.history().front()
+	_game.free()
+	await wait_process_frames(2)
+	assert_true(WalletService.use_profile(_profile))
+	assert_eq(WalletService.history(), [receipt])
+	assert_eq(WalletService.balance(), receipt.balance)

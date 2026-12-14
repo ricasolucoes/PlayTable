@@ -235,6 +235,40 @@ func bet_options() -> Dictionary:
 	return _config.get("bets", {}).duplicate()
 
 
+func game_config(game: String) -> Dictionary:
+	return _config.get("games", {}).get(game, {}).duplicate(true)
+
+
+func play_round(game: String, bets: Dictionary, picks: Array = []) -> Dictionary:
+	var config := game_config(game)
+	if _busy or not can_play() or config.is_empty() or game == "roleta_americana":
+		return {"error": "Locked"}
+	for key in bets:
+		if not key is String or not bets[key] is int or bets[key] < MIN_CHIP or bets[key] % MIN_CHIP:
+			return {"error": "Invalid"}
+	for pick in picks:
+		if not pick is int:
+			return {"error": "Invalid"}
+	var ticket := {"game": game, "revision": revision(), "bets": bets, "picks": picks,
+		"rules_version": config.rules_version, "paytable_version": config.paytable_version,
+		"request_id": Crypto.new().generate_random_bytes(16).hex_encode()}
+	if network:
+		return await network.play(ticket)
+	_busy = true
+	var receipt: Dictionary = _decode(_backend.play(JSON.stringify(ticket)))
+	_refresh()
+	_busy = false
+	return receipt
+
+
+func recent(game: String) -> Array:
+	if not can_play():
+		return []
+	if network:
+		return network.recent.get(game, [])
+	return _decode(_backend.recent(game))
+
+
 func spin(bets: Dictionary, expected_revision: int) -> Dictionary:
 	if network or _busy or not can_play() or bets.is_empty() or bets.size() > _config.bets.size():
 		return {}
@@ -325,6 +359,11 @@ func vibrate() -> void:
 func show_history(host: Node) -> void:
 	if can_play():
 		_panel(host, "rounds")
+
+
+func show_rules(host: Node) -> void:
+	if can_play():
+		_panel(host, "rules")
 
 
 func show_transactions(host: Node) -> void:

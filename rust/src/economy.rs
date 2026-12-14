@@ -1,10 +1,15 @@
 //! O cliente informa fatos da partida e posições. Valores, sorteio e liquidação
 //! pertencem ao perfil local, independentemente do tempo da animação.
-use crate::{ledger::Journal, roulette};
+use crate::{
+    engines::{self, ROULETTE},
+    ledger::Journal,
+    roulette,
+};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use sha2::Sha256;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,7 +20,7 @@ mod tests;
 
 pub const UNLOCK_AT: u64 = 10;
 pub const NOTICE: u32 = 1;
-const MIN_CHIP: u64 = 10;
+pub(crate) const MIN_CHIP: u64 = 10;
 // A ponte JSON do Godot lê números como doubles. Todos os valores no intervalo
 // são inteiros exatos, e o serviço calcula exclusivamente com u64.
 const MAX: u64 = (1 << 53) - 1;
@@ -58,8 +63,64 @@ pub struct Match {
 
 pub type Bets = BTreeMap<String, u64>;
 
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Play {
+    pub game: String,
+    pub revision: u64,
+    pub request_id: String,
+    pub bets: Bets,
+    pub picks: Vec<u8>,
+    pub rules_version: u32,
+    pub paytable_version: u32,
+}
+
+impl Play {
+    fn roulette(revision: u64, bets: Bets, request_id: String) -> Self {
+        Self {
+            game: ROULETTE.into(),
+            revision,
+            request_id,
+            bets,
+            picks: vec![],
+            rules_version: 1,
+            paytable_version: 1,
+        }
+    }
+}
+
+fn legacy_game() -> String {
+    ROULETTE.into()
+}
+fn first_version() -> u32 {
+    1
+}
+fn completed() -> String {
+    "completed".into()
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Round {
+    #[serde(default = "legacy_game")]
+    pub game: String,
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub request_id: String,
+    #[serde(default)]
+    pub picks: Vec<u8>,
+    #[serde(default)]
+    pub result: Value,
+    #[serde(default = "first_version")]
+    pub rules_version: u32,
+    #[serde(default = "first_version")]
+    pub paytable_version: u32,
+    #[serde(default = "completed")]
+    pub state: String,
+    #[serde(default)]
+    pub completed_at: u64,
+    #[serde(default)]
+    pub net: i64,
     #[serde(default)]
     pub table_round: Option<String>,
     pub id: u64,
@@ -112,6 +173,8 @@ pub struct Status {
 
 #[derive(Default)]
 struct State {
+    receipts: BTreeMap<String, usize>,
+    recent: BTreeMap<String, VecDeque<usize>>,
     reports: Vec<Match>,
     status: Status,
     transactions: Vec<Transaction>,
@@ -135,7 +198,24 @@ impl State {
             s.notice_version = version;
             s.accepted_at = Some(event.timestamp);
         }
-        if let Some(round) = event.round {
+        if let Some(mut round) = event.round {
+            // Compatibilidade sem regravar nem reavaliar os eventos da roleta v1.
+            if round.request_id.is_empty() {
+                round.request_id = round.table_round.as_ref().map_or_else(
+                    || format!("spin:{}", round.id - 1),
+                    |k| format!("table:{k}"),
+                );
+                round.net = round.payout as i64 - round.stake as i64;
+                round.completed_at = round.timestamp;
+                round.result = json!(round.pocket);
+            }
+            if self
+                .receipts
+                .insert(round.request_id.clone(), self.rounds.len())
+                .is_some()
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
             s.rounds += 1;
             s.spent = s
                 .spent
@@ -145,6 +225,9 @@ impl State {
                 .paid
                 .checked_add(round.payout)
                 .ok_or(io::ErrorKind::InvalidData)?;
+            let recent = self.recent.entry(round.game.clone()).or_default();
+            recent.push_front(self.rounds.len());
+            recent.truncate(8);
             self.rounds.push(round);
         }
         for tx in event.transactions {
@@ -245,6 +328,14 @@ impl Wallet {
     pub fn open(path: &Path) -> io::Result<Self> {
         let mut state = State::default();
         let journal = Journal::open(path, |line| state.apply(serde_json::from_slice(line)?))?;
+        let profile_id = journal.profile_id();
+        for round in &mut state.rounds {
+            if round.user_id.is_empty() {
+                round.user_id.clone_from(&profile_id);
+            } else if round.user_id != profile_id {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
         Ok(Self {
             journal,
             state,
@@ -274,6 +365,28 @@ impl Wallet {
             .rev()
             .skip(offset)
             .take(20)
+            .collect()
+    }
+
+    pub fn has_receipt(&self, request_id: &str) -> bool {
+        self.state.receipts.contains_key(request_id)
+    }
+
+    pub fn recent(&self, game: &str) -> Vec<&Round> {
+        self.state
+            .recent
+            .get(game)
+            .into_iter()
+            .flatten()
+            .map(|i| &self.state.rounds[*i])
+            .collect()
+    }
+
+    pub fn recent_by_game(&self) -> BTreeMap<&str, Vec<&Round>> {
+        self.state
+            .recent
+            .keys()
+            .map(|g| (g.as_str(), self.recent(g)))
             .collect()
     }
 
@@ -385,7 +498,7 @@ impl Wallet {
         if result.game != game
             || revision != self.status().revision
             || !valid_id(&game)
-            || game == "roleta_americana"
+            || engines::find(&game).is_some()
             || result.points > 100_000
             || result.stage > 100_000
             || result.achievements.len() > 128
@@ -460,33 +573,54 @@ impl Wallet {
     }
 
     pub fn spin(&mut self, bets: Bets, revision: u64) -> Result<Round> {
-        self.spin_with(bets, revision, random_pocket)
+        self.settle(
+            Play::roulette(revision, bets, format!("spin:{revision}")),
+            None,
+            |game, p| (game.run)(&p.bets, &p.picks),
+        )
     }
 
+    #[cfg(test)]
     fn spin_with(
         &mut self,
         bets: Bets,
         revision: u64,
         roll: impl FnOnce() -> Result<&'static str>,
     ) -> Result<Round> {
-        self.settle(bets, revision, None, roll)
+        self.settle(
+            Play::roulette(revision, bets, format!("spin:{revision}")),
+            None,
+            |_, p| Self::roulette_result(p, roll()?),
+        )
+    }
+
+    fn roulette_result(p: &Play, pocket: &str) -> Result<(Value, u64)> {
+        let (_, payout) =
+            roulette::settle(&p.bets, pocket, p.bets.values().sum()).ok_or(Error::Invalid)?;
+        Ok((json!(pocket), payout))
     }
 
     pub fn close_table(&mut self, bets: Bets, key: String, pocket: &str) -> Result<Round> {
-        if let Some(last) = self.state.rounds.last()
-            && last.table_round.as_ref() == Some(&key)
-        {
-            return Ok(last.clone());
-        }
-        self.settle(bets, self.status().revision, Some(key), || Ok(pocket))
+        let p = Play::roulette(self.status().revision, bets, format!("table:{key}"));
+        self.settle(p, Some(key), |_, p| Self::roulette_result(p, pocket))
     }
 
-    fn settle<'a>(
+    pub fn play(&mut self, p: Play) -> Result<Round> {
+        // A roleta em rede só pode ser liquidada pelo relógio da mesa.
+        if p.game == ROULETTE
+            || p.request_id.len() != 32
+            || !p.request_id.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(Error::Invalid);
+        }
+        self.settle(p, None, |game, p| (game.run)(&p.bets, &p.picks))
+    }
+
+    fn settle(
         &mut self,
-        bets: Bets,
-        revision: u64,
+        p: Play,
         table_round: Option<String>,
-        roll: impl FnOnce() -> Result<&'a str>,
+        run: impl FnOnce(&engines::Game, &Play) -> Result<(Value, u64)>,
     ) -> Result<Round> {
         let s = self.status();
         if !self.healthy {
@@ -495,69 +629,95 @@ impl Wallet {
         if s.unlocked_at.is_none() || s.notice_version != NOTICE {
             return Err(Error::Locked);
         }
-        if revision != s.revision {
-            // Mesmo comando após interrupção: devolve o recibo, sem outro sorteio.
-            if let Some(last) = self.state.rounds.last()
-                && Some(last.id) == revision.checked_add(1)
-                && last.bets == bets
+        if let Some(i) = self.state.receipts.get(&p.request_id) {
+            let old = &self.state.rounds[*i];
+            if old.game == p.game
+                && old.bets == p.bets
+                && old.picks == p.picks
+                && old.table_round == table_round
+                && old.rules_version == p.rules_version
+                && old.paytable_version == p.paytable_version
+                && (table_round.is_some() || Some(old.id) == p.revision.checked_add(1))
             {
-                return Ok(last.clone());
+                return Ok(old.clone());
             }
             return Err(Error::Stale);
         }
-        let stake = self.validate(&bets)?;
+        if p.revision != s.revision {
+            return Err(Error::Stale);
+        }
+        let game = engines::find(&p.game).ok_or(Error::Invalid)?;
+        if (game.rules, game.paytable) != (p.rules_version, p.paytable_version) {
+            return Err(Error::Invalid);
+        }
+        let stake = self.validate_play(game, &p.bets, &p.picks)?;
         let mut e = self.new_event();
-        if self
-            .state
-            .rounds
-            .iter()
-            .rev()
-            .nth(4)
-            .is_some_and(|r| e.timestamp.abs_diff(r.timestamp) < 2)
+        if table_round.is_none()
+            && self
+                .state
+                .rounds
+                .iter()
+                .rev()
+                .nth(4)
+                .is_some_and(|r| e.timestamp.abs_diff(r.timestamp) < 2)
         {
             return Err(Error::Rate);
         }
-        let pocket = roll()?;
-        let (_, payout) = roulette::settle(&bets, pocket, s.balance).ok_or(Error::Invalid)?;
-        let round = Round {
-            table_round,
-            id: e.id,
-            timestamp: e.timestamp,
-            bets,
-            pocket: pocket.into(),
-            color: roulette::color(pocket).into(),
-            stake,
-            payout,
-            balance: s.balance - stake + payout,
-        };
-        let reference = format!("roleta_americana:{}", e.id);
+        let (result, payout) = run(game, &p)?;
+        let pocket = result.as_str().unwrap_or_default().to_owned();
+        let reference = format!("{}:{}", p.game, e.id);
         self.post(&mut e, "casino_debit", &reference, stake)?;
         if payout > 0 {
             self.post(&mut e, "casino_payout", &reference, payout)?;
         }
+        let round = Round {
+            game: p.game,
+            request_id: p.request_id,
+            user_id: self.journal.profile_id(),
+            rules_version: game.rules,
+            paytable_version: game.paytable,
+            state: completed(),
+            completed_at: now().max(e.timestamp),
+            result,
+            picks: p.picks,
+            table_round,
+            id: e.id,
+            timestamp: e.timestamp,
+            bets: p.bets,
+            color: roulette::color(&pocket).into(),
+            pocket,
+            stake,
+            payout,
+            net: payout as i64 - stake as i64,
+            balance: s.balance - stake + payout,
+        };
         e.round = Some(round.clone());
         self.commit(e)?;
         Ok(round)
     }
 
     pub fn validate(&self, bets: &Bets) -> Result<u64> {
-        let s = self.status();
-        let options = roulette::options();
-        if bets.is_empty() || bets.len() > options.len() {
+        self.validate_play(engines::find(ROULETTE).ok_or(Error::Invalid)?, bets, &[])
+    }
+
+    fn validate_play(&self, game: &engines::Game, bets: &Bets, picks: &[u8]) -> Result<u64> {
+        if bets.is_empty() {
             return Err(Error::Invalid);
         }
+        (game.validate)(bets, picks)?;
+        let balance = self.status().balance;
         let mut stake = 0;
-        for (id, amount) in bets {
-            if !options.contains_key(id) || *amount == 0 || !amount.is_multiple_of(MIN_CHIP) {
+        for &amount in bets.values() {
+            if amount == 0 || !amount.is_multiple_of(MIN_CHIP) {
                 return Err(Error::Invalid);
             }
-            if *amount > s.balance - stake {
+            if amount > balance - stake {
                 return Err(Error::Insufficient);
             }
             stake += amount;
         }
-        // Rejeitar antes do sorteio se até o maior pagamento possível exceder o teto.
-        if s.balance + 35 * stake > MAX {
+        // Antes do sorteio, o pagamento máximo precisa caber na ponte JSON.
+        if stake > (MAX - balance) / (game.max_return - 1) {
             return Err(Error::Invalid);
         }
         Ok(stake)

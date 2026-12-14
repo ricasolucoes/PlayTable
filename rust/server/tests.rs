@@ -62,6 +62,75 @@ fn bet(id: &str) -> Command {
     }
 }
 
+fn ticket(id: u8) -> Command {
+    Command {
+        play: Some(super::Play {
+            game: "keno".into(),
+            bets: Bets::from([("stake".into(), 10)]),
+            picks: vec![1, 3, 5],
+            rules_version: 1,
+            paytable_version: 2,
+            request_id: format!("{id:032x}"),
+            revision: 2,
+        }),
+        ..action("play", 0)
+    }
+}
+
+#[test]
+fn separate_sessions_cannot_double_spend_a_revision_or_reserved_chips() {
+    let root = Arena::new();
+    let mut c = root.open();
+    root.fund(&mut c, "1");
+    c.request("1", action("join", 1), 0).unwrap();
+    c.request("1", bet("black"), 100).unwrap();
+    assert!(c.request("1", ticket(1), 200).is_err());
+    c.request("1", action("leave", 1), 300).unwrap();
+    let shared = Arc::new(Mutex::new(c));
+    let workers: Vec<_> = (1..=4)
+        .map(|id| {
+            let s = shared.clone();
+            std::thread::spawn(move || {
+                s.lock()
+                    .unwrap()
+                    .request("1", ticket(id), 500)
+                    .ok()
+                    .map(|data| (id, data["receipt"].clone()))
+            })
+        })
+        .collect();
+    let winners: Vec<_> = workers
+        .into_iter()
+        .filter_map(|w| w.join().unwrap())
+        .collect();
+    assert_eq!(winners.len(), 1);
+    let (id, receipt) = &winners[0];
+    drop(shared);
+    let mut c = root.open();
+    let data = c.request("1", ticket(*id), 600).unwrap();
+    assert_eq!(&data["receipt"], receipt);
+    assert_eq!(data["status"]["rounds"], 1);
+    assert_eq!(data["status"]["spent"], 10);
+    assert_eq!(c.metrics(600)["simulations"]["keno"][0], 1);
+    assert_eq!(c.metrics(600)["positions"], serde_json::json!({}));
+    let table = c.request("1", action("join", 0), 650).unwrap();
+    let mut chips = bet("red");
+    chips.table = table["room"]["id"].as_u64().unwrap();
+    chips.round = table["room"]["round"].as_u64().unwrap();
+    c.request("1", chips, 660).unwrap();
+    let duplicate = c.request("1", ticket(*id), 670).unwrap();
+    assert_eq!(&duplicate["receipt"], receipt);
+    assert_eq!(&duplicate["recent"]["keno"][0], receipt);
+    assert_eq!(duplicate["status"]["spent"], 10);
+    assert!(c.request("2", ticket(*id), 700).is_err());
+    for field in ["payout", "balance", "result", "user_id", "net"] {
+        let mut play = serde_json::json!({"game":"keno","revision":2,"bets":{"stake":10},
+            "request_id":"a".repeat(32),"picks":[1],"rules_version":1,"paytable_version":2});
+        play[field] = 5.into();
+        assert!(serde_json::from_value::<super::Play>(play).is_err());
+    }
+}
+
 #[test]
 fn seats_threshold_six_and_cleanup() {
     let root = Arena::new();

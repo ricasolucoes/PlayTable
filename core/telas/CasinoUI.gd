@@ -5,6 +5,57 @@ static func wheel() -> Control:
 	return load("res://games/roleta_americana/RouletteWheel.gd").new()
 
 
+static func keno_factor(tenths: int) -> String:
+	var value := "%.1f" % (tenths / 10.0)
+	if TranslationServer.get_locale().get_slice("_", 0) in ["pt", "es"]:
+		return value.replace(".", ",")
+	return value
+
+
+static func summary(entry: Dictionary) -> String:
+	match entry.game:
+		"keno":
+			var factor := str(entry.result.get("multiplier", 0))
+			if entry.result.has("multiplier_tenths"):
+				factor = keno_factor(entry.result.multiplier_tenths)
+			return TranslationServer.translate("KENO_SCORE") % [entry.result.hits, entry.picks.size(), factor]
+		"baccarat", "dragon_tiger":
+			var winner := TranslationServer.translate("CARD_" + entry.result.winner.to_upper())
+			return "%s  %d–%d" % [winner, entry.result.left_score, entry.result.right_score]
+		"caca_niqueis":
+			var names := PackedStringArray()
+			for symbol: String in entry.result.symbols:
+				names.append(TranslationServer.translate("SLOTS_" + symbol.to_upper()))
+			return "%s · %d×" % [" / ".join(names), entry.result.multiplier]
+		"roda_da_fortuna":
+			var units: int = entry.result.half_units
+			var half := "0.5" if TranslationServer.get_locale().begins_with("en") else "0,5"
+			return "#%d · %s×" % [entry.result.segment + 1, half if units == 1 else str(units >> 1)]
+		"roleta_americana":
+			return "%s · %s" % [entry.pocket, TranslationServer.translate("ROULETTE_" + entry.color.to_upper())]
+	return entry.game
+
+
+static func selection(entry: Dictionary) -> String:
+	if entry.game == "keno":
+		return "%s  →  %s" % [str(entry.picks), str(entry.result.drawn)]
+	if entry.game in ["baccarat", "dragon_tiger"]:
+		var sides := PackedStringArray()
+		for id: String in entry.bets:
+			sides.append("%s %s" % [TranslationServer.translate("CARD_" + id.to_upper()),
+				WalletService.format_coins(entry.bets[id])])
+		var hands := PackedStringArray()
+		for hand: Array in [entry.result.left, entry.result.right]:
+			var cards := PackedStringArray()
+			for card: Dictionary in hand:
+				cards.append("%s%s" % [CardArt2D.RANKS[card.rank - 1], {"H":"♥","D":"♦","C":"♣","S":"♠"}[card.suit]])
+			hands.append(" ".join(cards))
+		return "%s\n%s" % [" · ".join(sides), "   /   ".join(hands)]
+	if entry.game == "roleta_americana":
+		return str(entry.bets)
+	return ""
+
+
 static func connect_action(button: Button, action: Callable) -> void:
 	# A emulação de mouse pode entregar pressed e tapped no mesmo quadro.
 	# O teclado e a tecnologia assistiva também ativam pressed.

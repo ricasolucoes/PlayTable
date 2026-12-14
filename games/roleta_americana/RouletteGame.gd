@@ -117,7 +117,7 @@ func _ready() -> void:
 	_action("History", "ROULETTE_HISTORY", _open.bind("rounds"))
 	_rooms = _action("Tables", "ROULETTE_ROOMS", _open.bind("tables"))
 	_rooms.add_theme_font_size_override("font_size", 25)
-	var past := WalletService.history()
+	var past := WalletService.recent("roleta_americana")
 	if not past.is_empty():
 		_last = past.front()
 	for entry in past.slice(0, 8):
@@ -464,7 +464,7 @@ func _sync() -> void:
 			total += bets[id]
 			_placements.append({"id":id, "amount":bets[id], "repeat":true})
 	_pocket = room.pocket
-	var past := WalletService.history()
+	var past := WalletService.recent("roleta_americana")
 	if not past.is_empty():
 		_last = past.front()
 		if _last.table_round == "%d:%d" % [_room_id, _round]:

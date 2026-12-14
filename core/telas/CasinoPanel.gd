@@ -104,6 +104,14 @@ func _show(mode: String, offset: int = 0) -> void:
 		"transactions", "rounds": _history()
 		"settings": _settings()
 		"rules":
+			if get_parent().has_method("rules"):
+				var id: String = get_parent().game_id
+				var config := WalletService.game_config(id)
+				_title.text = GameCatalog.bar_title(id)
+				_body.add_child(UIKit.paragrafo(tr("CASINO_VERSIONS") % [config.rules_version, config.paytable_version]))
+				for paragraph: String in get_parent().rules():
+					_body.add_child(UIKit.paragrafo(paragraph, 27, UIKit.TEXTO))
+				return
 			_body.add_child(UIKit.paragrafo(tr("WALLET_RULES_MORE"), 27, UIKit.TEXTO))
 			_body.add_child(UIKit.paragrafo(tr("WALLET_RULES")))
 			for k in TYPES:
@@ -217,8 +225,16 @@ func _settings() -> void:
 		toggle.toggled.connect(func(on: bool) -> void: WalletService.set_preference(key, on))
 		_body.add_child(UIKit.rolavel(toggle))
 	_body.add_child(_button("BtnAviso", tr("WALLET_NOTICE"), _review))
-	_body.add_child(_button("BtnRules", tr("ROULETTE_RULES"), _show.bind("rules")))
-	_body.add_child(UIKit.paragrafo(tr("WALLET_SHARED" if WalletService.network else "WALLET_LOCAL")))
+	if get_parent().has_method("rules") or get_parent().has_method("place"):
+		_body.add_child(_button("BtnRules", tr("CASINO_RULES"), _show.bind("rules")))
+	_body.add_child(UIKit.paragrafo(_wallet_description()))
+
+
+func _wallet_description() -> String:
+	if not WalletService.network:
+		return tr("WALLET_LOCAL")
+	var roulette := GameCatalog.id_from_scene_path(get_parent().scene_file_path) == "roleta_americana"
+	return tr("WALLET_SHARED" if roulette else "CASINO_SERVER")
 
 
 func _review() -> void:
@@ -244,14 +260,14 @@ func _history() -> void:
 	var entries := WalletService.history(_offset) if rounds else WalletService.transactions(_offset)
 	var total: int = stats.rounds if rounds else stats.entries
 	if rounds:
-		_body.add_child(UIKit.paragrafo(tr("WALLET_RULES")))
+		_body.add_child(UIKit.paragrafo(tr("CASINO_PAST")))
 		_body.add_child(UIKit.linha_valor(tr("WALLET_ROUNDS_COUNT"), WalletService.format_coins(stats.rounds)))
 		_body.add_child(UIKit.linha_valor(tr("WALLET_STAKED"), WalletService.format_coins(stats.spent)))
 		_body.add_child(UIKit.linha_valor(tr("WALLET_PAID"), WalletService.format_coins(stats.paid)))
 		_body.add_child(UIKit.linha_valor(tr("WALLET_NET"), WalletService.format_coins(stats.paid - stats.spent)))
 	else:
 		_body.add_child(UIKit.linha_valor(tr("CASINO_COINS"), WalletService.format_coins(stats.balance)))
-		_body.add_child(UIKit.paragrafo(tr("WALLET_SHARED" if WalletService.network else "WALLET_LOCAL")))
+		_body.add_child(UIKit.paragrafo(_wallet_description()))
 	if entries.is_empty():
 		_body.add_child(UIKit.paragrafo(tr("WALLET_NO_ROUNDS" if rounds else "WALLET_NO_ENTRIES")))
 	for entry in entries:
@@ -259,9 +275,13 @@ func _history() -> void:
 		var caption: String
 		var detail: String
 		if rounds:
-			caption = "%s · %s" % [entry.pocket, tr("ROULETTE_" + entry.color.to_upper())]
+			caption = "%s · %s" % [GameCatalog.bar_title(entry.game), UI.summary(entry)]
 			detail = tr("WALLET_RESULT") % [WalletService.format_coins(entry.stake),
 				WalletService.format_coins(entry.payout), WalletService.format_coins(entry.balance)]
+			var selection := UI.selection(entry)
+			if not selection.is_empty():
+				detail += "\n" + selection
+			detail += "\n" + tr("CASINO_VERSIONS") % [entry.rules_version, entry.paytable_version]
 		else:
 			caption = _source(entry)
 			detail = tr("WALLET_BALANCE_CHANGE") % [WalletService.format_coins(entry.before),
@@ -294,6 +314,7 @@ func _source(tx: Dictionary) -> String:
 		"game_reward": return GameCatalog.bar_title(id)
 		"achievement_reward": return tr(id + "_NAME")
 		"objective_reward": return tr("QUEST_" + id.get_slice(":", 2).to_upper())
-		"casino_debit": return tr("WALLET_DEBIT") % int(id.get_slice(":", 1))
-		"casino_payout": return tr("WALLET_PAYOUT") % int(id.get_slice(":", 1))
+		"casino_debit", "casino_payout":
+			var label := tr("WALLET_DEBIT" if tx.kind == "casino_debit" else "WALLET_PAYOUT")
+			return "%s · %s" % [GameCatalog.bar_title(id.get_slice(":", 0)), label % int(id.get_slice(":", 1))]
 	return tr("CASINO_COINS")

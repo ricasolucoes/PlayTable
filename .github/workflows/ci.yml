@@ -91,6 +91,9 @@ jobs:
       - name: Conferir seis clientes, carteira e estatísticas da mesa
         run: python3 tests/run_casino_network.py
 
+      - name: Reconciliar as cinco modalidades após reinício do servidor
+        run: python3 tests/run_casino_rounds.py
+
       - name: Publicar o relatorio JUnit
         if: always()
         uses: actions/upload-artifact@v4

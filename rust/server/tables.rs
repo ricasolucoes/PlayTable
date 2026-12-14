@@ -1,7 +1,7 @@
 //! Sequenciador único. Registra o sorteio ANTES de liquidar cada carteira.
 //! Se cair entre duas carteiras, reexecuta a mesma chave até registrar Done.
 use playtable_casino::{
-    economy::{Bets, NOTICE, Proof, Wallet, random_pocket},
+    economy::{Bets, NOTICE, Play, Proof, Wallet, random_pocket},
     ledger::Journal,
     roulette,
 };
@@ -29,6 +29,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Command {
+    pub play: Option<Play>,
     pub action: String,
     pub table: u64,
     pub round: u64,
@@ -334,6 +335,10 @@ impl Casino {
     }
     pub fn request(&mut self, user: &str, cmd: Command, now: u64) -> Result<Value> {
         self.tick(now)?;
+        if (cmd.action == "play") != cmd.play.is_some() {
+            return Err("invalid");
+        }
+        let mut receipt = None;
         let w = self.wallets.get_mut(user).ok_or("unauthorized")?;
         if let Some(proof) = cmd.proof {
             w.import_report(proof, &self.keys[user])
@@ -350,6 +355,25 @@ impl Casino {
         }
         match cmd.action.as_str() {
             "state" => {}
+            "play" => {
+                let play = cmd.play.ok_or("invalid")?;
+                // A roleta mantém as fichas comprometidas até fechar ou retirar.
+                // Outra sessão não pode consumir o saldo prometido à mesa.
+                if !w.has_receipt(&play.request_id)
+                    && self
+                        .floor
+                        .seats
+                        .get(user)
+                        .is_some_and(|s| !s.bets.is_empty() && !self.floor.tables[&s.table].done)
+                {
+                    return Err("pending");
+                }
+                receipt = Some(w.play(play).map_err(|e| match e {
+                    playtable_casino::economy::Error::Storage => "storage",
+                    playtable_casino::economy::Error::Random => "random",
+                    _ => "invalid",
+                })?);
+            }
             "join" => self.join(user, cmd.table, now)?,
             "watch" => {
                 if !self.floor.seats.contains_key(user) {
@@ -394,12 +418,18 @@ impl Casino {
         }
         let w = &self.wallets[user];
         let mut response = json!({"status":w.status()});
+        if let Some(round) = receipt {
+            response["receipt"] = json!(round);
+        }
         if cmd.revision != Some(w.status().revision) || cmd.page > 0 {
+            if cmd.revision != Some(w.status().revision) {
+                response["recent"] = json!(w.recent_by_game());
+            }
             response["history"] = json!(w.history(cmd.page));
             response["transactions"] = json!(w.transactions(cmd.page));
             response["page"] = json!(cmd.page);
         }
-        if !matches!(cmd.action.as_str(), "state" | "leave") {
+        if !matches!(cmd.action.as_str(), "state" | "leave" | "play") {
             let s = self.floor.seats.get_mut(user).ok_or("absent")?;
             s.seen = now;
             let t = &self.floor.tables[&s.table];
@@ -413,6 +443,7 @@ impl Casino {
         self.rejected += 1;
     }
     pub fn metrics(&self, now: u64) -> Value {
+        let mut simulations: BTreeMap<&str, [u64; 3]> = BTreeMap::new();
         let mut games: BTreeMap<&str, [u64; 5]> = BTreeMap::new();
         let mut types: BTreeMap<u64, [u64; 2]> = BTreeMap::new();
         let mut positions: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
@@ -443,6 +474,13 @@ impl Casino {
             for r in w.rounds() {
                 wins += u64::from(r.payout > r.stake);
                 draws += u64::from(r.payout == r.stake);
+                let totals = simulations.entry(&r.game).or_default();
+                totals[0] += 1;
+                totals[1] += r.stake;
+                totals[2] += r.payout;
+                if r.game != "roleta_americana" {
+                    continue;
+                }
                 for (id, amount) in &r.bets {
                     for cell in [
                         types.entry(options[id] - 1).or_default(),
@@ -467,6 +505,6 @@ impl Casino {
             "visitors":self.floor.usage.visitors.len(),"profiles":self.wallets.len(),"unlocked":unlocked,
             "accepted":accepted,"players":players,"earned":earned,"spent":spent,"paid":paid,"balance":balance,
             "participations":bets,"wins":wins,"draws":draws,"losses":bets-wins-draws,
-            "games":games,"rewards":rewards,"types":types,"positions":positions,"rejected_since_start":self.rejected})
+            "simulations":simulations,"games":games,"rewards":rewards,"types":types,"positions":positions,"rejected_since_start":self.rejected})
     }
 }

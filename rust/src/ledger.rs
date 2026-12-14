@@ -59,6 +59,16 @@ fn replace(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 }
 
 impl Journal {
+    // Pseudônimo estável do diário, independente do caminho e da credencial HTTP.
+    pub fn profile_id(&self) -> String {
+        format!(
+            "{:x}",
+            mac(&self.key, &[0; 32], b"PlayTable:profile:v1")
+                .finalize()
+                .into_bytes()
+        )
+    }
+
     pub fn open(path: &Path, mut replay: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<Self> {
         fs::create_dir_all(path)?;
         let mut file = private_file(&path.join("events"))?;

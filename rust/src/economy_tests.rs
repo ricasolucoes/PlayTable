@@ -1,4 +1,6 @@
 use super::*;
+#[path = "casino_tests.rs"]
+mod casino_tests;
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;

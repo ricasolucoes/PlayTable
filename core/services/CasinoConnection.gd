@@ -6,9 +6,12 @@ signal snapshot(data: Dictionary)
 signal connection_lost
 signal page_loaded(offset: int)
 signal room_changed
+signal round_done(receipt: Dictionary)
+var _play := {}
 var room := {}
 var status := {}
 var pages := {}
+var recent := {}
 var received_at := 0
 var watching := false
 var pending := false
@@ -72,6 +75,14 @@ func fetch(offset: int) -> void:
 	_next = 0
 
 
+func play(ticket: Dictionary) -> Dictionary:
+	if not _play.is_empty() or watching or _url.is_empty():
+		return {"error": "Busy"}
+	_play = ticket.duplicate(true)
+	_next = 0
+	return await round_done
+
+
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if _url.is_empty() or not _request.is_empty() or now < _next:
@@ -79,6 +90,8 @@ func _process(_delta: float) -> void:
 	if not _command.is_empty():
 		_request = _command
 		_command = {}
+	elif not _play.is_empty():
+		_request = {"action": "play", "play": _play}
 	elif not _edits.is_empty():
 		_request = _edits
 		_request.edit = room.edit
@@ -92,7 +105,7 @@ func _process(_delta: float) -> void:
 			_request.revision = status.revision
 		if _page:
 			_request.page = _page
-		var proof: String = _backend.report(status.matches)
+		var proof: String = "" if _request.has("play") else _backend.report(status.matches)
 		if not proof.is_empty():
 			_request.proof = WalletService._decode(proof)
 	_sent = now
@@ -111,6 +124,14 @@ func _error() -> void:
 
 
 func _completed(result: int, code: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
+	# Falhas de transporte preservam exatamente o mesmo pedido e a revisão
+	# original. Rejeições definitivas liberam o controle e pedem o saldo atual.
+	if _request.has("play") and code in [400, 401, 403, 409, 422]:
+		_play = {}
+		_request = {}
+		_next = 0
+		round_done.emit({"error": "Rejected"})
+		return
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		if not _failed:
 			Log.warn("casino", "sync_failed", {"http":code, "result":result})
@@ -120,18 +141,25 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 	if not data is Dictionary or not data.has("status"):
 		_error()
 		return
+	if _request.has("play") and (not data.has("receipt") or data.receipt.request_id != _play.request_id):
+		_error()
+		return
 	var now := Time.get_ticks_msec()
 	var old_matches: int = status.get("matches", 0)
-	var changed: bool = _failed or status != data.status
+	var different: bool = status != data.status
+	var changed: bool = _failed or different
 	_failed = false
 	status = data.status
 	if status.notice_version == _notice:
 		_notice = 0
-	if changed:
+	if different:
 		pages.clear()
+	if data.has("recent"):
+		recent = data.recent
 	if data.has("page"):
 		pages[data.page] = {"history":data.history, "transactions":data.transactions}
-		_page = 0
+		if data.page == _page:
+			_page = 0
 	if changed:
 		snapshot.emit(status)
 	if data.has("page"):
@@ -148,7 +176,11 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 			room_changed.emit()
 	elif _request.action == "leave":
 		room = {}
+	if _request.has("play"):
+		_play = {}
+		round_done.emit(data.receipt)
 	_request = {}
 	_next = now + (450 if watching else 4000)
-	if _notice or not _command.is_empty() or not _edits.is_empty() or status.matches > old_matches or not pages.has(0):
+	if _notice or _page or not _command.is_empty() or not _edits.is_empty() or not _play.is_empty() \
+			or status.matches > old_matches or not pages.has(0):
 		_next = now + 60
