@@ -1,0 +1,12 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = "4.6"
+reloadable = false
+
+[libraries]
+macos.debug = "res://casino_native/libplaytable_casino.dylib"
+linux.debug.x86_64 = "res://casino_native/libplaytable_casino.so"
+windows.debug.x86_64 = "res://casino_native/playtable_casino.dll"
+android.debug.arm64 = "res://casino_native/arm64-v8a/libplaytable_casino.so"
+android.debug.arm32 = "res://casino_native/armeabi-v7a/libplaytable_casino.so"
+ios.debug = "res://casino_native/PlayTableCasino.framework"

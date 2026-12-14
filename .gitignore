@@ -24,6 +24,8 @@ logcat.txt
 .godot/
 
 # Build Output
+/rust/target/
+/casino_native/
 build/
 *.apk
 *.idsig

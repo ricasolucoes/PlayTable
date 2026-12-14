@@ -1,0 +1,26 @@
+[package]
+name = "playtable_casino"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "casino-server"
+path = "server/main.rs"
+required-features = ["server"]
+
+[features]
+server = ["dep:axum", "dep:tokio"]
+
+[dependencies]
+axum = { version = "0.7", optional = true, default-features = false, features = ["http1", "tokio", "json"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "net", "time"] }
+godot = { version = "=0.5.5", default-features = false, features = ["api-4-6"] }
+getrandom = "0.3"
+hmac = "0.12"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

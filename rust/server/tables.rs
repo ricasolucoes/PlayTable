@@ -1,0 +1,472 @@
+//! Sequenciador único. Registra o sorteio ANTES de liquidar cada carteira.
+//! Se cair entre duas carteiras, reexecuta a mesma chave até registrar Done.
+use playtable_casino::{
+    economy::{Bets, NOTICE, Proof, Wallet, random_pocket},
+    ledger::Journal,
+    roulette,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    io,
+    path::Path,
+};
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
+
+pub const LAUNCH: u64 = 10_000;
+pub const FLIGHT: u64 = 10_000;
+pub const CUTOFF: u64 = LAUNCH + FLIGHT * 7 / 10;
+pub const CYCLE: u64 = LAUNCH + FLIGHT + 4_000;
+const TTL: u64 = 12_000;
+const CAPACITY: usize = 6;
+type Id = String;
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Command {
+    pub action: String,
+    pub table: u64,
+    pub round: u64,
+    pub edit: u64,
+    pub bets: Bets,
+    pub proof: Option<Proof>,
+    pub notice: u32,
+    pub page: usize,
+    pub revision: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize)]
+enum Event {
+    Join { user: Id, table: u64, at: u64 },
+    Leave { user: Id, at: u64, expired: bool },
+    Select { user: Id, bets: Bets },
+    Draw { table: u64, pocket: String },
+    Done { table: u64 },
+    Start { table: u64, at: u64 },
+}
+#[derive(Default)]
+struct Seat {
+    table: u64,
+    entered: u64,
+    seen: u64,
+    edit: u64,
+    bets: Bets,
+}
+#[derive(Default)]
+struct Table {
+    start: u64,
+    pocket: Option<String>,
+    done: bool,
+    recent: VecDeque<String>,
+}
+#[derive(Default, Serialize)]
+struct Usage {
+    visits: u64,
+    exits: u64,
+    timeouts: u64,
+    seconds: u64,
+    peak: usize,
+    edits: u64,
+    clears: u64,
+    rounds: u64,
+    empty_rounds: u64,
+    outcomes: BTreeMap<String, u64>,
+    colors: BTreeMap<String, u64>,
+    daily: BTreeMap<u64, [u64; 3]>,
+    hourly: BTreeMap<u64, u64>,
+    by_table: BTreeMap<u64, [u64; 3]>,
+    #[serde(skip)]
+    visitors: BTreeSet<String>,
+}
+#[derive(Default)]
+struct Floor {
+    tables: BTreeMap<u64, Table>,
+    seats: BTreeMap<Id, Seat>,
+    next: u64,
+    usage: Usage,
+}
+impl Floor {
+    fn occupied(&self, id: u64) -> usize {
+        self.seats.values().filter(|s| s.table == id).count()
+    }
+    fn apply(&mut self, event: Event) {
+        let stats = &mut self.usage;
+        match event {
+            Event::Join { user, table, at } => {
+                self.next = self.next.max(table);
+                self.tables.entry(table).or_insert_with(|| Table {
+                    start: at,
+                    ..Default::default()
+                });
+                stats.visitors.insert(user.clone());
+                self.seats.insert(
+                    user,
+                    Seat {
+                        table,
+                        seen: at,
+                        entered: at,
+                        ..Default::default()
+                    },
+                );
+                stats.visits += 1;
+                stats.peak = stats.peak.max(self.seats.len());
+                stats.daily.entry(at / 86_400_000).or_default()[0] += 1;
+                *stats.hourly.entry(at / 3_600_000 % 24).or_default() += 1;
+                stats.by_table.entry(table).or_default()[0] += 1;
+            }
+            Event::Leave { user, at, expired } => {
+                if let Some(s) = self.seats.remove(&user) {
+                    stats.seconds += at.saturating_sub(s.entered) / 1000;
+                    stats.exits += 1;
+                    stats.timeouts += u64::from(expired);
+                    if self.occupied(s.table) == 0 {
+                        self.tables.remove(&s.table);
+                    }
+                }
+            }
+            Event::Select { user, bets } => {
+                let s = self.seats.get_mut(&user).unwrap();
+                s.edit += 1;
+                stats.edits += 1;
+                stats.clears += u64::from(bets.is_empty());
+                s.bets = bets;
+            }
+            Event::Draw { table, pocket } => {
+                self.tables.get_mut(&table).unwrap().pocket = Some(pocket)
+            }
+            Event::Done { table } => {
+                let t = self.tables.get_mut(&table).unwrap();
+                t.done = true;
+                let n = t.pocket.clone().unwrap();
+                t.recent.push_front(n.clone());
+                t.recent.truncate(20);
+                let count = self
+                    .seats
+                    .values()
+                    .filter(|s| s.table == table && !s.bets.is_empty())
+                    .count() as u64;
+                stats.rounds += 1;
+                stats.empty_rounds += u64::from(count == 0);
+                *stats.colors.entry(roulette::color(&n).into()).or_default() += 1;
+                *stats.outcomes.entry(n).or_default() += 1;
+                let day = stats
+                    .daily
+                    .entry((t.start + CUTOFF) / 86_400_000)
+                    .or_default();
+                day[1] += 1;
+                day[2] += count;
+                let row = stats.by_table.entry(table).or_default();
+                row[1] += 1;
+                row[2] += count;
+            }
+            Event::Start { table, at } => {
+                let t = self.tables.get_mut(&table).unwrap();
+                t.pocket = None;
+                t.done = false;
+                t.start = at;
+                for s in self.seats.values_mut().filter(|s| s.table == table) {
+                    s.bets.clear();
+                    s.edit = 0;
+                }
+            }
+        }
+    }
+    // A próxima mesa fica disponível ao atingir quatro. As vagas cinco e seis
+    // continuam selecionáveis na lista, sem mover ninguém automaticamente.
+    fn available(&self) -> Vec<(u64, usize)> {
+        let mut rows: Vec<_> = self
+            .tables
+            .keys()
+            .map(|&id| (id, self.occupied(id)))
+            .collect();
+        if rows.iter().all(|(_, n)| *n > CAPACITY / 2) {
+            rows.push((self.next + 1, 0));
+        }
+        rows
+    }
+}
+
+pub struct Casino {
+    floor: Floor,
+    log: Journal,
+    wallets: BTreeMap<Id, Wallet>,
+    keys: BTreeMap<Id, String>,
+    failed: bool,
+    rejected: u64,
+    recovering: bool,
+}
+impl Casino {
+    pub fn open(dir: &Path, keys: BTreeMap<Id, String>) -> io::Result<Self> {
+        let mut floor = Floor::default();
+        let log = Journal::open(&dir.join("tables"), |line| {
+            floor.apply(serde_json::from_slice(line)?);
+            Ok(())
+        })?;
+        let mut wallets = BTreeMap::new();
+        for user in keys.keys() {
+            wallets.insert(
+                user.clone(),
+                Wallet::open(&dir.join("profiles").join(user))?,
+            );
+        }
+        Ok(Self {
+            floor,
+            log,
+            wallets,
+            keys,
+            failed: false,
+            rejected: 0,
+            recovering: true,
+        })
+    }
+    fn save(&mut self, e: Event) -> Result<()> {
+        if self.failed
+            || self
+                .log
+                .append(serde_json::to_vec(&e).map_err(|_| "invalid")?)
+                .is_err()
+        {
+            self.failed = true;
+            return Err("storage");
+        }
+        self.floor.apply(e);
+        Ok(())
+    }
+    pub fn tick(&mut self, now: u64) -> Result<()> {
+        if self.recovering {
+            // Não gravamos todos os heartbeats em disco. Permite retomar o
+            // mesmo lugar durante uma janela de reconexão após reiniciar.
+            for seat in self.floor.seats.values_mut() {
+                seat.seen = now;
+            }
+            self.recovering = false;
+        }
+        if self.failed {
+            return Err("storage");
+        }
+        for id in self.floor.tables.keys().copied().collect::<Vec<_>>() {
+            let start = self.floor.tables[&id].start;
+            let ms = now.saturating_sub(start);
+            if ms >= CUTOFF && !self.floor.tables[&id].done {
+                if self.floor.tables[&id].pocket.is_none() {
+                    self.save(Event::Draw {
+                        table: id,
+                        pocket: random_pocket().map_err(|_| "random")?.into(),
+                    })?;
+                }
+                let pocket = self.floor.tables[&id].pocket.as_deref().unwrap();
+                for (user, s) in &self.floor.seats {
+                    if s.table == id && !s.bets.is_empty() {
+                        self.wallets
+                            .get_mut(user)
+                            .ok_or("missing_profile")?
+                            .close_table(s.bets.clone(), format!("{id}:{start}"), pocket)
+                            .map_err(|_| "settlement")?;
+                    }
+                }
+                self.save(Event::Done { table: id })?;
+            }
+            if ms >= CYCLE {
+                self.save(Event::Start {
+                    table: id,
+                    at: start + (ms / CYCLE) * CYCLE,
+                })?;
+            }
+        }
+        let stale: Vec<_> = self
+            .floor
+            .seats
+            .iter()
+            .filter(|(_, s)| {
+                now.saturating_sub(s.seen) >= TTL
+                    && (s.bets.is_empty() || self.floor.tables[&s.table].done)
+            })
+            .map(|(user, s)| (user.clone(), s.seen + TTL))
+            .collect();
+        for (user, at) in stale {
+            self.save(Event::Leave {
+                user,
+                at,
+                expired: true,
+            })?;
+        }
+        Ok(())
+    }
+    fn join(&mut self, user: &str, table: u64, now: u64) -> Result<()> {
+        let current = self.floor.seats.get(user);
+        if let Some(s) = current {
+            if table == 0 || s.table == table {
+                return Ok(());
+            }
+            if !s.bets.is_empty() && !self.floor.tables[&s.table].done {
+                return Err("pending");
+            }
+        }
+        let choices = self.floor.available();
+        let target = choices
+            .into_iter()
+            .find(|&(id, n)| {
+                if table == 0 {
+                    n <= CAPACITY / 2
+                } else {
+                    id == table && n < CAPACITY
+                }
+            })
+            .ok_or("full")?
+            .0;
+        if current.is_some() {
+            self.save(Event::Leave {
+                user: user.into(),
+                at: now,
+                expired: false,
+            })?;
+        }
+        self.save(Event::Join {
+            user: user.into(),
+            table: target,
+            at: now,
+        })
+    }
+    pub fn request(&mut self, user: &str, cmd: Command, now: u64) -> Result<Value> {
+        self.tick(now)?;
+        let w = self.wallets.get_mut(user).ok_or("unauthorized")?;
+        if let Some(proof) = cmd.proof {
+            w.import_report(proof, &self.keys[user])
+                .map_err(|_| "proof")?;
+        }
+        if cmd.notice != 0 {
+            if cmd.notice != NOTICE {
+                return Err("notice");
+            }
+            w.accept().map_err(|_| "locked")?;
+        }
+        if cmd.action != "state" && w.status().notice_version != NOTICE {
+            return Err("locked");
+        }
+        match cmd.action.as_str() {
+            "state" => {}
+            "join" => self.join(user, cmd.table, now)?,
+            "watch" => {
+                if !self.floor.seats.contains_key(user) {
+                    self.join(user, 0, now)?;
+                }
+            }
+            "leave" => {
+                if let Some(s) = self.floor.seats.get(user)
+                    && s.table == cmd.table
+                {
+                    self.save(Event::Leave {
+                        user: user.into(),
+                        at: now,
+                        expired: false,
+                    })?;
+                }
+            }
+            "set" => {
+                let s = self.floor.seats.get(user).ok_or("absent")?;
+                let t = &self.floor.tables[&s.table];
+                if s.table != cmd.table
+                    || t.start != cmd.round
+                    || t.pocket.is_some()
+                    || now >= t.start + CUTOFF
+                {
+                    return Err("closed");
+                }
+                if s.bets != cmd.bets {
+                    if cmd.edit != s.edit {
+                        return Err("stale");
+                    }
+                    if !cmd.bets.is_empty() {
+                        w.validate(&cmd.bets).map_err(|_| "invalid")?;
+                    }
+                    self.save(Event::Select {
+                        user: user.into(),
+                        bets: cmd.bets,
+                    })?;
+                }
+            }
+            _ => return Err("invalid"),
+        }
+        let w = &self.wallets[user];
+        let mut response = json!({"status":w.status()});
+        if cmd.revision != Some(w.status().revision) || cmd.page > 0 {
+            response["history"] = json!(w.history(cmd.page));
+            response["transactions"] = json!(w.transactions(cmd.page));
+            response["page"] = json!(cmd.page);
+        }
+        if !matches!(cmd.action.as_str(), "state" | "leave") {
+            let s = self.floor.seats.get_mut(user).ok_or("absent")?;
+            s.seen = now;
+            let t = &self.floor.tables[&s.table];
+            response["room"] = json!({"id":s.table,"round":t.start,"ms":now.saturating_sub(t.start),
+                "edit":s.edit,"bets":s.bets,"pocket":t.pocket.as_deref().unwrap_or_default(),
+                "recent":t.recent, "tables":self.floor.available()});
+        }
+        Ok(response)
+    }
+    pub fn reject(&mut self) {
+        self.rejected += 1;
+    }
+    pub fn metrics(&self, now: u64) -> Value {
+        let mut games: BTreeMap<&str, [u64; 5]> = BTreeMap::new();
+        let mut types: BTreeMap<u64, [u64; 2]> = BTreeMap::new();
+        let mut positions: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
+        let options = roulette::options();
+        let (mut earned, mut spent, mut paid, mut bets, mut balance) =
+            (0u64, 0u64, 0u64, 0u64, 0u64);
+        let (mut unlocked, mut accepted, mut players, mut wins, mut draws) = (0, 0, 0, 0, 0);
+        let mut rewards = BTreeMap::new();
+        for w in self.wallets.values() {
+            let s = w.status();
+            earned += s.earned;
+            spent += s.spent;
+            paid += s.paid;
+            balance += s.balance;
+            bets += s.rounds;
+            unlocked += usize::from(s.unlocked_at.is_some());
+            accepted += usize::from(s.notice_version == NOTICE);
+            players += usize::from(s.rounds > 0);
+            for r in w.reports() {
+                let g = games.entry(&r.game).or_default();
+                g[0] += 1;
+                g[1] += u64::from(r.win);
+                g[2] += r.points;
+                g[3] += u64::from(r.stage > 0);
+                g[4] += u64::from(r.record);
+            }
+            w.aggregate_rewards(&mut rewards);
+            for r in w.rounds() {
+                wins += u64::from(r.payout > r.stake);
+                draws += u64::from(r.payout == r.stake);
+                for (id, amount) in &r.bets {
+                    for cell in [
+                        types.entry(options[id] - 1).or_default(),
+                        positions.entry(id).or_default(),
+                    ] {
+                        cell[0] += 1;
+                        cell[1] += amount;
+                    }
+                }
+            }
+        }
+        let live: Vec<_> = self
+            .floor
+            .tables
+            .iter()
+            .map(|(&id, t)| {
+                json!({"id":id,"seats":self.floor.occupied(id),
+            "ms":now.saturating_sub(t.start),"closed":t.done})
+            })
+            .collect();
+        json!({"at":now,"usage":self.floor.usage,"live":live,"online":self.floor.seats.len(),
+            "visitors":self.floor.usage.visitors.len(),"profiles":self.wallets.len(),"unlocked":unlocked,
+            "accepted":accepted,"players":players,"earned":earned,"spent":spent,"paid":paid,"balance":balance,
+            "participations":bets,"wins":wins,"draws":draws,"losses":bets-wins-draws,
+            "games":games,"rewards":rewards,"types":types,"positions":positions,"rejected_since_start":self.rejected})
+    }
+}
