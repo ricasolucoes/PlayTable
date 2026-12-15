@@ -1,0 +1,2 @@
+Melhoramos a interface em telas pequenas e corrigimos problemas no Dominó e no Sudoku. O Caminho Numérico está disponível desde o início.
+O Cassino reúne seis jogos com moedas virtuais sem valor monetário.

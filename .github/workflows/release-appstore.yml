@@ -100,6 +100,11 @@ jobs:
           python -m unittest discover -s tests/python -v
           tests/run_gut.sh
 
+      - name: Compilar extensão do Cassino para iOS
+        run: |
+          rustup target add aarch64-apple-ios
+          ./scripts/build_casino.sh ios
+
       - name: Importar certificado de distribuição e provisioning profile
         id: signing
         shell: bash

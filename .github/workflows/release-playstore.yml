@@ -33,6 +33,13 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+      - name: Install Rust Android targets and NDK
+        shell: bash
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo install cargo-ndk --version 4.1.2 --locked
+          sdkmanager --install 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -77,6 +84,8 @@ jobs:
         run: |
           python3 -m unittest discover -s tests/python -v
           tests/run_gut.sh
+      - name: Compile casino extension for Android
+        run: ./scripts/build_casino.sh android
       - name: Prepare signing and publishing credentials
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

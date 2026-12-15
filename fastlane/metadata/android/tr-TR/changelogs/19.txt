@@ -1,0 +1,2 @@
+Küçük ekranlarda arayüzü iyileştirdik, Domino ve Sudoku’daki sorunları düzelttik. Number Path en baştan oynanabilir.
+Casinoda parasal değeri olmayan sanal jetonlarla oynanan altı oyun bulunur.

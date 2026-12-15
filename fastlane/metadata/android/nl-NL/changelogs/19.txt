@@ -1,0 +1,2 @@
+We hebben de interface op kleine schermen verbeterd en problemen in Domino en Sudoku opgelost. Number Path is vanaf het begin beschikbaar.
+Het casino biedt zes spellen met virtuele munten zonder geldwaarde.

@@ -48,8 +48,8 @@ class IOSReleaseConfigTests(unittest.TestCase):
             for line in result.stdout.splitlines()
             if "=" in line
         )
-        self.assertEqual(values["VERSION_NAME"], "0.9.2")
-        self.assertEqual(values["BUILD_NUMBER"], "29")
+        self.assertEqual(values["VERSION_NAME"], "0.10.1")
+        self.assertEqual(values["BUILD_NUMBER"], "30")
 
     def test_touch_input_is_explicitly_emulated_for_ios_controls(self):
         project = (ROOT / "project.godot").read_text(encoding="utf-8")

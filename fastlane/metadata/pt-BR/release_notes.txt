@@ -1,1 +1,4 @@
-Primeiro lançamento do PlayTable para iPhone e iPad: 22 jogos clássicos, modo offline, multiplayer local, partidas opcionais por código de sala e suporte a português, inglês e espanhol.
+O PlayTable reúne 22 jogos clássicos no iPhone e no iPad. Jogue offline, em multiplayer local ou em partidas opcionais por código de sala. O app está disponível em português, inglês e espanhol.
+
+Melhoramos a interface em telas pequenas e corrigimos problemas no Dominó e no Sudoku. O Caminho Numérico está disponível desde o início.
+O Cassino reúne seis jogos com moedas virtuais sem valor monetário.

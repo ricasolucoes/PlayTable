@@ -1,0 +1,2 @@
+Mejoramos la interfaz en pantallas pequeñas y corregimos problemas en el Dominó y el Sudoku. Camino Numérico está disponible desde el inicio.
+El Casino incluye seis juegos con monedas virtuales sin valor monetario.

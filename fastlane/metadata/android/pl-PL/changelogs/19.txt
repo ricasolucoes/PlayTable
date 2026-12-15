@@ -1,0 +1,2 @@
+Ulepszyliśmy interfejs na małych ekranach i naprawiliśmy problemy w domino oraz sudoku. Number Path jest dostępne od początku.
+Kasyno oferuje sześć gier z wirtualnymi monetami bez wartości pieniężnej.

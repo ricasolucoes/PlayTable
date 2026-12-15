@@ -1,0 +1,2 @@
+Vi har förbättrat gränssnittet på små skärmar och åtgärdat problem i domino och sudoku. Number Path är tillgängligt från början.
+Kasinot innehåller sex spel med virtuella mynt utan penningvärde.

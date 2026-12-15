@@ -1,0 +1,2 @@
+Abbiamo migliorato l’interfaccia sugli schermi piccoli e risolto alcuni problemi in Domino e Sudoku. Number Path è disponibile fin dall’inizio.
+Il Casinò include sei giochi con monete virtuali prive di valore monetario.

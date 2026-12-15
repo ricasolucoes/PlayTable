@@ -1,1 +1,4 @@
-Primer lanzamiento de PlayTable para iPhone y iPad: 22 juegos clásicos, modo offline, multijugador local, partidas opcionales por código de sala y soporte para portugués, inglés y español.
+PlayTable reúne 22 juegos clásicos para iPhone y iPad. Juega sin conexión, en multijugador local o en partidas opcionales por código de sala. Disponible en portugués, inglés y español.
+
+Mejoramos la interfaz en pantallas pequeñas y corregimos problemas en el Dominó y el Sudoku. Camino Numérico está disponible desde el inicio.
+El Casino incluye seis juegos con monedas virtuales sin valor monetario.

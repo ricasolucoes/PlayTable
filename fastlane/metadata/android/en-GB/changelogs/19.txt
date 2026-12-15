@@ -1,0 +1,2 @@
+We improved the interface on smaller screens and fixed issues in Dominoes and Sudoku. Number Path is available from the start.
+The Casino includes six games with virtual coins that have no monetary value.

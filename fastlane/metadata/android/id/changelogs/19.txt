@@ -1,0 +1,2 @@
+Kami menyempurnakan antarmuka untuk layar kecil dan memperbaiki masalah pada Domino dan Sudoku. Number Path tersedia sejak awal.
+Kasino menawarkan enam permainan dengan koin virtual tanpa nilai uang.

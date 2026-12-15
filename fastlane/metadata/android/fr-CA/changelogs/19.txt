@@ -1,0 +1,2 @@
+Nous avons amélioré l’interface sur les petits écrans et corrigé des problèmes dans le domino et le sudoku. Number Path est accessible dès le début.
+Le Casino propose six jeux avec des pièces virtuelles sans valeur monétaire.

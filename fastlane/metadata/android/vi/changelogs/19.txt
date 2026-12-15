@@ -1,0 +1,2 @@
+Chúng tôi đã cải thiện giao diện trên màn hình nhỏ và sửa lỗi trong Domino và Sudoku. Bạn có thể chơi Number Path ngay từ đầu.
+Sòng bài có sáu trò chơi sử dụng xu ảo không có giá trị tiền tệ.

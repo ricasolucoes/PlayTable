@@ -1,0 +1,2 @@
+Wir haben die Oberfläche auf kleinen Bildschirmen verbessert und Fehler in Domino und Sudoku behoben. Number Path ist von Anfang an verfügbar.
+Im Casino gibt es sechs Spiele mit virtuellen Münzen ohne Geldwert.

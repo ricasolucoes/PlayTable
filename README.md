@@ -15,11 +15,11 @@ Bem-vindo ao repositório do **PlayTable** — um aplicativo unificado, gratuito
 
 ---
 
-## Cassino nas builds internas
+## Cassino
 
-Depois de executar `scripts/build_casino.sh`, abra o projeto com Godot 4.7.2. Os 22 jogos concedem moedas PlayTable. A categoria é liberada com 10 moedas e exige o aceite do aviso. Na Roleta Americana a mesa controla o tempo. As fichas são confirmadas no “No más” e a seleção volta vazia no próximo ciclo.
+Os 22 jogos clássicos concedem moedas PlayTable nas builds com a extensão nativa. A categoria é liberada com 10 moedas e exige o aceite do aviso. Ela reúne Roleta Americana, Keno, Baccarat, Caça-níqueis, Roda da Fortuna e Dragon Tiger. Para testar no editor, execute `scripts/build_casino.sh` e abra o projeto com Godot 4.7.2.
 
-Consulte o [guia de integração, validação e operação do Cassino](docs/server/cassino.md) para configurar mesas de seis lugares e o painel do RicaGames. Sem configuração de rede, a mesa é individual e local. A categoria está desativada nas builds de distribuição.
+Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de até seis pessoas quando o serviço está configurado. A preparação dos pacotes, os testes e os requisitos de distribuição estão descritos no [guia do Cassino](docs/server/cassino.md).
 
 ## 🎮 Catálogo dos 22 Jogos Implementados
 
