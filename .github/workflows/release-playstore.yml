@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: Google Play track
+        description: Google Play track or signed AAB artifact
         required: true
         default: production
         type: choice
-        options: [production, internal, beta]
+        options: [production, internal, beta, artifact]
 
 permissions:
   contents: write
@@ -32,7 +32,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
       - name: Install Rust Android targets and NDK
         shell: bash
         run: |
@@ -86,27 +86,36 @@ jobs:
           tests/run_gut.sh
       - name: Compile casino extension for Android
         run: ./scripts/build_casino.sh android
-      - name: Prepare signing and publishing credentials
+      - name: Prepare signing credentials
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          PLAY_KEY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
           umask 077
           mkdir -p /tmp/keystores
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > /tmp/keystores/upload.jks
-          printf '%s' "$PLAY_KEY_JSON" > /tmp/keystores/play-service-account.json
           test -s /tmp/keystores/upload.jks
-          test -s /tmp/keystores/play-service-account.json
       - name: Build and verify signed AAB
         env:
           KEYSTORE_PATH: /tmp/keystores/upload.jks
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEYSTORE_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: ./build_aab.sh
+      - name: Upload signed AAB for manual release
+        if: inputs.track == 'artifact'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playtable-android-${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}
+          path: build/android/PlayTable.aab
+          if-no-files-found: error
       - name: Publish release
+        if: inputs.track != 'artifact'
         env:
           TRACK: ${{ github.event.inputs.track || 'production' }}
+          PLAY_KEY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
+          umask 077
+          printf '%s' "$PLAY_KEY_JSON" > /tmp/keystores/play-service-account.json
+          test -s /tmp/keystores/play-service-account.json
           python3 scripts/play_store_publish.py \
             --package org.playtable.app \
             --aab build/android/PlayTable.aab \
