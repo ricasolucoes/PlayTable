@@ -54,6 +54,13 @@ jobs:
           ruby-version: '3.3'
           bundler-cache: true
 
+      - name: Selecionar SDK compatível com o template Godot no Mac Intel
+        if: inputs.intel_runner
+        run: |
+          developer_dir="$(ls -d /Applications/Xcode_26*.app/Contents/Developer | sort -V | tail -1)"
+          test -d "$developer_dir"
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
+
       - name: Conferir Xcode e versão do release
         id: version
         shell: bash
