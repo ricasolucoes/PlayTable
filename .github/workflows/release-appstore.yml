@@ -249,8 +249,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          brew list imagemagick >/dev/null 2>&1 || brew install imagemagick
-          bash scripts/ios_store_screenshots.sh
+          for locale in pt-BR en-US es-ES; do
+            for index in 1 2 3; do
+              for device in 'iPhone 6.5' 'iPad Pro (12.9-inch) (3rd generation)'; do
+                image="fastlane/screenshots/$locale/$device-$index.png"
+                expected=1242x2688
+                if [[ "$device" == iPad* ]]; then expected=2048x2732; fi
+                actual="$(sips -g pixelWidth -g pixelHeight "$image" | awk '/pixelWidth:/ {w=$2} /pixelHeight:/ {h=$2} END {print w "x" h}')"
+                [[ "$actual" == "$expected" ]] || { echo "::error::$image $actual"; exit 1; }
+              done
+            done
+          done
 
       - name: Validar respostas de compliance do App Store Connect
         shell: bash
