@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Só gera a extensão das builds internas. A árvore limpa de publicação não
-# contém o descritor nem bibliotecas nativas que exigiriam outro pipeline.
+# Gera a extensão do host e os binários de distribuição solicitados.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PROJECT_DIR="$PWD"
@@ -25,7 +24,9 @@ for mobile in "$@"; do
       cargo ndk -t arm64-v8a -t armeabi-v7a -o "$out" build --locked --release
       ;;
     ios)
-      cargo build --target aarch64-apple-ios --locked --release
+      min_ios="$(sed -n 's|^application/min_ios_version="\(.*\)"$|\1|p' "$PROJECT_DIR/export_presets.cfg")"
+      [[ "$min_ios" =~ ^[0-9]+\.[0-9]+$ ]] || exit 1
+      IPHONEOS_DEPLOYMENT_TARGET="$min_ios" cargo rustc --target aarch64-apple-ios --locked --release --lib -- -C metadata="ios_$min_ios"
       fw="$out/PlayTableCasino.framework"
       mkdir -p "$fw"
       install -m 755 target/aarch64-apple-ios/release/libplaytable_casino.dylib "$fw/PlayTableCasino"
@@ -41,6 +42,10 @@ for mobile in "$@"; do
 <key>CFBundleShortVersionString</key><string>1.0</string>
 </dict></plist>
 PLIST
+      plutil -insert MinimumOSVersion -string "$min_ios" "$fw/Info.plist"
+      xcrun vtool -show-build "$fw/PlayTableCasino" | awk -v target="$min_ios" '
+        $1 == "minos" && $2 == target { found=1 }
+        END { exit !found }'
       ;;
     *) echo "Uso: scripts/build_casino.sh [android] [ios]" >&2; exit 2 ;;
   esac
