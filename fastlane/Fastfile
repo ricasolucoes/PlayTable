@@ -113,6 +113,7 @@ platform :ios do
       screenshots_path: File.join(PROJECT_ROOT, "fastlane/screenshots"),
       skip_metadata: false,
       skip_screenshots: false,
+      overwrite_screenshots: true,
       submit_for_review: submit_for_review,
       automatic_release: ENV.fetch("IOS_AUTOMATIC_RELEASE", "true") == "true",
       force: true,

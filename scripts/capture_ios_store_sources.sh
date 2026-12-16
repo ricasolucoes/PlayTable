@@ -9,7 +9,7 @@ LOCALES=(pt-BR en-US es-ES)
 
 scene_for_index() {
   case "$1" in
-    01) printf '%s\n' 'res://core/telas/MainMenu.tscn' ;;
+    01) printf '%s\n' 'res://games/quatro_em_linha/ConnectFourGame.tscn' ;;
     02) printf '%s\n' 'res://games/damas/CheckersGame.tscn' ;;
     03) printf '%s\n' 'res://games/batalha_naval/BattleshipGame.tscn' ;;
     *) echo "Índice de screenshot inválido: $1" >&2; return 1 ;;
