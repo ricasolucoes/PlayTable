@@ -5,6 +5,10 @@ on:
     tags: ['ios-v*']
   workflow_dispatch:
     inputs:
+      intel_runner:
+        description: Usar macOS Intel quando a fila ARM64 estiver indisponível
+        type: boolean
+        default: false
       destination:
         description: Destino do build iOS
         required: true
@@ -33,7 +37,7 @@ env:
 jobs:
   build:
     name: Exportar e assinar iOS
-    runs-on: macos-latest
+    runs-on: ${{ inputs.intel_runner && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 60
     outputs:
       version: ${{ steps.version.outputs.name }}
@@ -187,7 +191,7 @@ jobs:
     name: Enviar para TestFlight
     needs: build
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.destination == 'testflight' }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.intel_runner && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 20
     environment: testflight
     steps:
@@ -216,7 +220,7 @@ jobs:
     name: Enviar para App Store
     needs: build
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.destination == 'appstore') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ios-v')) }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.intel_runner && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 30
     environment: appstore-production
     steps:

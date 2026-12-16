@@ -67,7 +67,7 @@ class IOSReleaseConfigTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/release-appstore.yml").read_text(
             encoding="utf-8"
         )
-        self.assertIn("runs-on: macos-latest", workflow)
+        self.assertEqual(3, workflow.count("runs-on: ${{ inputs.intel_runner && 'macos-15-intel' || 'macos-latest' }}"))
         self.assertIn("APPLE_TEAM_ID: \"28X7P94SF5\"", workflow)
         self.assertIn("IOS_BUNDLE_ID: \"org.playtable.app\"", workflow)
         self.assertIn("APPSTORE_CONNECT_API_KEY_ID", workflow)
