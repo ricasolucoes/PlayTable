@@ -1,4 +1,4 @@
-PlayTable brings 22 classic board, card and logic games together in one app: free, ad-free and built for offline play.
+PlayTable brings 22 classic board, card and logic games together in one app, with offline play and no ads.
 
 Play at your own pace with no account, no in-app purchases and no personal data collection. Settings, statistics and records stay on your device. Local multiplayer works between devices on the same Wi-Fi network with no server or sign-up; the same three games also offer optional internet matches through a room code and the PlayTable relay.
 
@@ -21,3 +21,5 @@ HIGHLIGHTS
 • Open source, built with Godot.
 
 Take a table full of classics with you, even without an internet connection.
+
+The Casino includes six games with virtual coins that have no monetary value.
