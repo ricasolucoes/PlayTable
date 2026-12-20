@@ -1,6 +1,7 @@
 use super::{CUTOFF, CYCLE, Casino, Command, DragonCards, Event, TableGame};
-use crate::{Arc, Mutex, Value, env, fs, hash, secret};
-use playtable_casino::economy::{Bets, Match, Wallet};
+use crate::{Arc, Code, HeaderMap, Mutex, Service, Value, env, fs, hash, secret};
+use playtable_casino::economy::{Bets, Match, Wallet, installation_key};
+use serde_json::json;
 use std::path::PathBuf;
 struct Arena(PathBuf);
 impl Arena {
@@ -453,4 +454,230 @@ fn dragon_tiger_cannot_be_dealt_on_demand_or_by_client() {
         c.request("1", action("watch", 1), 100).unwrap()["room"]["game"],
         "roleta_americana"
     );
+}
+
+impl Arena {
+    fn service(&self, now: u64) -> Service {
+        Service {
+            casino: Casino::open(&self.0, Default::default()).unwrap(),
+            limits: Default::default(),
+            admin: hash(&secret().unwrap()),
+            now,
+        }
+    }
+
+    fn device(&self, name: &str, matches: usize) -> Wallet {
+        let mut w = Wallet::open(&self.0.join(name)).unwrap();
+        for i in 0..matches {
+            w.begin("memoria".into());
+            w.finish(Match {
+                game: "memoria".into(),
+                points: if i == 0 { 9900 } else { 0 },
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        w.accept().unwrap();
+        w
+    }
+}
+
+fn headers(scheme: &str, token: &str) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "Authorization",
+        format!("{scheme} {token}").parse().unwrap(),
+    );
+    headers
+}
+
+fn send(service: &mut Service, w: &Wallet, cmd: Command) -> Result<Value, Code> {
+    let (user, key) = crate::identity(headers("Installation", &w.installation_token()))?;
+    service.handle(user, key, cmd).map(|response| response.0)
+}
+
+fn install(w: &Wallet, start: usize) -> Command {
+    let body = json!({"action":"install", "batch":w.batch(start).unwrap()});
+    let bytes = serde_json::to_vec(&body).unwrap();
+    assert!(bytes.len() <= 32_768);
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[test]
+fn installation_and_manual_credentials_have_isolated_profiles_and_permissions() {
+    let root = Arena::new();
+    let alice = root.device("alice", 1);
+    let bob = root.device("bob", 2);
+    let token = alice.installation_token();
+    let mut svc = root.service(0);
+    for invalid in ["short", &"z".repeat(64)] {
+        assert_eq!(
+            crate::identity(headers("Installation", invalid)),
+            Err(Code::UNAUTHORIZED)
+        );
+    }
+    assert_eq!(
+        crate::bearer(headers("Installation", &token)),
+        Err(Code::UNAUTHORIZED)
+    );
+    assert_eq!(
+        send(&mut svc, &alice, action("state", 0)),
+        Err(Code::UNAUTHORIZED)
+    );
+    assert_eq!(
+        send(&mut svc, &alice, action("install", 0)),
+        Err(Code::BAD_REQUEST)
+    );
+    let mixed = Command {
+        notice: 1,
+        ..install(&alice, 0)
+    };
+    assert_eq!(send(&mut svc, &alice, mixed), Err(Code::BAD_REQUEST));
+    let state = send(&mut svc, &alice, install(&alice, 0)).unwrap();
+    assert_eq!(state["status"], json!(alice.status()));
+    assert_eq!(
+        send(&mut svc, &bob, action("state", 0)),
+        Err(Code::UNAUTHORIZED)
+    );
+    send(&mut svc, &bob, install(&bob, 0)).unwrap();
+    let proof = alice.report(0, &installation_key(&token));
+    let wrong = Command {
+        proof,
+        ..action("state", 0)
+    };
+    assert_eq!(send(&mut svc, &bob, wrong), Err(Code::FORBIDDEN));
+    let state = send(&mut svc, &bob, action("state", 0)).unwrap();
+    assert_eq!(state["status"], json!(bob.status()));
+    let (user, key) = crate::identity(headers("Bearer", &token)).unwrap();
+    assert_eq!(
+        svc.handle(user.clone(), key, action("state", 0))
+            .unwrap_err(),
+        Code::UNAUTHORIZED
+    );
+    drop(svc);
+    // Mesmo texto de credencial, agora provisionado no formato legado.
+    let keys = [(user.clone(), secret().unwrap())].into();
+    let mut svc = Service {
+        casino: Casino::open(&root.0, keys).unwrap(),
+        admin: hash(&secret().unwrap()),
+        limits: Default::default(),
+        now: 0,
+    };
+    let manual = svc.handle(user.clone(), None, action("state", 0)).unwrap();
+    assert_eq!(manual.0["status"]["balance"], 0);
+    assert_eq!(
+        svc.handle(user, None, install(&alice, 0)).unwrap_err(),
+        Code::FORBIDDEN
+    );
+    let active = send(&mut svc, &alice, action("state", 0)).unwrap();
+    assert_eq!(active["status"], json!(alice.status()));
+}
+
+#[test]
+fn installation_resumes_after_lost_responses_and_checks_the_final_status() {
+    let root = Arena::new();
+    let mut w = root.device("long-history", 19);
+    w.spin(bet("00").bets, w.status().revision).unwrap();
+    let expected = json!(w.status());
+    let mut svc = root.service(0);
+    for offset in [0, 0, 18] {
+        assert_eq!(
+            send(&mut svc, &w, install(&w, offset)),
+            Ok(json!({"resume":16}))
+        );
+    }
+    drop(svc);
+    let mut svc = root.service(0);
+    assert_eq!(
+        send(&mut svc, &w, action("join", 0)),
+        Err(Code::UNAUTHORIZED)
+    );
+    let mut bad = json!(w.batch(16).unwrap());
+    bad["checksum"] = json!("wrong");
+    let corrupt = Command {
+        batch: Some(serde_json::from_value(bad).unwrap()),
+        ..action("install", 0)
+    };
+    assert_eq!(send(&mut svc, &w, corrupt), Err(Code::CONFLICT));
+    assert_eq!(
+        send(&mut svc, &w, action("state", 0)),
+        Err(Code::UNAUTHORIZED)
+    );
+    let next = send(&mut svc, &w, install(&w, 0)).unwrap()["resume"]
+        .as_u64()
+        .unwrap();
+    let state = send(&mut svc, &w, install(&w, next as usize)).unwrap();
+    assert_eq!(state["status"], expected);
+    assert_eq!(state["history"][0]["result"], w.history(0)[0].result);
+    drop(svc);
+    let mut svc = root.service(0);
+    for offset in [16, 0] {
+        let state = send(&mut svc, &w, install(&w, offset)).unwrap();
+        assert_eq!(state["status"], expected);
+        assert_eq!(state["history"].as_array().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn installed_players_share_both_tables_and_settle_once_before_reconnecting() {
+    for (game, position, field) in [
+        (TableGame::Roulette, "red", "pocket"),
+        (TableGame::DragonTiger, "dragon", "deal"),
+    ] {
+        let root = Arena::new();
+        let devices = [root.device("alice", 1), root.device("bob", 1)];
+        let start = crate::clock() + 1_000_000;
+        let mut svc = root.service(start);
+        let watch = || Command {
+            game,
+            ..action("watch", 1)
+        };
+        let select = || Command {
+            game,
+            round: start,
+            ..bet(position)
+        };
+        for w in &devices {
+            send(&mut svc, w, install(w, 0)).unwrap();
+            let join = Command {
+                game,
+                ..action("join", 0)
+            };
+            assert_eq!(send(&mut svc, w, join).unwrap()["room"]["id"], 1);
+            let open = send(&mut svc, w, select()).unwrap();
+            assert_eq!(open["status"]["spent"], 0);
+            assert_eq!(open["room"]["pocket"], "");
+            assert!(open["room"]["deal"].is_null());
+        }
+        drop(svc);
+        let mut svc = root.service(start + CUTOFF);
+        svc.advance().unwrap();
+        assert_eq!(svc.casino.metrics(svc.now)["spent"], 20);
+        drop(svc);
+        let mut svc = root.service(start + CUTOFF + 1);
+        let mut result = Value::Null;
+        for w in &devices {
+            assert_eq!(send(&mut svc, w, select()), Err(Code::CONFLICT));
+            let view = send(&mut svc, w, watch()).unwrap();
+            if result.is_null() {
+                result = view["room"][field].clone();
+            }
+            assert!(!result.is_null());
+            assert_eq!(view["room"][field], result);
+            assert_eq!(view["history"][0]["result"], result);
+            assert_eq!(view["status"]["rounds"], 1);
+            assert_eq!(view["status"]["spent"], 10);
+            let duplicate = send(&mut svc, w, install(w, 0)).unwrap();
+            assert_eq!(duplicate["status"], view["status"]);
+            assert_eq!(duplicate["history"], view["history"]);
+        }
+        svc.now += 130_000;
+        svc.advance().unwrap();
+        assert!(svc.casino.wallets.is_empty());
+        for w in &devices {
+            let state = send(&mut svc, w, action("state", 0)).unwrap();
+            assert_eq!(state["status"]["rounds"], 1);
+            assert_eq!(state["history"][0]["result"], result);
+        }
+    }
 }

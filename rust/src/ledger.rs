@@ -59,6 +59,42 @@ fn replace(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 }
 
 impl Journal {
+    // A credencial nunca revela a chave do diário ou o pseudônimo dos recibos.
+    pub(crate) fn installation_token(&self) -> String {
+        format!(
+            "{:x}",
+            mac(&self.key, &[0; 32], b"PlayTable:installation:v1")
+                .finalize()
+                .into_bytes()
+        )
+    }
+
+    pub(crate) fn cache(&self, data: &[u8]) -> io::Result<()> {
+        let tag = mac(&self.key, &[0; 32], b"PlayTable:cache:v1")
+            .finalize()
+            .into_bytes();
+        let signature = mac(&self.key, &tag.into(), data).finalize().into_bytes();
+        replace(&self.path, "online", &[&signature[..], data].concat())
+    }
+
+    pub(crate) fn cached(&self) -> io::Result<Option<Vec<u8>>> {
+        let path = self.path.join("online");
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        let bytes = fs::read(path)?;
+        let (signature, data) = bytes
+            .split_at_checked(32)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        let tag = mac(&self.key, &[0; 32], b"PlayTable:cache:v1")
+            .finalize()
+            .into_bytes();
+        mac(&self.key, &tag.into(), data)
+            .verify_slice(signature)
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+        Ok(Some(data.to_vec()))
+    }
+
     // Pseudônimo estável do diário, independente do caminho e da credencial HTTP.
     pub fn profile_id(&self) -> String {
         format!(

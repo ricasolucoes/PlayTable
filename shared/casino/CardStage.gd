@@ -1,7 +1,7 @@
 extends Control
 
-## O tempo controla apenas a distribuição e a virada. Os valores, a ordem
-## de compra e a mão vencedora vêm do motor antes do primeiro quadro.
+## Em Dragão x Tigre os versos viajam antes de o motor informar as cartas.
+## No Baccarat a distribuição e a virada seguem o recibo completo.
 const BRASS := Color("#edc77f")
 const FELT := Color("#084133")
 const NIGHT := Color("#102437")
@@ -32,6 +32,7 @@ var _portraits: Array[Texture2D] = []
 var _hands: Array = [[], []]
 var _score := ["—", "—"]
 var _deal := {}
+var _travel := 0.0
 var _time := 0.0
 var _duration := 0.0
 var _revealed := 0
@@ -109,6 +110,11 @@ func _prepare(result: Dictionary) -> void:
 	_revealed = 0
 	if result.is_empty():
 		_duration = 0.0
+		for hand in _hands:
+			for face: Face in hand:
+				face.card = {}
+				face.revealed = false
+				face.queue_redraw()
 		return
 	var total: int = result.left.size() + result.right.size()
 	_duration = 0.26 * (total - 1) + 0.48 if _baccarat else 0.86
@@ -123,9 +129,12 @@ func _prepare(result: Dictionary) -> void:
 
 ## A mesa contínua usa o tempo da rodada. Quem entra durante a distribuição
 ## vê o mesmo ponto da virada e não inicia uma animação independente.
-func render_deal(result: Dictionary, progress: float) -> void:
+func render_deal(result: Dictionary, progress: float, travel: float) -> void:
 	if _deal != result:
 		_prepare(result)
+	elif _travel == travel and _time == progress * _duration:
+		return
+	_travel = travel
 	_set_time(progress * _duration)
 
 
@@ -171,7 +180,9 @@ func _layout() -> void:
 			if index == 2 and side == 1 and _deal.left.size() == 2:
 				order = 4
 			var start := order * 0.26
-			var travel := smoothstep(start, start + 0.25, _time) if cards else 1.0
+			var travel := smoothstep(side, side + 1, _travel * 2.0)
+			if _baccarat:
+				travel = smoothstep(start, start + 0.25, _time) if cards else 1.0
 			var flip_at := start + 0.25 if _baccarat else 0.56
 			var flip := smoothstep(flip_at, flip_at + 0.22, _time) if cards else 0.0
 			var landing := center + Vector2((index - 0.5 * (count - 1)) * step, 0)
@@ -180,7 +191,7 @@ func _layout() -> void:
 			face.position = (_shoe().lerp(landing, travel) - face.pivot_offset).round()
 			face.scale = Vector2(maxf(0.02, absf(cos(PI * flip))), 1.0) * lerpf(40.0 / width, 1.0, travel)
 			face.visible = travel > 0
-			face.modulate.a = 0.56 if cards.is_empty() else 1.0
+			face.modulate.a = 0.56 if _baccarat and cards.is_empty() else 1.0
 			if face.revealed != (flip >= 0.5):
 				face.revealed = flip >= 0.5
 				face.queue_redraw()

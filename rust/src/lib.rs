@@ -36,9 +36,46 @@ impl PlayTableWallet {
     #[func]
     fn snapshot(&self) -> GString {
         match self.inner.as_ref() {
-            Some(w) if w.healthy => json(w.status()),
+            Some(w) if w.healthy => json(w.visible_status()),
             _ => GString::new(),
         }
+    }
+
+    #[func]
+    fn installation_token(&self) -> GString {
+        self.inner
+            .as_ref()
+            .filter(|w| w.healthy)
+            .map(|w| GString::from(&w.installation_token()))
+            .unwrap_or_default()
+    }
+
+    #[func]
+    fn online_profile(&self) -> bool {
+        self.inner.as_ref().is_some_and(Wallet::is_online_profile)
+    }
+
+    #[func]
+    fn installation_batch(&self, start: i64) -> GString {
+        self.inner
+            .as_ref()
+            .and_then(|w| w.batch(start as usize))
+            .map(json)
+            .unwrap_or_default()
+    }
+
+    #[func]
+    fn remember(&mut self, status: GString) -> GString {
+        let Some(w) = &mut self.inner else {
+            return GString::new();
+        };
+        let Ok(data) = serde_json::from_str(&status.to_string()) else {
+            return GString::new();
+        };
+        if w.remember(data).is_err() {
+            return GString::new();
+        }
+        json(w.visible_status())
     }
 
     #[func]
@@ -60,11 +97,15 @@ impl PlayTableWallet {
     }
 
     #[func]
-    fn report(&self, index: i64) -> GString {
+    fn report(&self, index: i64, automatic: bool) -> GString {
         let Some(w) = &self.inner else {
             return GString::new();
         };
-        let Ok(secret) = std::env::var("PLAYTABLE_DEVICE_KEY") else {
+        let secret = if automatic {
+            economy::installation_key(&w.installation_token())
+        } else if let Ok(key) = std::env::var("PLAYTABLE_DEVICE_KEY") {
+            key
+        } else {
             return GString::new();
         };
         match w.report(index as usize, &secret) {

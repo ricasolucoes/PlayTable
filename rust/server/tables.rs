@@ -1,5 +1,6 @@
 //! Sequenciador único. Registra o sorteio ANTES de liquidar cada carteira.
 //! Se cair entre duas carteiras, reexecuta a mesma chave até registrar Done.
+use axum::http::StatusCode as Code;
 use playtable_casino::{
     economy::{Bets, DRAGON_TIGER, DragonCards, NOTICE, Play, Proof, Wallet, random_pocket},
     ledger::Journal,
@@ -9,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    io,
-    path::Path,
+    fs, io,
+    path::{Path, PathBuf},
 };
 
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub enum TableGame {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Command {
+    pub batch: Option<playtable_casino::economy::Batch>,
     pub play: Option<Play>,
     pub action: String,
     pub game: TableGame,
@@ -255,6 +257,9 @@ impl Floor {
 }
 
 pub struct Casino {
+    profiles: PathBuf,
+    active: BTreeMap<Id, u64>,
+    importing: BTreeMap<Id, (u64, Wallet)>,
     floor: Floor,
     log: Journal,
     wallets: BTreeMap<Id, Wallet>,
@@ -271,6 +276,19 @@ impl Casino {
             Ok(())
         })?;
         let mut wallets = BTreeMap::new();
+        let profiles = dir.join("profiles");
+        fs::create_dir_all(&profiles)?;
+        let mut active = BTreeMap::new();
+        // Após reiniciar, uma seleção pendente deve poder ser liquidada
+        // mesmo que o aparelho ainda não tenha voltado à rede.
+        for user in floor.seats.keys().filter(|id| id.starts_with("i-")) {
+            let path = profiles.join(user);
+            if !path.join("head").try_exists()? {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            wallets.insert(user.clone(), Wallet::open(&path)?);
+            active.insert(user.clone(), 0);
+        }
         for user in keys.keys() {
             wallets.insert(
                 user.clone(),
@@ -278,6 +296,9 @@ impl Casino {
             );
         }
         Ok(Self {
+            profiles,
+            active,
+            importing: BTreeMap::new(),
             floor,
             log,
             wallets,
@@ -286,6 +307,64 @@ impl Casino {
             rejected: 0,
             recovering: true,
         })
+    }
+    pub fn provisioned(&self, user: &str) -> bool {
+        !user.starts_with("i-") && self.keys.contains_key(user)
+    }
+
+    pub fn connect(
+        &mut self,
+        user: &str,
+        key: String,
+        cmd: &mut Command,
+        now: u64,
+    ) -> std::result::Result<Option<Value>, Code> {
+        let install = cmd.action == "install";
+        if install != cmd.batch.is_some()
+            || (install && (cmd.proof.is_some() || cmd.play.is_some() || cmd.notice != 0))
+        {
+            return Err(Code::BAD_REQUEST);
+        }
+        if !self.wallets.contains_key(user) {
+            let path = self.profiles.join(user);
+            if !path.try_exists().map_err(|_| Code::SERVICE_UNAVAILABLE)? {
+                let batch = cmd.batch.take().ok_or(Code::UNAUTHORIZED)?;
+                let staging = self.profiles.join(format!("pending-{user}"));
+                // Evita reler o diário inteiro a cada página de um histórico longo.
+                // O diretório temporário também permite retomar após uma queda.
+                let mut wallet = match self.importing.remove(user) {
+                    Some((_, wallet)) => wallet,
+                    None => Wallet::open(&staging).map_err(|_| Code::SERVICE_UNAVAILABLE)?,
+                };
+                // A resposta pode ter se perdido. Retomar do primeiro evento
+                // ainda não confirmado, sem creditar os anteriores de novo.
+                if batch.start != wallet.status().revision
+                    || !wallet.replay_batch(batch).map_err(|_| Code::CONFLICT)?
+                {
+                    let resume = wallet.status().revision;
+                    if self.importing.len() < 32 {
+                        self.importing.insert(user.into(), (now, wallet));
+                    }
+                    return Ok(Some(json!({"resume": resume})));
+                }
+                drop(wallet);
+                fs::rename(&staging, &path)
+                    .and_then(|_| fs::File::open(&self.profiles)?.sync_all())
+                    .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+            }
+            if !path.join("head").is_file() {
+                return Err(Code::SERVICE_UNAVAILABLE);
+            }
+            let wallet = Wallet::open(&path).map_err(|_| Code::SERVICE_UNAVAILABLE)?;
+            self.wallets.insert(user.into(), wallet);
+        }
+        self.active.insert(user.into(), now);
+        self.keys.insert(user.into(), key);
+        if install {
+            cmd.action = "state".into();
+            cmd.batch = None;
+        }
+        Ok(None)
     }
     fn save(&mut self, e: Event) -> Result<()> {
         if self.failed
@@ -367,6 +446,16 @@ impl Casino {
                 expired: true,
             })?;
         }
+        self.active.retain(|user, seen| {
+            if now.saturating_sub(*seen) < 120_000 || self.floor.seats.contains_key(user) {
+                return true;
+            }
+            self.keys.remove(user);
+            self.wallets.remove(user);
+            false
+        });
+        self.importing
+            .retain(|_, (seen, _)| now.saturating_sub(*seen) < 30_000);
         Ok(())
     }
     fn join(&mut self, user: &str, game: TableGame, table: u64, now: u64) -> Result<()> {
@@ -533,16 +622,18 @@ impl Casino {
         self.rejected += 1;
     }
     pub fn metrics(&self, now: u64) -> Value {
-        let mut simulations: BTreeMap<&str, [u64; 3]> = BTreeMap::new();
-        let mut games: BTreeMap<&str, [u64; 5]> = BTreeMap::new();
+        let mut simulations: BTreeMap<String, [u64; 3]> = BTreeMap::new();
+        let mut games: BTreeMap<String, [u64; 5]> = BTreeMap::new();
         let mut types: BTreeMap<u64, [u64; 2]> = BTreeMap::new();
-        let mut positions: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
+        let mut positions: BTreeMap<String, [u64; 2]> = BTreeMap::new();
         let options = roulette::options();
         let (mut earned, mut spent, mut paid, mut bets, mut balance) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
         let (mut unlocked, mut accepted, mut players, mut wins, mut draws) = (0, 0, 0, 0, 0);
         let mut rewards = BTreeMap::new();
-        for w in self.wallets.values() {
+        let mut profiles = 0;
+        let mut include = |w: &Wallet| {
+            profiles += 1;
             let s = w.status();
             earned += s.earned;
             spent += s.spent;
@@ -553,7 +644,7 @@ impl Casino {
             accepted += usize::from(s.notice_version == NOTICE);
             players += usize::from(s.rounds > 0);
             for r in w.reports() {
-                let g = games.entry(&r.game).or_default();
+                let g = games.entry(r.game.clone()).or_default();
                 g[0] += 1;
                 g[1] += u64::from(r.win);
                 g[2] += r.points;
@@ -564,7 +655,7 @@ impl Casino {
             for r in w.rounds() {
                 wins += u64::from(r.net_cents() > 0);
                 draws += u64::from(r.net_cents() == 0);
-                let totals = simulations.entry(&r.game).or_default();
+                let totals = simulations.entry(r.game.clone()).or_default();
                 totals[0] += 1;
                 totals[1] += r.stake;
                 totals[2] += r.payout;
@@ -574,11 +665,29 @@ impl Casino {
                 for (id, amount) in &r.bets {
                     for cell in [
                         types.entry(options[id] - 1).or_default(),
-                        positions.entry(id).or_default(),
+                        positions.entry(id.clone()).or_default(),
                     ] {
                         cell[0] += 1;
                         cell[1] += amount;
                     }
+                }
+            }
+        };
+        for wallet in self.wallets.values() {
+            include(wallet);
+        }
+        // Descarregar perfis ociosos não pode remover sua contribuição histórica.
+        // Lê apenas instalações já ativadas, uma por vez, na consulta administrativa.
+        if let Ok(entries) = fs::read_dir(&self.profiles) {
+            for entry in entries.flatten() {
+                let id = entry.file_name();
+                let id = id.to_string_lossy();
+                if id.starts_with("i-")
+                    && !self.wallets.contains_key(id.as_ref())
+                    && entry.path().join("head").is_file()
+                    && let Ok(wallet) = Wallet::open(&entry.path())
+                {
+                    include(&wallet);
                 }
             }
         }
@@ -592,7 +701,7 @@ impl Casino {
             })
             .collect();
         json!({"at":now,"usage":self.floor.usage,"live":live,"online":self.floor.seats.len(),
-            "visitors":self.floor.usage.visitors.len(),"profiles":self.wallets.len(),"unlocked":unlocked,
+            "visitors":self.floor.usage.visitors.len(),"profiles":profiles,"unlocked":unlocked,
             "accepted":accepted,"players":players,"earned":earned,"spent":spent,"paid":paid,"balance":balance,
             "participations":bets,"wins":wins,"draws":draws,"losses":bets-wins-draws,
             "simulations":simulations,"games":games,"rewards":rewards,"types":types,"positions":positions,"rejected_since_start":self.rejected})

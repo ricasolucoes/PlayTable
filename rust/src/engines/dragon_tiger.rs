@@ -55,6 +55,13 @@ impl Engine for DragonTiger {
         Ok(deal(dragon, tiger))
     }
 
+    fn reconstruct(_: &[u8], result: &Value) -> Result<Deal> {
+        Ok(deal(
+            Card::read(&result["left"][0])?,
+            Card::read(&result["right"][0])?,
+        ))
+    }
+
     fn payout_cents(bets: &Bets, outcome: &Deal) -> u64 {
         let amount = |id: &str| bets.get(id).copied().unwrap_or_default();
         if outcome.winner == "tie" {

@@ -1,7 +1,7 @@
 extends VBoxContainer
 
 ## Duas mãos com posições independentes. A seleção pertence à tela compartilhada,
-## inclusive ao desfazer ou repetir. O palco só recebe um recibo já liquidado.
+## inclusive ao desfazer ou repetir. A distribuição pode anteceder o resultado.
 const Stage := preload("res://shared/casino/CardStage.gd")
 const Chips := preload("res://games/roleta_americana/RouletteTable.gd")
 const COLORS := {
@@ -122,9 +122,9 @@ func present(receipt: Dictionary, motion: bool) -> void:
 	refresh()
 
 
-func render_deal(result: Dictionary, progress: float) -> void:
+func render_deal(result: Dictionary, progress: float, travel: float = 1.0) -> void:
 	var winner: String = result.winner if progress >= 1.0 and not result.is_empty() else ""
-	_stage.render_deal(result, progress)
+	_stage.render_deal(result, progress, travel)
 	if _winner != winner:
 		_winner = winner
 		refresh()

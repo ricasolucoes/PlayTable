@@ -4,6 +4,8 @@ extends "res://shared/casino/CasinoGame.gd"
 ## Em rede, até os espectadores recebem o par sorteado pelo servidor.
 const Roulette := preload("res://games/roleta_americana/RouletteGame.gd")
 const CUTOFF := Roulette.CUTOFF
+const DEAL_START := CUTOFF - 3000
+const DEAL_END := CUTOFF - 1000
 const REVEAL := Roulette.LAND
 const CYCLE := Roulette.CYCLE
 enum Phase { SYNC, OPEN, CLOSED, RESULT }
@@ -109,9 +111,12 @@ func _refresh() -> void:
 
 
 func _caption(ms: int) -> void:
-	_deadline.visible = phase == Phase.OPEN
-	if _deadline.visible:
+	# Conservar o trilho vazio evita deslocar as cartas no No más.
+	_deadline.visible = phase == Phase.OPEN or phase == Phase.CLOSED
+	if phase == Phase.OPEN:
 		_deadline.value = CUTOFF - ms if _motion else CUTOFF - (ms / 1000) * 1000
+	else:
+		_deadline.value = 0
 	var label := ""
 	match phase:
 		Phase.SYNC:
@@ -148,6 +153,11 @@ func _process(_delta: float) -> void:
 
 
 func _tick(ms: int) -> void:
+	# Distribui só os versos. Mesmo sem o resultado da rede, as duas cartas
+	# já devem estar na mesa quando a rodada fechar.
+	if phase == Phase.OPEN and ms >= DEAL_START:
+		var travel := minf(1.0, inverse_lerp(DEAL_START, DEAL_END, ms)) if _motion else 1.0
+		board.render_deal({}, 0.0, travel)
 	if phase == Phase.OPEN and ms >= CUTOFF:
 		phase = Phase.CLOSED
 		locked = true
@@ -189,7 +199,7 @@ func _reset_round() -> void:
 	_placements.clear()
 	_receipt = {}
 	_deal = {}
-	board.render_deal({}, 0.0)
+	board.render_deal({}, 0.0, 0.0)
 
 
 func _lost() -> void:

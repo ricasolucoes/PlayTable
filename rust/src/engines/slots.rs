@@ -88,6 +88,20 @@ impl Engine for Slots {
         CLASSIC.draw()
     }
 
+    fn reconstruct(_: &[u8], result: &Value) -> Result<Spin> {
+        let symbols: [&str; 3] =
+            serde::Deserialize::deserialize(&result["symbols"]).map_err(|_| Error::Invalid)?;
+        let mut stops = [0; 3];
+        for (stop, symbol) in stops.iter_mut().zip(symbols) {
+            *stop = CLASSIC
+                .symbols
+                .iter()
+                .position(|&s| s == symbol)
+                .ok_or(Error::Invalid)?;
+        }
+        Ok(CLASSIC.spin(stops))
+    }
+
     fn payout_cents(bets: &Bets, outcome: &Spin) -> u64 {
         bets["stake"] * outcome.multiplier * 100
     }

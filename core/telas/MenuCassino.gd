@@ -11,6 +11,8 @@ var _grid: GridContainer
 
 
 func _ready() -> void:
+	if WalletService.network:
+		WalletService.network.fetch(0)
 	_update_insets()
 	get_viewport().size_changed.connect(_update_insets)
 	WalletService.changed.connect(_refresh)
@@ -199,6 +201,8 @@ func _notice() -> PanelContainer:
 
 func _accept_notice() -> void:
 	_accept_failed = not WalletService.accept_notice()
+	if not _accept_failed and WalletService.network:
+		WalletService.network.fetch(0)
 	if _accept_failed:
 		_refresh()
 

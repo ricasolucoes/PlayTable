@@ -254,3 +254,135 @@ fn limits_and_pages_have_stable_ids() {
     }
     assert_eq!(w.spin(bet("red", 10), 27).unwrap_err(), Error::Rate);
 }
+
+#[test]
+fn installation_replays_receipts_and_fractions_once_after_interruption() {
+    let (source, target) = (Profile::new(), Profile::new());
+    let mut device = unlock(&source);
+    device.spin_with(bet("00", 1), 2, || Ok("00")).unwrap();
+    device.spin_with(bet("red", 2), 3, || Ok("0")).unwrap();
+    let play = Play {
+        game: "roda_da_fortuna".into(),
+        revision: 4,
+        request_id: format!("{:032x}", 4),
+        bets: bet("stake", 1),
+        picks: vec![],
+        rules_version: 1,
+        paytable_version: 1,
+    };
+    device
+        .settle(play.clone(), None, |_, _| {
+            Ok((json!({"segment": 3, "half_units": 1}), 50))
+        })
+        .unwrap();
+    let expected = device.status().clone();
+    assert_eq!(
+        (expected.earned, expected.spent, expected.paid),
+        (10, 4, 36)
+    );
+    assert_eq!((expected.balance, expected.fraction), (42, 50));
+    let original = fs::read(source.0.join("events")).unwrap();
+    let mut partial = json!(device.batch(0).unwrap());
+    partial["rows"][4]["Round"][2]["half_units"] = json!(8);
+    let mut remote = target.open();
+    assert_eq!(
+        remote.replay_batch(serde_json::from_value(partial).unwrap()),
+        Err(Error::Invalid)
+    );
+    assert_eq!(remote.status().revision, 4);
+    drop(remote);
+    drop(device);
+    let device = source.open();
+    let mut remote = target.open();
+    assert_eq!(remote.replay_batch(device.batch(4).unwrap()), Ok(true));
+    assert_eq!(remote.status(), &expected);
+    assert_eq!(json!(remote.transactions(0)), json!(device.transactions(0)));
+    assert_eq!(
+        remote.replay_batch(device.batch(0).unwrap()),
+        Err(Error::Stale)
+    );
+    let receipt = remote.play(play.clone()).unwrap();
+    assert_eq!(receipt.result, device.history(0)[0].result);
+    assert_eq!(receipt.fraction_after, 50);
+    let modified = Play {
+        bets: bet("stake", 2),
+        ..play
+    };
+    assert_eq!(remote.play(modified).unwrap_err(), Error::Stale);
+    assert_eq!(remote.status(), &expected);
+    assert_eq!(fs::read(source.0.join("events")).unwrap(), original);
+}
+
+#[test]
+fn confirmed_balance_survives_offline_rewards_restart_and_duplicate_reports() {
+    let (source, target) = (Profile::new(), Profile::new());
+    let mut device = unlock(&source);
+    let token = device.installation_token();
+    assert_eq!(token.len(), 64);
+    assert_ne!(token, device.journal.profile_id());
+    let key = installation_key(&token);
+    let mut remote = target.open();
+    assert_ne!(token, remote.installation_token());
+    assert_eq!(remote.replay_batch(device.batch(0).unwrap()), Ok(true));
+    let initial = remote.status().clone();
+    remote.close_table(bet("0", 3), "1:0".into(), "00").unwrap();
+    device.remember(remote.status().clone()).unwrap();
+    assert!(device.is_online_profile());
+    assert!(device.batch(0).is_none());
+    assert_eq!(device.visible_status().balance, 7);
+    earn(
+        &mut device,
+        Match {
+            win: true,
+            points: 75,
+            ..done()
+        },
+    );
+    assert_eq!(device.visible_status().balance, 11);
+    drop(device);
+    let mut device = source.open();
+    assert_eq!(device.installation_token(), token);
+    assert_eq!(device.visible_status().balance, 11);
+    assert_eq!(device.remember(initial), Err(Error::Stale));
+    earn(
+        &mut device,
+        Match {
+            points: 25,
+            ..done()
+        },
+    );
+    assert_eq!(device.visible_status().balance, 13);
+    assert_eq!(
+        remote.import_report(device.report(2, &key).unwrap(), &key),
+        Err(Error::Stale)
+    );
+    for index in [1, 1, 2, 2] {
+        remote
+            .import_report(device.report(index, &key).unwrap(), &key)
+            .unwrap();
+        device.remember(remote.status().clone()).unwrap();
+        assert_eq!(device.visible_status().balance, 13);
+    }
+    assert_eq!(remote.status().matches, 3);
+    assert_eq!(remote.status().spent, 3);
+    assert_eq!(&device.visible_status(), remote.status());
+    drop(device);
+    assert_eq!(&source.open().visible_status(), remote.status());
+}
+
+#[test]
+fn online_cache_is_bound_to_the_installation_and_rejects_modified_bytes() {
+    let (source, other) = (Profile::new(), Profile::new());
+    let mut device = unlock(&source);
+    device.remember(device.status().clone()).unwrap();
+    drop(device);
+    drop(unlock(&other));
+    let cache = source.0.join("online");
+    fs::copy(&cache, other.0.join("online")).unwrap();
+    assert!(Wallet::open(&other.0).is_err());
+    let mut bytes = fs::read(&cache).unwrap();
+    // Muda apenas a assinatura, mantendo um JSON de saldo válido.
+    bytes[0] ^= 1;
+    fs::write(cache, bytes).unwrap();
+    assert!(Wallet::open(&source.0).is_err());
+}

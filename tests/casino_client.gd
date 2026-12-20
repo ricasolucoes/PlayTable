@@ -28,6 +28,10 @@ func run() -> void:
 		return
 	while not wallet.can_play():
 		await process_frame
+	var automatic := OS.get_environment("PLAYTABLE_TOKEN").is_empty()
+	if not wallet.network or wallet.network.automatic != automatic:
+		quit(9)
+		return
 	current_scene = null
 	scene.free()
 	var id := OS.get_environment("PLAYTABLE_TEST_GAME")
@@ -70,6 +74,10 @@ func run() -> void:
 			root.get_texture().get_image().save_png(folder.path_join(label + ".png"))
 		await process_frame
 	var history: Array = wallet.history()
+	if automatic and (not wallet._backend.online_profile()
+			or wallet._decode(wallet._backend.snapshot()) != wallet.statistics()):
+		quit(10)
+		return
 	if history.size() != 1 or history[0].game != id or history[0].bets != {side: stake} \
 			or wallet.balance() != 12 - stake + history[0].payout:
 		quit(4)

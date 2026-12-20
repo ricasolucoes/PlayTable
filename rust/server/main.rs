@@ -41,6 +41,25 @@ fn bearer(headers: HeaderMap) -> Result<String, Code> {
         .map(hash)
         .ok_or(Code::UNAUTHORIZED)
 }
+
+// Credenciais de instalações têm outro namespace. Não autorizam métricas
+// nem dão acesso aos dispositivos provisionados manualmente.
+fn identity(headers: HeaderMap) -> Result<(String, Option<String>), Code> {
+    if let Some(token) = headers
+        .get("Authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Installation "))
+    {
+        if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Code::UNAUTHORIZED);
+        }
+        return Ok((
+            format!("i-{}", hash(token)),
+            Some(playtable_casino::economy::installation_key(token)),
+        ));
+    }
+    Ok((bearer(headers)?, None))
+}
 impl Service {
     fn advance(&mut self) -> Result<u64, Code> {
         self.now = self.now.max(clock());
@@ -49,9 +68,23 @@ impl Service {
             .map_err(|_| Code::SERVICE_UNAVAILABLE)?;
         Ok(self.now)
     }
-    fn handle(&mut self, user: String, cmd: Command) -> Result<Json<Value>, Code> {
-        let limit = self.limits.get_mut(&user).ok_or(Code::UNAUTHORIZED)?;
+    fn handle(
+        &mut self,
+        user: String,
+        key: Option<String>,
+        mut cmd: Command,
+    ) -> Result<Json<Value>, Code> {
         let second = clock() / 1000;
+        if key.is_none() && !self.casino.provisioned(&user) {
+            return Err(Code::UNAUTHORIZED);
+        }
+        if self.limits.len() >= 4096 {
+            self.limits.retain(|_, (at, _)| *at == second);
+            if self.limits.len() >= 4096 {
+                return Err(Code::TOO_MANY_REQUESTS);
+            }
+        }
+        let limit = self.limits.entry(user.clone()).or_default();
         if limit.0 != second {
             *limit = (second, 0);
         }
@@ -61,6 +94,13 @@ impl Service {
             return Err(Code::TOO_MANY_REQUESTS);
         }
         self.now = self.now.max(clock());
+        if let Some(key) = key {
+            if let Some(progress) = self.casino.connect(&user, key, &mut cmd, self.now)? {
+                return Ok(Json(progress));
+            }
+        } else if cmd.batch.is_some() || cmd.action == "install" {
+            return Err(Code::FORBIDDEN);
+        }
         self.casino
             .request(&user, cmd, self.now)
             .map(Json)
@@ -83,12 +123,12 @@ async fn sync(
     headers: HeaderMap,
     Json(cmd): Json<Command>,
 ) -> Result<Json<Value>, Code> {
-    let user = bearer(headers)?;
+    let (user, key) = identity(headers)?;
     tokio::task::spawn_blocking(move || {
         service
             .lock()
             .map_err(|_| Code::SERVICE_UNAVAILABLE)?
-            .handle(user, cmd)
+            .handle(user, key, cmd)
     })
     .await
     .map_err(|_| Code::SERVICE_UNAVAILABLE)?
@@ -137,12 +177,15 @@ async fn main() -> io::Result<()> {
     }
     let dir = env::var("PLAYTABLE_STATE").expect("PLAYTABLE_STATE");
     let admin = env::var("PLAYTABLE_METRICS_TOKEN").expect("PLAYTABLE_METRICS_TOKEN");
-    let keys: BTreeMap<String, String> =
-        serde_json::from_slice(&fs::read(Path::new(&dir).join("devices.json"))?)?;
+    let devices = Path::new(&dir).join("devices.json");
+    let keys: BTreeMap<String, String> = if devices.try_exists()? {
+        serde_json::from_slice(&fs::read(devices)?)?
+    } else {
+        BTreeMap::new()
+    };
     let valid = |v: &str| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit());
     if !valid(&admin)
         || keys.contains_key(&hash(&admin))
-        || keys.is_empty()
         || keys
             .iter()
             .any(|(id, key)| !valid(id) || !valid(key) || key == &admin)
@@ -155,7 +198,7 @@ async fn main() -> io::Result<()> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let service = Arc::new(Mutex::new(Service {
-        limits: keys.keys().map(|k| (k.clone(), (0, 0))).collect(),
+        limits: BTreeMap::new(),
         casino: Casino::open(Path::new(&dir), keys)?,
         admin: hash(&admin),
         now: clock(),

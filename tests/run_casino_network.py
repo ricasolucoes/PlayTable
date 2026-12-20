@@ -31,8 +31,9 @@ def run_table(godot, game):
     admin = secrets.token_hex(32)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)
+        # Três perfis legados e três instalações sem provisionamento compartilham a mesa.
         (path / "devices.json").write_text(json.dumps({
-            hashlib.sha256(t.encode()).hexdigest(): k for t, k in devices.items()
+            hashlib.sha256(t.encode()).hexdigest(): k for t, k in list(devices.items())[:3]
         }))
         with socket.socket() as port_picker:
             port_picker.bind(("127.0.0.1", 0))
@@ -67,6 +68,9 @@ def run_table(godot, game):
                 env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, XDG_DATA_HOME=home,
                            PLAYTABLE_TOKEN=token, PLAYTABLE_DEVICE_KEY=key, PLAYTABLE_CASINO_URL=url,
                            PLAYTABLE_TEST_GAME=game, PLAYTABLE_TEST_SIDE=("dragon", "tie", "tiger")[i % 3])
+                if i >= 3:
+                    env.pop("PLAYTABLE_TOKEN")
+                    env.pop("PLAYTABLE_DEVICE_KEY")
                 display = ["--headless"]
                 if i == 0 and env.get("PLAYTABLE_SCREENSHOTS"):
                     display = ["--audio-driver", "Dummy", "--resolution", "720x1280"]
@@ -90,6 +94,7 @@ def run_table(godot, game):
             receipts = [l for log in reports for l in log.splitlines() if l.startswith("RECEIPT ")]
             assert len(receipts) == 6 and len(set(receipts)) == 1, receipts
             data = metrics(admin)
+            assert data["profiles"] == 6
             assert data["usage"]["peak"] == data["participations"] == data["accepted"] == 6
             assert data["games"]["jogo_da_velha"][:2] == [18, 18]
             stake = 6 if game == "dragon_tiger" else 60

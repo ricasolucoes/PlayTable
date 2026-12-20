@@ -10,6 +10,7 @@ const UNLOCK_AT := 10
 const MIN_CHIP := 1
 const EXTENSION := "res://casino_native/casino.gdextension"
 const Connection := preload("res://core/services/CasinoConnection.gd")
+const CASINO_SERVER := "https://games.ricasolucoes.com.br"
 const SETTINGS_SECTION := "Casino"
 const DEFAULTS := {"volume": 80, "sound": true, "animations": true,
 	"reduced_motion": false, "vibration": false, "colors": true}
@@ -42,14 +43,18 @@ func _ready() -> void:
 		_backend = null
 		return
 	var server := OS.get_environment("PLAYTABLE_CASINO_URL")
-	if not server.is_empty():
-		network = Connection.new()
-		add_child(network)
-		network.snapshot.connect(_synced)
-		network.start(_backend, server)
+	if not server.is_empty() and not OS.get_environment("PLAYTABLE_TOKEN").is_empty():
+		_start_connection(server, false)
 	use_profile("")
 	GameEventBus.achievement_unlocked.connect(_on_achievement)
 	GameEventBus.quest_completed.connect(_on_quest)
+
+
+func _start_connection(server: String, automatic: bool) -> void:
+	network = Connection.new()
+	add_child(network)
+	network.snapshot.connect(_synced)
+	network.start(_backend, server, automatic)
 
 
 ## SaveManager é de perfil único. Testes abrem um diretório separado do perfil.
@@ -63,7 +68,7 @@ func use_profile(path: String) -> bool:
 	_game = null
 	_pending.clear()
 	var dir := path if _test_profile else SaveManager.save_path + ".wallet"
-	if network:
+	if network and not network.automatic:
 		if _test_profile:
 			return false
 		dir += ".device-" + OS.get_environment("PLAYTABLE_TOKEN").sha256_text()
@@ -108,13 +113,21 @@ func accept_notice() -> bool:
 
 
 func _refresh() -> void:
-	if network:
+	if network and not network.automatic:
 		network.fetch(0)
 		return
 	var snapshot: String = _backend.snapshot()
 	_status = _decode(snapshot) if not snapshot.is_empty() else {}
 	if _status.is_empty():
 		Log.error("wallet", "profile_unavailable")
+	elif not network and not _test_profile and can_play():
+		# Uma instalação usa o mesmo diário de antes da atualização. Não há
+		# login nem tráfego durante os clássicos. O lobby inicia a conexão.
+		var server := OS.get_environment("PLAYTABLE_CASINO_URL")
+		if not OS.has_feature("editor"):
+			_start_connection(CASINO_SERVER, true)
+		elif server.begins_with("http://127.0.0.1:"):
+			_start_connection(server, true)
 	changed.emit()
 
 
@@ -225,7 +238,7 @@ func finish_result(scene: Node) -> void:
 	_pending.clear()
 	_refresh()
 	_busy = false
-	if ok and not network:
+	if ok and (not network or network.automatic):
 		coins_earned.emit(balance() - before, was_locked and is_unlocked())
 	elif not ok:
 		Log.warn("wallet", "match_rejected")

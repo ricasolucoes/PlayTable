@@ -9,6 +9,16 @@ pub(super) struct Card {
     pub suit: char,
 }
 
+impl Card {
+    pub fn read(value: &serde_json::Value) -> Result<Self> {
+        let card: Self = serde::Deserialize::deserialize(value).map_err(|_| Error::Invalid)?;
+        if !(1..=13).contains(&card.rank) || !matches!(card.suit, 'S' | 'H' | 'D' | 'C') {
+            return Err(Error::Invalid);
+        }
+        Ok(card)
+    }
+}
+
 pub(super) struct Shoe(Vec<Card>);
 
 impl Shoe {

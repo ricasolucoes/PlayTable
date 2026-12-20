@@ -35,6 +35,15 @@ fn score(picks: &[u8], drawn: [u8; DRAW]) -> Outcome {
     }
 }
 
+fn validate_numbers(numbers: &[u8]) -> Result<()> {
+    for (i, n) in numbers.iter().enumerate() {
+        if !(1..=BALLS as u8).contains(n) || numbers[..i].contains(n) {
+            return Err(Error::Invalid);
+        }
+    }
+    Ok(())
+}
+
 impl Engine for Keno {
     const ID: &'static str = "keno";
     const PAYTABLE: u32 = 2;
@@ -52,12 +61,7 @@ impl Engine for Keno {
         {
             return Err(Error::Invalid);
         }
-        for (i, n) in picks.iter().enumerate() {
-            if !(1..=BALLS as u8).contains(n) || picks[..i].contains(n) {
-                return Err(Error::Invalid);
-            }
-        }
-        Ok(())
+        validate_numbers(picks)
     }
 
     fn generate(picks: &[u8]) -> Result<Outcome> {
@@ -68,6 +72,13 @@ impl Engine for Keno {
             pool.swap(i, i + random_index(BALLS - i)?);
             *ball = pool[i];
         }
+        Ok(score(picks, drawn))
+    }
+
+    fn reconstruct(picks: &[u8], result: &Value) -> Result<Outcome> {
+        let drawn: [u8; DRAW] =
+            serde::Deserialize::deserialize(&result["drawn"]).map_err(|_| Error::Invalid)?;
+        validate_numbers(&drawn)?;
         Ok(score(picks, drawn))
     }
 

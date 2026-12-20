@@ -1,6 +1,6 @@
 # Política de Privacidade — PlayTable
 
-**Última atualização:** 24 de agosto de 2026  
+**Última atualização em 20 de dezembro de 2026**
 **Desenvolvedor / Organização:** [Rica Soluções](https://github.com/ricasolucoes)  
 **Repositório:** [https://github.com/ricasolucoes/PlayTable](https://github.com/ricasolucoes/PlayTable)
 
@@ -14,22 +14,28 @@ Nossos compromissos fundamentais:
 * **Zero Anúncios:** Não exibimos nenhum tipo de publicidade (banners, vídeos recompensados ou intersticiais).
 * **Zero Rastreamento / ID de Publicidade:** O aplicativo **não coleta e não utiliza o ID de Publicidade do Google (Advertising ID / AD_ID)** nem qualquer outro identificador para fins de rastreamento ou marketing.
 * **Sem Cadastro Obrigatório:** Não solicitamos nome, e-mail, telefone ou documentos pessoais.
-* **Armazenamento 100% Local:** O histórico de partidas, pontuações, temas e configurações de áudio são armazenados exclusivamente na memória local do seu próprio dispositivo.
+* **Armazenamento local por padrão.** Os jogos clássicos funcionam offline. A carteira do simulador de cassino sincroniza com o servidor quando você usa o módulo, conforme a seção 2.3.
 
 ---
 
 ## 2. Dados Coletados e Finalidade
 
 ### 2.1 Dados Pessoais
-O PlayTable **NÃO** coleta, armazena, transmite ou compartilha nenhum dado de identificação pessoal com os desenvolvedores ou terceiros.
+O PlayTable dispensa nome, e-mail, telefone e documentos. Para reconhecer a carteira do simulador, o serviço usa um identificador exclusivo da instalação.
 
 ### 2.2 Dados de Jogo e Preferências (Armazenamento Local)
-As seguintes informações são salvas unicamente de forma local no seu aparelho (`user://config.save`):
+O aparelho guarda as seguintes informações em `user://config.save`:
 * Preferências de volume e efeitos sonoros;
 * Seleção de idioma da interface;
 * Estatísticas locais de vitórias, derrotas e recordes nos 22 jogos.
 
-Esses dados nunca saem do seu aparelho, a menos que você utilize ferramentas externas de backup do próprio sistema operacional Android.
+Backups do sistema operacional e os serviços opcionais descritos abaixo podem sincronizar dados de jogo.
+
+### 2.3 Carteira virtual e mesas online
+
+Ao abrir o cassino com o aviso do simulador aceito, o aplicativo usa uma credencial gerada a partir da chave aleatória da carteira local. A chave permanece no aparelho. A instalação é reconhecida sem usar o identificador de publicidade ou o número de série do dispositivo.
+
+O aplicativo envia por HTTPS os resultados dos jogos clássicos necessários para calcular moedas, incluindo pontuações, fases, recordes, conquistas e objetivos premiados. Também envia a data e a versão do aceite e, na primeira sincronização, o histórico da carteira. O servidor da Rica Soluções mantém esses registros, as movimentações de moedas virtuais e as seleções e resultados do simulador para conferir o saldo, evitar duplicações e sincronizar as mesas. O simulador online requer internet. Apagar os dados do aplicativo pode impedir o acesso à carteira anterior.
 
 ---
 
@@ -42,7 +48,7 @@ Os builds Android podem integrar opcionalmente o **Google Play Games Services
 * **Finalidade:** permitir conquistas, placares e sincronização opcional do progresso.
 * **Tratamento de dados:** dados vinculados à conta Play Games são tratados pela
   infraestrutura da Google conforme a [Política de Privacidade da Google](https://policies.google.com/privacy).
-* **Uso offline:** o PlayTable funciona sem conexão e sem login. O build iOS
+* **Uso offline:** os jogos clássicos funcionam sem conexão e sem login. O build iOS
   submetido à Apple não usa PGS e não exige Game Center ou outra conta.
 
 ### 3.2 Multiplayer opcional do PlayTable
@@ -95,7 +101,7 @@ Em caso de dúvidas, sugestões ou solicitações relacionadas a esta Política 
 
 # Privacy Policy — PlayTable (English Version)
 
-**Last updated:** August 24, 2026  
+**Last updated on December 20, 2026**
 **Developer / Organization:** [Rica Soluções](https://github.com/ricasolucoes)  
 **Repository:** [https://github.com/ricasolucoes/PlayTable](https://github.com/ricasolucoes/PlayTable)
 
@@ -103,11 +109,17 @@ Em caso de dúvidas, sugestões ou solicitações relacionadas a esta Política 
 PlayTable is a free, open-source (MIT licensed), offline-first board and card games collection designed with strict Privacy by Design principles.
 * **No Ads:** Zero third-party advertisements.
 * **No Advertising ID:** We do not collect, request, or use Google's Advertising ID (`AD_ID`).
-* **No Personal Data Collection:** We do not require accounts, logins, emails, or personal identification.
-* **Local Storage Only:** Game settings, audio volumes, and gameplay records are stored strictly on your local device.
+* **No mandatory account.** We do not require names, email addresses, phone numbers or identity documents.
+* **Local storage by default.** Classic games work offline. The casino simulator syncs its virtual wallet when you use the module.
+
+### 1.1 Virtual wallet and online tables
+
+When you open the casino after accepting the simulator notice, the app uses a credential derived from a random key in the local wallet. The key stays on your device. The service identifies each installation without using advertising IDs or device serial numbers.
+
+Over HTTPS, the app sends classic game results needed to calculate rewards, including scores, levels, records, achievements and completed objectives. It also sends the notice version and acceptance time and, during the first sync, the wallet history. The Rica Soluções server keeps these records, virtual coin transactions, simulator selections and results to reconcile balances, prevent duplicates and synchronize the tables. The online simulator requires an internet connection. Clearing app data may prevent access to your previous wallet.
 
 ### 2. Third-Party Services
-Android builds may optionally integrate with **Google Play Games Services (PGS v2)** for achievements, leaderboards, and cloud progress, governed by [Google's Privacy Policy](https://policies.google.com/privacy). The iOS build does not require Game Center or any account. The optional PlayTable multiplayer relay uses the RicaGames service at `https://games.ricasolucoes.com.br/api/v1` only for temporary room setup and live match relay. The game remains fully functional offline without signing in.
+Android builds may optionally integrate with **Google Play Games Services (PGS v2)** for achievements, leaderboards, and cloud progress, governed by [Google's Privacy Policy](https://policies.google.com/privacy). The iOS build does not require Game Center or any account. The optional PlayTable multiplayer relay uses the RicaGames service at `https://games.ricasolucoes.com.br/api/v1` for temporary room setup and live match relay. Classic games remain available offline without signing in.
 
 ### 3. Children's Privacy (COPPA)
 PlayTable does not knowingly collect any personal data from children under 13 (or applicable age in your jurisdiction). It is family-safe, ad-free, and contains no in-app purchases.

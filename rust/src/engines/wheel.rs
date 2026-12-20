@@ -42,6 +42,15 @@ impl Engine for Wheel {
         Ok(Stop::at(random_index(SEGMENTS.len())?))
     }
 
+    fn reconstruct(_: &[u8], result: &Value) -> Result<Stop> {
+        let segment: usize =
+            serde::Deserialize::deserialize(&result["segment"]).map_err(|_| Error::Invalid)?;
+        if segment >= SEGMENTS.len() {
+            return Err(Error::Invalid);
+        }
+        Ok(Stop::at(segment))
+    }
+
     fn payout_cents(bets: &Bets, outcome: &Stop) -> u64 {
         bets["stake"] * u64::from(outcome.half_units) * 50
     }

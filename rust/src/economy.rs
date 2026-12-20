@@ -14,6 +14,10 @@ use std::io;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "installation.rs"]
+mod installation;
+pub use installation::{Batch, installation_key};
+
 #[cfg(test)]
 #[path = "economy_tests.rs"]
 mod tests;
@@ -65,7 +69,7 @@ pub type Bets = BTreeMap<String, u64>;
 pub use engines::DragonCards;
 pub const DRAGON_TIGER: &str = "dragon_tiger";
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Play {
     pub game: String,
@@ -174,7 +178,7 @@ struct Event {
     remainder: u64,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, Deserialize, PartialEq, Clone, Debug)]
 pub struct Status {
     pub matches: u64,
     pub balance: u64,
@@ -193,6 +197,7 @@ pub struct Status {
 
 #[derive(Default)]
 struct State {
+    timeline: Vec<installation::Entry>,
     receipts: BTreeMap<String, usize>,
     recent: BTreeMap<String, VecDeque<usize>>,
     reports: Vec<Match>,
@@ -210,6 +215,8 @@ impl State {
             return Err(io::ErrorKind::InvalidData.into());
         }
         s.revision = event.id;
+        self.timeline
+            .push(installation::Entry::from_event(&event, s));
         if let Some(report) = event.report {
             self.reports.push(report);
             s.matches += 1;
@@ -287,6 +294,7 @@ impl State {
 
 pub struct Wallet {
     journal: Journal,
+    confirmed: Option<Status>,
     state: State,
     pub healthy: bool,
     match_started: Option<(String, u64)>,
@@ -362,8 +370,13 @@ impl Wallet {
                 return Err(io::ErrorKind::InvalidData.into());
             }
         }
+        let confirmed = journal
+            .cached()?
+            .map(|b| serde_json::from_slice(&b))
+            .transpose()?;
         Ok(Self {
             journal,
+            confirmed,
             state,
             healthy: true,
             match_started: None,
@@ -533,6 +546,10 @@ impl Wallet {
     }
 
     pub fn finish(&mut self, result: Match) -> Result<()> {
+        self.finish_at(result, now())
+    }
+
+    fn finish_at(&mut self, result: Match, at: u64) -> Result<()> {
         let (game, revision) = self.match_started.take().ok_or(Error::Stale)?;
         if result.game != game
             || revision != self.status().revision
@@ -554,6 +571,7 @@ impl Wallet {
             return Err(Error::Invalid);
         }
         let mut e = self.new_event();
+        e.timestamp = at;
         // Persiste entre reaberturas, inclusive em mãos curtas de cartas.
         let recent = self
             .state
@@ -600,6 +618,10 @@ impl Wallet {
     }
 
     pub fn accept(&mut self) -> Result<()> {
+        self.accept_at(now())
+    }
+
+    fn accept_at(&mut self, at: u64) -> Result<()> {
         if self.status().unlocked_at.is_none() {
             return Err(Error::Locked);
         }
@@ -607,6 +629,7 @@ impl Wallet {
             return Ok(());
         }
         let mut e = self.new_event();
+        e.timestamp = at;
         e.notice = Some(NOTICE);
         self.commit(e)
     }
@@ -680,7 +703,20 @@ impl Wallet {
         table_round: Option<String>,
         run: impl FnOnce(&engines::Game, &Play) -> Result<(Value, u64)>,
     ) -> Result<Round> {
+        self.settle_at(p, table_round, now(), run)
+    }
+
+    fn settle_at(
+        &mut self,
+        p: Play,
+        table_round: Option<String>,
+        at: u64,
+        run: impl FnOnce(&engines::Game, &Play) -> Result<(Value, u64)>,
+    ) -> Result<Round> {
         let s = self.status();
+        if self.confirmed.is_some() {
+            return Err(Error::Locked);
+        }
         if !self.healthy {
             return Err(Error::Storage);
         }
@@ -710,6 +746,7 @@ impl Wallet {
         }
         let stake = self.validate_play(game, &p.bets, &p.picks)?;
         let mut e = self.new_event();
+        e.timestamp = at;
         if table_round.is_none()
             && self
                 .state
@@ -741,7 +778,7 @@ impl Wallet {
             rules_version: game.rules,
             paytable_version: game.paytable,
             state: completed(),
-            completed_at: now().max(e.timestamp),
+            completed_at: e.timestamp,
             result,
             picks: p.picks,
             table_round,

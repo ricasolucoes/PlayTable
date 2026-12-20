@@ -18,6 +18,7 @@ var recent := {}
 var received_at := 0
 var watching := false
 var pending := false
+var automatic := false
 var _http := HTTPRequest.new()
 var _backend: RefCounted
 var _url: String
@@ -30,14 +31,18 @@ var _next := 0
 var _sent := 0
 var _edits := {}
 var _failed := false
+var _resume := 0
+var _retry_ms := 900
+var _fetch_requested := false
 
 
-func start(backend: RefCounted, url: String) -> void:
+func start(backend: RefCounted, url: String, by_installation: bool = false) -> void:
 	_backend = backend
-	_token = OS.get_environment("PLAYTABLE_TOKEN")
+	automatic = by_installation
+	_token = _backend.installation_token() if automatic else OS.get_environment("PLAYTABLE_TOKEN")
 	var local := url.begins_with("http://127.0.0.1:") and url.trim_prefix("http://127.0.0.1:").is_valid_int()
 	if not (url.begins_with("https://") or local) or _token.length() != 64 \
-			or OS.get_environment("PLAYTABLE_DEVICE_KEY").length() != 64:
+			or (not automatic and OS.get_environment("PLAYTABLE_DEVICE_KEY").length() != 64):
 		set_process(false)
 		Log.error("casino", "invalid_server_config")
 		return
@@ -88,12 +93,13 @@ func accept(version: int) -> void:
 
 
 func fetch(offset: int) -> void:
+	_fetch_requested = true
 	_page = offset
 	_next = 0
 
 
 func play(ticket: Dictionary) -> Dictionary:
-	if not _play.is_empty() or watching or _url.is_empty():
+	if not _play.is_empty() or watching or _url.is_empty() or status.is_empty():
 		return {"error": "Busy"}
 	_play = ticket.duplicate(true)
 	_next = 0
@@ -104,7 +110,21 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if _url.is_empty() or not _request.is_empty() or now < _next:
 		return
-	if not _departure.is_empty():
+	if automatic and not watching and not _fetch_requested and _departure.is_empty() and _play.is_empty():
+		return
+	var body := ""
+	if automatic and status.is_empty():
+		if _backend.online_profile():
+			_request = {"action":"state"}
+		else:
+			# O JSON nativo mantém inteiros e recibos exatamente como no diário.
+			var batch: String = _backend.installation_batch(_resume)
+			if batch.is_empty():
+				_error()
+				return
+			_request = {"action":"install"}
+			body = '{"action":"install","batch":' + batch + '}'
+	elif not _departure.is_empty():
 		_request = _departure
 		_departure = {}
 	elif not _command.is_empty():
@@ -127,12 +147,15 @@ func _process(_delta: float) -> void:
 			_request.revision = status.revision
 		if _page:
 			_request.page = _page
-		var proof: String = "" if _request.has("play") else _backend.report(status.matches)
+		var proof: String = "" if _request.has("play") else _backend.report(status.matches, automatic)
 		if not proof.is_empty():
 			_request.proof = WalletService._decode(proof)
 	_sent = now
-	var headers := PackedStringArray(["Content-Type: application/json", "Authorization: Bearer " + _token])
-	if _http.request(_url, headers, HTTPClient.METHOD_POST, JSON.stringify(_request)) != OK:
+	var scheme := "Installation " if automatic else "Bearer "
+	var headers := PackedStringArray(["Content-Type: application/json", "Authorization: " + scheme + _token])
+	if body.is_empty():
+		body = JSON.stringify(_request)
+	if _http.request(_url, headers, HTTPClient.METHOD_POST, body) != OK:
 		_error()
 
 
@@ -141,7 +164,8 @@ func _error() -> void:
 	_edits.clear()
 	_failed = true
 	pending = false
-	_next = Time.get_ticks_msec() + 900
+	_next = Time.get_ticks_msec() + _retry_ms
+	_retry_ms = mini(30000, _retry_ms * 2)
 	connection_lost.emit()
 
 
@@ -160,6 +184,11 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 		_error()
 		return
 	var data: Variant = WalletService._decode(bytes.get_string_from_utf8())
+	if _request.action == "install" and data is Dictionary and data.get("resume") is int:
+		_resume = data.resume
+		_request = {}
+		_next = Time.get_ticks_msec() + 80
+		return
 	if not data is Dictionary or not data.has("status"):
 		_error()
 		return
@@ -167,6 +196,15 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 		_error()
 		return
 	var now := Time.get_ticks_msec()
+	var visible: Dictionary = data.status
+	if automatic:
+		var saved: String = _backend.remember(JSON.stringify(data.status))
+		if saved.is_empty():
+			_error()
+			return
+		visible = WalletService._decode(saved)
+		_fetch_requested = _page > 0 or not _backend.report(data.status.matches, true).is_empty()
+	_retry_ms = 900
 	var old_matches: int = status.get("matches", 0)
 	var different: bool = status != data.status
 	var changed: bool = _failed or different
@@ -183,7 +221,7 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 		if data.page == _page:
 			_page = 0
 	if changed:
-		snapshot.emit(status)
+		snapshot.emit(visible)
 	if data.has("page"):
 		page_loaded.emit(data.page)
 	if data.has("room"):
@@ -204,6 +242,6 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 		round_done.emit(data.receipt)
 	_request = {}
 	_next = now + (450 if watching else 4000)
-	if _notice or _page or not _departure.is_empty() or not _command.is_empty() or not _edits.is_empty() or not _play.is_empty() \
+	if (automatic and _fetch_requested) or _notice or _page or not _departure.is_empty() or not _command.is_empty() or not _edits.is_empty() or not _play.is_empty() \
 			or status.matches > old_matches or not pages.has(0):
 		_next = now + 60

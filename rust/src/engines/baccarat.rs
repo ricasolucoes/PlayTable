@@ -1,5 +1,5 @@
 use super::deck::{self, Card, Deal, Shoe};
-use super::{Bets, Engine, Result, Value, json};
+use super::{Bets, Engine, Error, Result, Value, json};
 
 pub(super) struct Baccarat;
 
@@ -63,6 +63,15 @@ impl Engine for Baccarat {
     fn generate(_: &[u8]) -> Result<Deal> {
         let mut shoe = Shoe::new(DECKS);
         deal(|| shoe.draw())
+    }
+
+    fn reconstruct(_: &[u8], result: &Value) -> Result<Deal> {
+        // As mãos são gravadas em separado. Refaça a ordem intercalada
+        // e deixe deal decidir se a terceira carta de cada lado é válida.
+        let mut cards = (0..3)
+            .flat_map(|i| [result["left"].get(i), result["right"].get(i)])
+            .flatten();
+        deal(|| Card::read(cards.next().ok_or(Error::Invalid)?))
     }
 
     fn payout_cents(bets: &Bets, outcome: &Deal) -> u64 {
