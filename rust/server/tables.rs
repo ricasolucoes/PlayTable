@@ -18,6 +18,9 @@ use std::{
 #[path = "tests.rs"]
 mod tests;
 
+#[path = "bluff.rs"]
+mod bluff;
+
 pub const LAUNCH: u64 = 10_000;
 pub const FLIGHT: u64 = 10_000;
 pub const CUTOFF: u64 = LAUNCH + FLIGHT * 7 / 10;
@@ -41,6 +44,7 @@ pub enum TableGame {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Command {
+    pub bluff: Option<bluff::Request>,
     pub batch: Option<playtable_casino::economy::Batch>,
     pub play: Option<Play>,
     pub action: String,
@@ -257,6 +261,7 @@ impl Floor {
 }
 
 pub struct Casino {
+    bluff: bluff::Lobby,
     profiles: PathBuf,
     active: BTreeMap<Id, u64>,
     importing: BTreeMap<Id, (u64, Wallet)>,
@@ -296,6 +301,7 @@ impl Casino {
             );
         }
         Ok(Self {
+            bluff: bluff::Lobby::default(),
             profiles,
             active,
             importing: BTreeMap::new(),
@@ -380,6 +386,7 @@ impl Casino {
         Ok(())
     }
     pub fn tick(&mut self, now: u64) -> Result<()> {
+        self.bluff.tick(now);
         if self.recovering {
             // Não gravamos todos os heartbeats em disco. Permite retomar o
             // mesmo lugar durante uma janela de reconexão após reiniciar.
@@ -496,7 +503,9 @@ impl Casino {
     }
     pub fn request(&mut self, user: &str, cmd: Command, now: u64) -> Result<Value> {
         self.tick(now)?;
-        if (cmd.action == "play") != cmd.play.is_some() {
+        if (cmd.action == "play") != cmd.play.is_some()
+            || (cmd.action == "bluff") != cmd.bluff.is_some()
+        {
             return Err("invalid");
         }
         let mut receipt = None;
@@ -515,7 +524,7 @@ impl Casino {
             return Err("locked");
         }
         match cmd.action.as_str() {
-            "state" => {}
+            "state" | "bluff" => {}
             "play" => {
                 let play = cmd.play.ok_or("invalid")?;
                 // Desde a introdução da mesa compartilhada, só um recibo legado
@@ -603,7 +612,9 @@ impl Casino {
             response["transactions"] = json!(w.transactions(cmd.page));
             response["page"] = json!(cmd.page);
         }
-        if !matches!(cmd.action.as_str(), "state" | "leave" | "play") {
+        if let Some(req) = cmd.bluff {
+            response["bluff"] = self.bluff.request(user, req, now);
+        } else if !matches!(cmd.action.as_str(), "state" | "leave" | "play") {
             let s = self.floor.seats.get_mut(user).ok_or("absent")?;
             s.seen = now;
             let t = &self.floor.tables[&s.table];

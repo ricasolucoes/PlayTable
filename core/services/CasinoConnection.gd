@@ -7,6 +7,8 @@ signal connection_lost
 signal page_loaded(offset: int)
 signal room_changed
 signal round_done(receipt: Dictionary)
+signal bluff_changed(view: Dictionary)
+var _bluff := {}
 const ROULETTE := "roleta_americana"
 var _game := ROULETTE
 var _departure := {}
@@ -63,6 +65,12 @@ func join(table: int = 0, game: String = ROULETTE) -> void:
 	_next = 0
 
 
+## Mesma fila autenticada das mesas. Só o servidor conhece os outros copos.
+func bluff(action: String, id: int = 0, version: int = 0) -> void:
+	_bluff = {"action":action, "id":id, "version":version}
+	_next = 0
+
+
 func leave() -> void:
 	watching = false
 	pending = false
@@ -110,7 +118,7 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if _url.is_empty() or not _request.is_empty() or now < _next:
 		return
-	if automatic and not watching and not _fetch_requested and _departure.is_empty() and _play.is_empty():
+	if automatic and not watching and not _fetch_requested and _departure.is_empty() and _play.is_empty() and _bluff.is_empty():
 		return
 	var body := ""
 	if automatic and status.is_empty():
@@ -132,6 +140,9 @@ func _process(_delta: float) -> void:
 		_command = {}
 	elif not _play.is_empty():
 		_request = {"action": "play", "play": _play}
+	elif not _bluff.is_empty():
+		_request = {"action": "bluff", "bluff": _bluff}
+		_bluff = {}
 	elif not _edits.is_empty():
 		_request = _edits
 		_request.edit = room.edit
@@ -160,6 +171,8 @@ func _process(_delta: float) -> void:
 
 
 func _error() -> void:
+	if _request.has("bluff") and _bluff.is_empty():
+		_bluff = _request.bluff
 	_request = {}
 	_edits.clear()
 	_failed = true
@@ -172,6 +185,14 @@ func _error() -> void:
 func _completed(result: int, code: int, _headers: PackedStringArray, bytes: PackedByteArray) -> void:
 	# Falhas de transporte preservam exatamente o mesmo pedido e a revisão
 	# original. Rejeições definitivas liberam o controle e pedem o saldo atual.
+	if _request.has("bluff") and code in [400, 401, 403, 404, 409, 422]:
+		# Um servidor que ainda não conhece o jogo não pode prender a fila.
+		var notify: bool = _request.bluff.action != "leave"
+		_request = {}
+		_next = 0
+		if notify:
+			bluff_changed.emit({"error":"Rejected"})
+		return
 	if _request.has("play") and code in [400, 401, 403, 409, 422]:
 		_play = {}
 		_request = {}
@@ -190,6 +211,9 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 		_next = Time.get_ticks_msec() + 80
 		return
 	if not data is Dictionary or not data.has("status"):
+		_error()
+		return
+	if _request.has("bluff") and not data.get("bluff") is Dictionary:
 		_error()
 		return
 	if _request.has("play") and (not data.has("receipt") or data.receipt.request_id != _play.request_id):
@@ -240,8 +264,10 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 	if _request.has("play"):
 		_play = {}
 		round_done.emit(data.receipt)
+	if _request.has("bluff") and _request.bluff.action != "leave":
+		bluff_changed.emit(data.bluff)
 	_request = {}
 	_next = now + (450 if watching else 4000)
-	if (automatic and _fetch_requested) or _notice or _page or not _departure.is_empty() or not _command.is_empty() or not _edits.is_empty() or not _play.is_empty() \
+	if (automatic and _fetch_requested) or _notice or _page or not _departure.is_empty() or not _command.is_empty() or not _edits.is_empty() or not _play.is_empty() or not _bluff.is_empty() \
 			or status.matches > old_matches or not pages.has(0):
 		_next = now + 60
