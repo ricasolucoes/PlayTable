@@ -62,6 +62,8 @@ func test_practice_faces_private_dice_and_reveal() -> void:
 		assert_true(cup._shown)
 		assert_eq(cup._stage.get_child_count(), 9)
 	_game._action("next")
+	# A troca de rodada libera os copos e controles anteriores com queue_free.
+	await wait_process_frames(2)
 	assert_eq(_game.state.round, 2)
 	assert_eq(_game._total, 14)
 

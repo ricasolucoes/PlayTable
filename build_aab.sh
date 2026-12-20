@@ -104,23 +104,9 @@ jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
 echo "=> Verificando assinatura do AAB..."
 jarsigner -verify "$OUT_AAB"
 
-# A conferencia que faltava. Um AAB sem `base/assets/project.binary` compila,
-# assina e sobe para a loja sem uma linha de erro -- e morre no boot de todo
-# mundo. Custa um `unzip -l`; pagar isso e barato perto de uma versao morta na
-# producao.
-echo "=> Conferindo que o pacote de dados esta dentro do AAB..."
-# A listagem sai inteira para uma variavel antes de ser filtrada, de proposito:
-# `unzip -Z1 ... | grep -q` faz o grep fechar o cano na primeira linha que
-# casa, o unzip morre de SIGPIPE, e com `pipefail` o pipeline inteiro devolve
-# 141 -- o teste acusaria "faltando" justamente quando o arquivo esta la.
-ENTRADAS_AAB="$(unzip -Z1 "$OUT_AAB")"
-if ! printf '%s\n' "$ENTRADAS_AAB" | grep -qx "base/assets/project.binary"; then
-    echo "ERRO: o AAB nao tem base/assets/project.binary." >&2
-    echo "A engine procura esse arquivo no AssetManager; sem ele o aplicativo" >&2
-    echo "aborta em \"Unable to set up the Godot Engine!\" em qualquer aparelho." >&2
-    exit 1
-fi
-echo "   OK: $(printf '%s\n' "$ENTRADAS_AAB" | grep -c '^base/assets/') arquivos em base/assets/"
+# O Gradle assina até pacotes sem project.binary ou com cenas incompletas.
+echo "=> Conferindo inicialização, catálogo, idiomas e bibliotecas nativas..."
+python3 "$PROJECT_DIR/scripts/validate_android_bundle.py" "$OUT_AAB"
 
 echo "=> Build concluída com sucesso! AAB assinado gerado em: $OUT_AAB"
 ls -lh "$OUT_AAB"

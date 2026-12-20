@@ -1,5 +1,6 @@
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -67,6 +68,28 @@ class PublisherTests(unittest.TestCase):
             (notes / "default.txt").write_text("old")
             (notes / "13.txt").write_text("new")
             self.assertEqual(publisher.get_release_notes(Path(folder), 13), [{"language": "pt-BR", "text": "new"}])
+
+    def test_release_has_explicit_notes_for_every_play_locale(self):
+        root = Path(__file__).resolve().parents[2]
+        metadata = root / "fastlane/metadata/android"
+        code = int(subprocess.check_output(
+            ["bash", "-ec", 'source scripts/android_version.sh; echo "$VERSION_CODE"'],
+            cwd=root, text=True,
+        ))
+        locales = {p.name for p in metadata.iterdir() if p.is_dir() and not p.name.startswith(".")}
+        self.assertGreaterEqual(len(locales), 27)
+        notes = publisher.get_release_notes(metadata, code)
+        self.assertCountEqual((note["language"] for note in notes), locales)
+        # O publicador aceita fallback. Para um lançamento cada idioma precisa
+        # das notas do próprio código, mesmo se existir um default.txt.
+        for note in notes:
+            with self.subTest(locale=note["language"]):
+                path = metadata / note["language"] / "changelogs" / f"{code}.txt"
+                self.assertTrue(path.is_file(), path)
+                content = path.read_text(encoding="utf-8").strip()
+                self.assertTrue(content)
+                self.assertLessEqual(len(content), 500)
+                self.assertEqual(note["text"], content)
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,6 +69,50 @@ func test_play_three_games_reach_gate_and_accept() -> void:
 	assert_eq(WalletService.balance(), 12)
 
 
+func test_social_games_preserve_an_unlocked_wallet_after_reopening() -> void:
+	var classic := preload("res://games/jogo_da_velha/TicTacToeGame.tscn").instantiate()
+	add_child_autofree(classic)
+	for i in 3:
+		WalletService.begin_game(classic)
+		WalletService.prepare_result(classic, {"win": true})
+		WalletService.finish_result(classic)
+	assert_true(WalletService.accept_notice())
+	var balance := WalletService.balance()
+	assert_gt(balance, 0)
+	var revision := WalletService.revision()
+	var history := WalletService.transactions().duplicate(true)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(720, 1280)
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child_autofree(viewport)
+	var seen: Array[String] = []
+	for definition in GameCatalog.get_casino_games():
+		if not definition.title.begins_with("SOCIAL_"):
+			continue
+		var id := GameCatalog.game_id_of(definition)
+		assert_does_not_have(seen, id)
+		seen.append(id)
+		var scene = load(definition.scene_path).instantiate()
+		viewport.add_child(scene)
+		await wait_process_frames(2)
+		assert_false(scene.state.is_empty(), id)
+		# Mesmo um resultado enviado pela via dos clássicos não pode premiar
+		# um jogo social. A troca de cena também não deve consumir fichas.
+		WalletService.begin_game(scene)
+		WalletService.prepare_result(scene, {"win": true, "score": 100})
+		WalletService.finish_result(scene)
+		scene.queue_free()
+		await wait_process_frames(2)
+		assert_eq(WalletService.balance(), balance, id)
+		assert_eq(WalletService.revision(), revision, id)
+	assert_eq(seen.size(), 12)
+	assert_true(WalletService.use_profile(_path))
+	assert_true(WalletService.can_play())
+	assert_eq(WalletService.balance(), balance)
+	assert_eq(WalletService.revision(), revision)
+	assert_eq(WalletService.transactions(), history)
+
+
 func test_abandoned_assisted_and_forged_results_have_no_credit() -> void:
 	var scene = load("res://games/jogo_da_velha/TicTacToeGame.tscn").instantiate()
 	add_child_autofree(scene)
