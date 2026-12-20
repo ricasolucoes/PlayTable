@@ -5,7 +5,7 @@ extends GutTest
 ## Especificacao herdada de tests/test_i18n.py, que testava um mock Python do
 ## LocaleManager. Aqui o alvo e o autoload real e o CSV que o Godot importa.
 
-const CSV_PATH := "res://core/i18n/translations.csv"
+const CATALOGOS := ["res://core/i18n/translations", "res://core/i18n/social"]
 const IDIOMAS := ["pt_BR", "en", "es"]
 
 var _locale_original: String = ""
@@ -20,13 +20,20 @@ func after_each() -> void:
 
 
 func _linhas_do_csv() -> Array:
-	var f := FileAccess.open(CSV_PATH, FileAccess.READ)
 	var linhas: Array = []
-	while f != null and not f.eof_reached():
-		var linha: PackedStringArray = f.get_csv_line()
-		if linha.size() > 1 or (linha.size() == 1 and linha[0] != ""):
-			linhas.append(linha)
-	if f != null:
+	for base in CATALOGOS:
+		var f := FileAccess.open(base + ".csv", FileAccess.READ)
+		assert_not_null(f, base)
+		if not f:
+			continue
+		var header := f.get_csv_line()
+		assert_eq(Array(header), ["id", "pt_BR", "en", "es"], base)
+		if linhas.is_empty():
+			linhas.append(header)
+		while not f.eof_reached():
+			var linha: PackedStringArray = f.get_csv_line()
+			if linha.size() > 1 or (linha.size() == 1 and linha[0] != ""):
+				linhas.append(linha)
 		f.close()
 	return linhas
 
@@ -34,7 +41,8 @@ func _linhas_do_csv() -> Array:
 # ------------------------------------------------------------------------- CSV
 
 func test_csv_existe_com_as_quatro_colunas() -> void:
-	assert_true(FileAccess.file_exists(CSV_PATH), "translations.csv presente")
+	for base in CATALOGOS:
+		assert_true(FileAccess.file_exists(base + ".csv"), base)
 	var linhas := _linhas_do_csv()
 	assert_true(linhas.size() > 20, "mais de 20 chaves traduzidas, achou %d" % (linhas.size() - 1))
 	assert_eq(Array(linhas[0]), ["id", "pt_BR", "en", "es"], "cabecalho do CSV")
@@ -70,10 +78,13 @@ func test_chaves_essenciais_existem() -> void:
 		assert_true(chaves.has(essencial), "chave %s presente" % essencial)
 
 
-func test_os_tres_catalogos_compilados_estao_registrados() -> void:
+func test_catalogos_compilados_estao_registrados_nos_tres_idiomas() -> void:
 	var registrados: PackedStringArray = ProjectSettings.get_setting(
 		"internationalization/locale/translations", PackedStringArray())
-	assert_eq(registrados.size(), 3, "tres catalogos no project.godot")
+	assert_eq(registrados.size(), CATALOGOS.size() * IDIOMAS.size())
+	for base in CATALOGOS:
+		for idioma in IDIOMAS:
+			assert_has(registrados, "%s.%s.translation" % [base, idioma])
 	for caminho in registrados:
 		assert_true(ResourceLoader.exists(caminho), "catalogo %s carrega" % caminho)
 

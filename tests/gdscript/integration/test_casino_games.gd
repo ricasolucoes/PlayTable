@@ -149,10 +149,11 @@ func _confirm(expected: int) -> Dictionary:
 	return r
 
 
-func test_lobby_registers_all_six_games_and_opens_the_new_scenes() -> void:
-	assert_eq(GameCatalog.get_casino_games().size(), 6)
+func test_lobby_registers_all_games_and_opens_the_new_scenes() -> void:
+	assert_eq(GameCatalog.get_casino_games().size(), 18)
 	await _mount("")
-	for id in GAMES:
+	for definition in GameCatalog.get_casino_games():
+		var id := GameCatalog.game_id_of(definition)
 		var game := GameCatalog.find_by_id(id)
 		assert_not_null(game)
 		assert_eq(game.category, &"casino")

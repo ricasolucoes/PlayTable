@@ -138,13 +138,21 @@ func _game_card(game: GameDefinition) -> PanelContainer:
 	var row := UIKit.hbox(14)
 	row.size_flags_vertical = SIZE_EXPAND_FILL
 	content.add_child(row)
-	var art := TextureRect.new()
-	art.texture = load("res://shared/casino/art/%s.png" % id)
-	art.mouse_filter = MOUSE_FILTER_IGNORE
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	art.custom_minimum_size = Vector2(132, 132)
-	row.add_child(art)
+	var social := game.title.begins_with("SOCIAL_")
+	if social:
+		var icon := UIKit.rotulo(game.icon, 58, UIKit.OURO)
+		icon.custom_minimum_size = Vector2(132, 132)
+		icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		row.add_child(icon)
+	else:
+		var art := TextureRect.new()
+		art.texture = load("res://shared/casino/art/%s.png" % id)
+		art.mouse_filter = MOUSE_FILTER_IGNORE
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art.custom_minimum_size = Vector2(132, 132)
+		row.add_child(art)
 	var column := UIKit.vbox(8)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(UIKit.expandir(column))
@@ -152,8 +160,10 @@ func _game_card(game: GameDefinition) -> PanelContainer:
 	column.add_child(UIKit.paragrafo(game.display_description(), 26, UIKit.TEXTO))
 	var controls := UIKit.hbox(10)
 	content.add_child(controls)
-	var available := game.is_implemented and not config.is_empty()
-	var tag := tr("CASINO_AVAILABLE") % config.minimum if available else tr("CASINO_UNAVAILABLE")
+	var available := game.is_implemented and (social or not config.is_empty())
+	var tag := tr("CASINO_UNAVAILABLE")
+	if available:
+		tag = tr("SOCIAL_FREE") if social else tr("CASINO_AVAILABLE") % config.minimum
 	var status := UIKit.paragrafo(tag, 26, UIKit.VERDE if available else UIKit.OURO)
 	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	controls.add_child(status)

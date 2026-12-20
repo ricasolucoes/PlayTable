@@ -68,7 +68,7 @@ enabled=PackedStringArray("res://addons/jogos_core/plugin.cfg")
 
 [internationalization]
 
-locale/translations=PackedStringArray("res://core/i18n/translations.en.translation", "res://core/i18n/translations.es.translation", "res://core/i18n/translations.pt_BR.translation")
+locale/translations=PackedStringArray("res://core/i18n/translations.en.translation", "res://core/i18n/translations.es.translation", "res://core/i18n/translations.pt_BR.translation", "res://core/i18n/social.en.translation", "res://core/i18n/social.es.translation", "res://core/i18n/social.pt_BR.translation")
 
 
 [input_devices]

@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://deh51301p7oic"
+
+[deps]
+
+files=["res://core/i18n/social.pt_BR.translation", "res://core/i18n/social.en.translation", "res://core/i18n/social.es.translation"]
+
+source_file="res://core/i18n/social.csv"
+dest_files=["res://core/i18n/social.pt_BR.translation", "res://core/i18n/social.en.translation", "res://core/i18n/social.es.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

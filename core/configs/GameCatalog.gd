@@ -91,6 +91,30 @@ static func get_casino_games() -> Array[GameDefinition]:
 			.tagged("GENRE_CASINO", SOLO),
 		GameDefinition.create("GAME_DRAGON_TIGER", "♦", "res://games/dragon_tiger/DragonTigerGame.tscn", &"casino", "GAME_DESC_DRAGON_TIGER")
 			.tagged("GENRE_CASINO", SOLO | GameDefinition.Mode.TABLE),
+		GameDefinition.create("SOCIAL_DADOS_BLEFE", "⚄", "res://games/dados_blefe/Game.tscn", &"casino", "SOCIAL_DESC_DADOS_BLEFE")
+			.tagged("GENRE_CASINO", IA | GameDefinition.Mode.TABLE),
+		GameDefinition.create("SOCIAL_ONDE_ESTA_AS", "A♠", "res://games/onde_esta_as/Game.tscn", &"casino", "SOCIAL_DESC_ONDE_ESTA_AS")
+			.tagged("GENRE_CASINO", SOLO),
+		GameDefinition.create("SOCIAL_PURRINHA", "Ⅲ", "res://games/purrinha/Game.tscn", &"casino", "SOCIAL_DESC_PURRINHA")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_TRUCO_PAULISTA", "4♣", "res://games/truco_paulista/Game.tscn", &"casino", "SOCIAL_DESC_TRUCO_PAULISTA")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_TRUCO_MINEIRO", "7♥", "res://games/truco_mineiro/Game.tscn", &"casino", "SOCIAL_DESC_TRUCO_MINEIRO")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_BURACO", "♦", "res://games/buraco/Game.tscn", &"casino", "SOCIAL_DESC_BURACO")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_CACHETA", "Q♣", "res://games/cacheta/Game.tscn", &"casino", "SOCIAL_DESC_CACHETA")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_PIFE", "J♦", "res://games/pife/Game.tscn", &"casino", "SOCIAL_DESC_PIFE")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_FODINHA", "3♠", "res://games/fodinha/Game.tscn", &"casino", "SOCIAL_DESC_FODINHA")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_SETE_E_MEIO", "7½", "res://games/sete_e_meio/Game.tscn", &"casino", "SOCIAL_DESC_SETE_E_MEIO")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_BATALHA_DADOS", "⚂", "res://games/batalha_dados/Game.tscn", &"casino", "SOCIAL_DESC_BATALHA_DADOS")
+			.tagged("GENRE_CASINO", IA),
+		GameDefinition.create("SOCIAL_STOP", "Ab", "res://games/stop/Game.tscn", &"casino", "SOCIAL_DESC_STOP")
+			.tagged("GENRE_CASINO", DUPLA),
 	]
 
 
