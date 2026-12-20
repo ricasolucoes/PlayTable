@@ -1,0 +1,265 @@
+extends "res://shared/social/SocialScreen.gd"
+
+## Só o motor conhece as cartas dos adversários. A tela desenha a vista do
+## jogador e encaminha o comando associado à carta física ou ao botão.
+const SUITS := {"♣": "C", "♦": "D", "♥": "H", "♠": "S"}
+const GAP := 8
+const PER_PAGE := 12
+
+var _page := 0
+var _table_scroll: ScrollContainer
+
+
+class Face extends Control:
+	var value: String
+
+	func _draw() -> void:
+		var area := Rect2(Vector2.ZERO, size)
+		if value == "?":
+			CardArt2D.draw_back(self, area)
+		elif size.x < 126.0:
+			# Em duas fileiras o índice de canto ficaria ilegível. Usamos
+			# o mesmo naipe vetorial e tinta da mesa com um índice central.
+			var suit: String = SUITS[value.right(1)]
+			var ink := CardArt2D.ink_for(suit)
+			var paper := StyleBoxFlat.new()
+			paper.bg_color = CardArt2D.FACE_BG
+			paper.border_color = CardArt2D.FACE_EDGE
+			paper.set_corner_radius_all(5)
+			paper.set_border_width_all(2)
+			draw_style_box(paper, area)
+			draw_string(ThemeDB.fallback_font, Vector2(0, size.y * 0.47), value.left(-1),
+				HORIZONTAL_ALIGNMENT_CENTER, size.x, roundi(size.x * 0.59), ink)
+			CardArt2D.draw_suit(self, Rect2(size * Vector2(0.28, 0.56), size * Vector2(0.44, 0.31)), suit, ink)
+		else:
+			CardArt2D.draw_face(self, area, value.left(-1), SUITS[value.right(1)])
+
+
+func _start() -> void:
+	resized.connect(_layout)
+	_refresh("deal")
+
+
+func _layout() -> void:
+	_refresh.call_deferred("resize")
+
+
+func act(action: String) -> bool:
+	if action == "restart":
+		restart()
+	elif not play(action):
+		return false
+	if action in ["restart", "next", "sort", "discard"]:
+		_page = 0
+	elif action == "hint":
+		for index in state.hand.size():
+			if state.hand[index].get("selected", false):
+				_page = floori(float(index) / PER_PAGE)
+				break
+	_refresh(action)
+	return true
+
+
+func _refresh(action: String) -> void:
+	if not is_inside_tree():
+		return
+	var offset := 0
+	if is_instance_valid(_table_scroll) and (action.begins_with("card:") or action in ["sort", "hint", "clear"]):
+		offset = _table_scroll.scroll_vertical
+	for child in body.get_children():
+		body.remove_child(child)
+		child.queue_free()
+	# O espaço restante admite a barra da rolagem externa em paisagem.
+	var width := size.x - _safe.get_theme_constant("margin_left") - _safe.get_theme_constant("margin_right") - 16
+	var score := UIKit.cartao(false)
+	score.name = "Score"
+	score.add_child(label(state.score, 27 if game_id == "buraco" else 30))
+	body.add_child(score)
+	var moving := WalletService.animations_enabled() and action not in ["resize", "clear", "page", "hint"] and not action.begins_with("card:")
+	_table(width, moving)
+	if offset > 0:
+		_table_scroll.set_deferred("scroll_vertical", offset)
+	var status := label(state.status, 32)
+	status.name = "Status"
+	status.add_theme_color_override("font_color", UIKit.OURO)
+	body.add_child(status)
+	_hand(width, moving)
+	_actions(width)
+
+
+func _table(width: float, moving: bool) -> void:
+	var frame := UIKit.cartao(false)
+	frame.name = "Table"
+	frame.size_flags_vertical = SIZE_EXPAND_FILL
+	var cloth := frame.get_theme_stylebox("panel") as StyleBoxFlat
+	cloth.bg_color = Color("06382f82")
+	cloth.border_color = Color("cca7619c")
+	body.add_child(frame)
+	# Nas partidas longas as sequências baixadas rolam separadamente.
+	# As ações e a mão continuam disponíveis enquanto se consulta a mesa.
+	_table_scroll = UIKit.rolagem()
+	_table_scroll.custom_minimum_size.y = 282
+	frame.add_child(_table_scroll)
+	var stack := UIKit.vbox(10)
+	stack.size_flags_horizontal = SIZE_EXPAND_FILL
+	stack.size_flags_vertical = SIZE_EXPAND_FILL
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	_table_scroll.add_child(stack)
+	var area := width - 50
+	var rows: Array = state.rows
+	var rummy := game_id in ["buraco", "cacheta", "pife"]
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var caption := label(row.title, 27)
+		caption.add_theme_color_override("font_color", UIKit.OURO_FRACO)
+		stack.add_child(caption)
+		var cards: Array = row.get("cards", []).duplicate(true)
+		if rummy and i == 0:
+			var stock := {"face":"?"}
+			for entry: Dictionary in state.buttons:
+				if entry.action == "draw":
+					stock.action = "draw"
+					stock.label = entry.label
+				elif entry.action == "take" and not cards.is_empty():
+					cards[-1].action = "take"
+					cards[-1].label = entry.label
+			cards.push_front(stock)
+		if not cards.is_empty():
+			var compact := rows.size() > 2 and rummy
+			_lineup(stack, cards, area, 90.0 if compact else 160.0, false, moving)
+	if not state.message.is_empty():
+		stack.add_child(label(state.message, 27))
+
+
+func _hand(width: float, moving: bool) -> void:
+	var cards: Array = state.hand
+	if cards.is_empty():
+		return
+	var pages := ceili(float(cards.size()) / PER_PAGE)
+	_page = clampi(_page, 0, pages - 1)
+	var hand := UIKit.vbox(10)
+	hand.name = "Hand"
+	body.add_child(hand)
+	if pages > 1:
+		var pager := UIKit.hbox()
+		var previous := button("‹", _go_to.bind((_page + pages - 1) % pages))
+		previous.name = "PreviousCards"
+		previous.accessibility_name = local_text("Cartas anteriores", "Previous cards", "Cartas anteriores")
+		pager.add_child(previous)
+		pager.add_child(label("%d cartas  ·  %d / %d" % [cards.size(), _page + 1, pages], 27))
+		var following := button("›", _go_to.bind((_page + 1) % pages))
+		following.name = "NextCards"
+		following.accessibility_name = local_text("Próximas cartas", "Next cards", "Siguientes cartas")
+		pager.add_child(following)
+		hand.add_child(pager)
+	_lineup(hand, cards.slice(_page * PER_PAGE, (_page + 1) * PER_PAGE), width, 205, true, moving)
+
+
+func _go_to(page: int) -> void:
+	_page = page
+	_refresh("page")
+
+
+func _lineup(parent: VBoxContainer, cards: Array, width: float, limit: float, hand: bool, moving: bool) -> void:
+	# Dividir igualmente deixa 5+4, em vez de 7+2, para uma mão de nove.
+	var max_columns := maxi(1, floori((width + GAP) / (UIKit.TOQUE_MIN + GAP)))
+	var lines := ceili(float(cards.size()) / max_columns)
+	var columns := ceili(float(cards.size()) / lines)
+	var card_width := minf(floorf((width + GAP) / columns) - GAP, limit)
+	var row: HBoxContainer
+	for i in cards.size():
+		if i % columns == 0:
+			row = UIKit.hbox(GAP)
+			row.alignment = BoxContainer.ALIGNMENT_CENTER
+			parent.add_child(row)
+		var tile := _card(cards[i], card_width, moving, i)
+		if hand:
+			tile.name = "Hand_%d" % (_page * PER_PAGE + i)
+		elif cards[i].has("action"):
+			tile.name = "Stock" if cards[i].action == "draw" else "DiscardPile"
+		row.add_child(tile)
+
+
+func _card(data: Dictionary, width: float, moving: bool, slot: int) -> Control:
+	var command: String = data.get("action", "")
+	var selected: bool = data.get("selected", false)
+	var tile: Control
+	if command.is_empty():
+		tile = Control.new()
+		tile.mouse_filter = MOUSE_FILTER_IGNORE
+	else:
+		var b := UIKit.botao("")
+		SOCIAL_UI.connect_action(b, act.bind(command))
+		b.set_meta("action", command)
+		b.set_meta("selected", selected)
+		var trim := StyleBoxFlat.new()
+		trim.set_corner_radius_all(6)
+		trim.bg_color = UIKit.OURO if selected else Color(0, 0, 0, 0.20)
+		trim.shadow_size = 4
+		trim.shadow_color = Color(0, 0, 0, 0.32)
+		b.add_theme_stylebox_override("normal", trim)
+		var highlight := trim.duplicate() as StyleBoxFlat
+		highlight.bg_color = UIKit.OURO if selected else UIKit.COLOR_ACCENT
+		for key in ["hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(key, highlight)
+		tile = b
+	tile.accessibility_name = data.face if data.face != "?" else local_text("Carta fechada", "Face down", "Boca abajo")
+	if data.has("label"):
+		tile.accessibility_name = data.label
+	if selected:
+		tile.accessibility_name += local_text(" selecionada", " selected", " seleccionada")
+	tile.custom_minimum_size = Vector2(width, roundf(width * 1.40))
+	var face := Face.new()
+	face.value = data.face
+	face.mouse_filter = MOUSE_FILTER_IGNORE
+	face.size = tile.custom_minimum_size - Vector2(8, 8)
+	face.pivot_offset = face.size * 0.5
+	face.position = Vector2(4, 4)
+	tile.add_child(face)
+	if selected:
+		tile.add_theme_stylebox_override("focus", tile.get_theme_stylebox("normal"))
+		face.position.y = -6
+	if moving:
+		face.ready.connect(_deal.bind(face, slot))
+	return tile
+
+
+func _deal(face: Face, slot: int) -> void:
+	var end := face.position
+	face.position += Vector2(-16, -32)
+	face.rotation = -0.09
+	face.modulate.a = 0.0
+	var delay := 0.025 * mini(slot, 6)
+	var tween := face.create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(face, "modulate:a", 1.0, 0.12).set_delay(delay)
+	tween.tween_property(face, "position", end, 0.20).set_delay(delay)
+	tween.tween_property(face, "rotation", 0.0, 0.20).set_delay(delay)
+
+
+func _actions(width: float) -> void:
+	var commands: Array = state.buttons.duplicate()
+	if state.over:
+		commands.append({"action":"restart", "label":local_text("Jogar de novo", "Play again", "Jugar otra vez")})
+	if commands.is_empty():
+		return
+	var container := UIKit.vbox(GAP)
+	container.name = "Actions"
+	body.add_child(container)
+	var row: HBoxContainer
+	var used := 0.0
+	for entry: Dictionary in commands:
+		var command: String = entry.action
+		var primary := command in ["next", "draw", "restart", "discard", "finish", "lay", "raise"]
+		var b := button(entry.label, act.bind(command), primary)
+		b.name = "Action_" + command.validate_node_name()
+		b.set_meta("action", command)
+		var minimum := b.get_combined_minimum_size().x
+		if not command.begins_with("guess/"):
+			minimum += 16
+		b.custom_minimum_size.x = minimum
+		if row == null or used + minimum > width:
+			row = UIKit.hbox(GAP)
+			container.add_child(row)
+			used = 0.0
+		row.add_child(UIKit.expandir(b))
+		used += minimum + GAP
