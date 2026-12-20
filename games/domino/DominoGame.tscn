@@ -106,10 +106,15 @@ theme_override_colors/font_color = Color(0.98, 0.86, 0.45, 1)
 text = "LABEL_YOUR_HAND"
 horizontal_alignment = 1
 
-[node name="HandContainer" type="HBoxContainer" parent="UI/PlayerArea/HandVBox"]
+[node name="HandScroll" type="ScrollContainer" parent="UI/PlayerArea/HandVBox"]
 custom_minimum_size = Vector2(0, 158)
 layout_mode = 2
 size_flags_vertical = 3
+vertical_scroll_mode = 0
+
+[node name="HandContainer" type="HBoxContainer" parent="UI/PlayerArea/HandVBox/HandScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 6
 alignment = 1
 

@@ -250,6 +250,7 @@ func _pintar_placar(pretas: int, brancas: int) -> void:
 	level_label.text = DifficultyManager.label_for(game_id)
 
 func _after_player_move() -> void:
+	var round_id := _round_serial
 	var rival_moves := ReversiRules.get_valid_moves(grid_data, _rival())
 	var player_moves := ReversiRules.get_valid_moves(grid_data, _meu())
 	
@@ -278,6 +279,8 @@ func _after_player_move() -> void:
 		set_status(tr("REVERSI_AI_TURN"))
 		_highlight_valid_moves()
 		await get_tree().create_timer(0.6).timeout
+		if not _same_round(round_id):
+			return
 		_play_ai_turn()
 	else:
 		is_player_turn = true
@@ -310,7 +313,10 @@ func _pensar_jogada_ia() -> Vector2i:
 
 
 func _play_ai_turn() -> void:
+	var round_id := _round_serial
 	var ai_move: Vector2i = await _pensar_jogada_ia()
+	if not _same_round(round_id):
+		return
 	if not is_inside_tree() or game_over:
 		return
 	if ai_move != Vector2i(-1, -1):
@@ -331,6 +337,8 @@ func _play_ai_turn() -> void:
 	else:
 		set_status(tr("REVERSI_YOU_NO_MOVES"))
 		await get_tree().create_timer(0.6).timeout
+		if not _same_round(round_id):
+			return
 		_play_ai_turn()
 
 ## O jogador trocou o modo: a partida recomeca, porque metade de um Reversi

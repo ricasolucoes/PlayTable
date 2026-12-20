@@ -220,8 +220,16 @@ static func degrau_dos_discos(discos: int) -> int:
 ## O botao de discos empurra a escada, e a escada e quem grava. Antes o numero
 ## escolhido morria ao fechar a cena.
 func _on_difficulty_selected(new_disk_count: int) -> void:
-	if is_animating or is_auto_solving:
-		_cancel_auto_solver()
+	if new_disk_count == disk_count or is_animating:
+		return
+	if not game_over and not move_history.is_empty() and not _used_auto_solver:
+		_confirm_restart(_change_disks.bind(new_disk_count))
+		return
+	_change_disks(new_disk_count)
+
+
+func _change_disks(new_disk_count: int) -> void:
+	_cancel_auto_solver()
 	DifficultyManager.set_level(game_id, degrau_dos_discos(new_disk_count))
 	restart_game()
 
@@ -561,7 +569,14 @@ func _on_btn_auto_solve_pressed() -> void:
 		_cancel_auto_solver()
 		return
 		
-	_start_new_game()
+	if not move_history.is_empty() and not _used_auto_solver:
+		_confirm_restart(_start_demo)
+		return
+	_start_demo()
+
+
+func _start_demo() -> void:
+	restart_game()
 	is_auto_solving = true
 	_used_auto_solver = true
 	btn_auto_solve.text = tr("HANOI_BTN_STOP")
@@ -588,8 +603,9 @@ func _run_next_auto_step() -> void:
 	
 	_execute_move_with_animation(f, t, disk_node, false, 0.28)
 	
+	var round_id := _round_serial
 	await get_tree().create_timer(0.32).timeout
-	if is_auto_solving:
+	if _same_round(round_id) and is_auto_solving:
 		_run_next_auto_step()
 
 
@@ -615,7 +631,7 @@ func _handle_game_won() -> void:
 
 	# A demonstracao automatica resolve a torre, mas nao e vitoria de ninguem:
 	# contava XP, subia a escada e disparava o cartao de "proximo nivel".
-	if is_auto_solving:
+	if _used_auto_solver or is_auto_solving:
 		_cancel_auto_solver()
 		set_status(tr("HANOI_AUTO_DONE"))
 		return

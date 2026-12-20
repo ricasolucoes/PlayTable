@@ -14,6 +14,7 @@ extends RefCounted
 ##   half    lances sem captura nem peao (regra dos 50).
 ##   full    numero do lance.
 ##   hist    chaves das posicoes desde o ultimo lance irreversivel (repeticao).
+##   white_score, black_score   valor capturado, incluindo peças promovidas.
 ##
 ## O lance anda como um int (`encode`/`decode`): a busca da IA gera milhares
 ## deles por segundo numa thread, e um Dictionary por lance e o que a deixaria
@@ -64,8 +65,6 @@ static var PROMOS := PackedInt32Array([QUEEN, ROOK, BISHOP, KNIGHT])
 
 ## Valor em peoes, para o placar de material da barra.
 static var VALOR := PackedInt32Array([0, 1, 3, 3, 5, 9, 0])
-## Material de um lado inteiro sem o rei: 8 peoes + 2 cavalos + 2 bispos + 2 torres + dama.
-const MATERIAL_INICIAL := 39
 
 
 # --------------------------------------------------------------- estado
@@ -114,9 +113,77 @@ static func king_square(b: PackedInt32Array, side: int) -> int:
 	return -1
 
 
+## Os quatro primeiros campos FEN identificam a posição para a repetição
+## e permitem à busca nativa reconhecer posições da partida real.
 static func position_key(estado: Dictionary) -> String:
 	var b: PackedInt32Array = estado["b"]
-	return "%s|%d|%d|%d" % [b.to_byte_array().hex_encode(), int(estado["turn"]), int(estado["castle"]), int(estado["ep"])]
+	var linhas := PackedStringArray()
+	for r in 8:
+		var linha := ""
+		var vazias := 0
+		for c in 8:
+			var p := b[r * 8 + c]
+			if p == 0:
+				vazias += 1
+				continue
+			if vazias > 0:
+				linha += str(vazias)
+				vazias = 0
+			var letra := " PNBRQK"[absi(p)]
+			linha += letra if p > 0 else letra.to_lower()
+		linhas.append(linha + (str(vazias) if vazias > 0 else ""))
+	var direitos := ""
+	for i in 4:
+		if int(estado.castle) & (1 << i):
+			direitos += "KQkq"[i]
+	# Um avanço duplo só diferencia a posição se a captura for legal.
+	var alvo := "-"
+	if int(estado.ep) >= 0:
+		for m in all_legal_moves(estado):
+			if m & M_EP:
+				alvo = nome(estado.ep)
+				break
+	return "%s %s %s %s" % ["/".join(linhas), "w" if estado.turn == WHITE else "b",
+		direitos if not direitos.is_empty() else "-", alvo]
+
+
+static func fen(estado: Dictionary) -> String:
+	return "%s %d %d" % [position_key(estado), estado.half, estado.full]
+
+
+## Notação algébrica padrão (SAN), inclusive quando duas peças poderiam
+## chegar à casa de destino. Só desambigua entre lances legais.
+static func san(antes: Dictionary, m: Dictionary, depois: Dictionary) -> String:
+	var t := absi(m.piece)
+	var texto := ""
+	var captura := int(m.capture) > 0
+	if m.castle:
+		texto = "O-O" if (int(m.to) & 7) == 6 else "O-O-O"
+	else:
+		var origem := nome(m.from)
+		if t == PAWN:
+			if captura:
+				texto = origem[0]
+		else:
+			texto = "  NBRQK"[t]
+			var ambigua := false
+			var mesma_coluna := false
+			var mesma_linha := false
+			for outro in all_legal_moves(antes):
+				var de := move_from(outro)
+				if de == m.from or move_to(outro) != m.to or antes.b[de] != m.piece:
+					continue
+				ambigua = true
+				mesma_coluna = mesma_coluna or (de & 7) == (int(m.from) & 7)
+				mesma_linha = mesma_linha or (de >> 3) == (int(m.from) >> 3)
+			if ambigua:
+				texto += origem[0] if not mesma_coluna else (origem[1] if not mesma_linha else origem)
+		texto += ("x" if captura else "") + nome(m.to)
+		if m.promo != 0:
+			texto += "=" + promo_letter(m.promo).to_upper()
+	if is_in_check(depois):
+		texto += "#" if all_legal_moves(depois).is_empty() else "+"
+	return texto
 
 
 # --------------------------------------------------------------- lances
@@ -504,6 +571,8 @@ static func apply_move(estado: Dictionary, lance: Variant) -> Dictionary:
 		"ep": ep_after(m),
 		"half": 0 if (movida == PAWN or comida != 0) else int(estado["half"]) + 1,
 		"full": int(estado["full"]) + (1 if side < 0 else 0),
+		"white_score": int(estado.get("white_score", 0)) + (VALOR[comida] if side > 0 else 0),
+		"black_score": int(estado.get("black_score", 0)) + (VALOR[comida] if side < 0 else 0),
 		"hist": [],
 	}
 	var irreversivel := movida == PAWN or comida != 0 or castle != int(estado["castle"])
@@ -569,12 +638,6 @@ static func material(b: PackedInt32Array, side: int) -> int:
 		if p != 0 and (p > 0) == (side > 0):
 			total += VALOR[absi(p)]
 	return total
-
-
-## Quanto `side` ja comeu, em peoes. Promocao inflaria o outro lado, por isso
-## o piso em zero.
-static func captured_value(b: PackedInt32Array, side: int) -> int:
-	return maxi(0, MATERIAL_INICIAL - material(b, -side))
 
 
 static func count_pieces(b: PackedInt32Array, side: int) -> int:

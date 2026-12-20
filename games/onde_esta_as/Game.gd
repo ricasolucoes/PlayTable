@@ -48,13 +48,19 @@ func _start() -> void:
 		card.name = "Card%d" % i
 		card.flat = true
 		card.focus_mode = FOCUS_ALL
-		card.pressed.connect(_choose.bind(card))
+		card.tap_group = self
+		SOCIAL_UI.connect_action(card, _choose.bind(card))
 		_stage.add_child(card)
 		_cards.append(card)
 	_advance = button("", _proceed, true)
 	_advance.name = "Next"
 	body.add_child(_advance)
 	_preview()
+
+
+func _toggle_help() -> void:
+	if not _advance.disabled or is_instance_valid(_help):
+		super._toggle_help()
 
 
 func _preview() -> void:

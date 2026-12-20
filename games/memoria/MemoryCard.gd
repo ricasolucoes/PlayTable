@@ -16,10 +16,6 @@ enum CardSymbol {
 	KEY
 }
 
-## Escala base maior que a arte anterior. Ela ainda encolhe em tabuleiros com
-## muitas fileiras para preservar a moldura e a area clicavel.
-const ICON_SCALE := 1.22
-
 @export var symbol_type: CardSymbol = CardSymbol.CROWN:
 	set(value):
 		symbol_type = value
@@ -36,16 +32,15 @@ const ICON_SCALE := 1.22
 		queue_redraw()
 
 var is_animating: bool = false
-var glow_pulse: float = 0.0
-
-func _process(delta) -> void:
-	if is_matched:
-		glow_pulse += delta * 4.0
-		queue_redraw()
+var _pointer := -2
+var _press := Vector2.ZERO
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(130, 175)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	focus_mode = Control.FOCUS_ALL
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
 	gui_input.connect(_on_gui_input)
 
 
@@ -54,9 +49,31 @@ func set_card_size(card_size: Vector2) -> void:
 	queue_redraw()
 
 func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if not is_animating and not is_face_up and not is_matched:
+	if is_animating or is_face_up or is_matched:
+		return
+	if event.is_action_pressed("ui_accept"):
+		accept_event()
+		card_clicked.emit(self)
+		return
+	var touch := event is InputEventScreenTouch or event is InputEventScreenDrag
+	if not touch and (not event is InputEventMouse or event.device == InputEvent.DEVICE_ID_EMULATION):
+		return
+	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var pointer: int = event.index if touch else -1
+	if _pointer != -2 and _pointer != pointer:
+		return
+	if event is InputEventMouseButton or event is InputEventScreenTouch:
+		if event.pressed and not event.canceled:
+			_pointer = pointer
+			_press = event.position
+		elif _pointer == pointer:
+			_pointer = -2
+			if event.canceled or not Rect2(Vector2.ZERO, size).has_point(event.position):
+				return
 			card_clicked.emit(self)
+	elif _press.distance_to(event.position) > DragScroll.ZONA_MORTA:
+		_pointer = -2
 
 func flip(face_up: bool, on_complete: Callable = Callable()) -> void:
 	if is_face_up == face_up or is_animating:
@@ -81,7 +98,7 @@ func flip(face_up: bool, on_complete: Callable = Callable()) -> void:
 
 func play_match_animation() -> void:
 	is_matched = true
-	set_process(true)
+	focus_mode = Control.FOCUS_NONE
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2(1.1, 1.1), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "scale", Vector2(1.0, 1.0), 0.15)
@@ -102,16 +119,19 @@ func _draw() -> void:
 	# 1. Soft Drop Shadow
 	draw_rect(Rect2(Vector2(0, 6), size), Color(0, 0, 0, 0.4), true)
 	
-	# 2. Matched Golden Aura
-	if is_matched:
-		var p := 0.5 + 0.5 * sin(glow_pulse)
-		var aura_c := Color(1.0, 0.85, 0.25, 0.6 * p)
-		draw_rect(Rect2(-6, -6, w + 12, h + 12), aura_c, false, 4.0)
-	
 	if not is_face_up:
 		_draw_card_back(w, h)
 	else:
 		_draw_card_front(w, h)
+	if is_matched:
+		draw_rect(card_rect.grow(-2), Color("#13825b"), false, 5)
+		var side := minf(w, h) * 0.26
+		var corner := Vector2(w - side, 0)
+		draw_rect(Rect2(corner, Vector2.ONE * side), Color("#096241"))
+		draw_string(ThemeDB.fallback_font, corner + Vector2(0, side * 0.82), "✓",
+			HORIZONTAL_ALIGNMENT_CENTER, side, roundi(side * 0.8), Color.WHITE)
+	elif is_face_up or has_focus():
+		draw_rect(card_rect.grow(-2), UIKit.OURO, false, 5)
 
 func _draw_card_back(w: float, h: float) -> void:
 	var back_tex := AssetCatalog.get_card_back("blue")
@@ -168,7 +188,7 @@ func _draw_card_front(w: float, h: float) -> void:
 	# Center Icon Background Medallion. A escala amplia os simbolos no tabuleiro
 	# atual e acompanha cartas menores quando entram mais fileiras.
 	var center := Vector2(w * 0.5, h * 0.5)
-	var icon_scale := clampf(minf(w / 130.0, h / 175.0) * ICON_SCALE, 0.75, 1.35)
+	var icon_scale := minf(w, h) / 103.0
 	draw_set_transform(center, 0.0, Vector2.ONE * icon_scale)
 	draw_circle(Vector2(0, 2), 44.0, Color(0.0, 0.0, 0.0, 0.06))
 	draw_circle(Vector2.ZERO, 42.0, Color(0.92, 0.90, 0.85))
@@ -200,6 +220,12 @@ func _draw_card_front(w: float, h: float) -> void:
 
 func _draw_extra_symbol(c: Vector2, symbol_id: int) -> void:
 	var variant := symbol_id - 8
+	# Nos níveis altos a segunda série repetia as mesmas formas e exigia
+	# distinguir só a tonalidade. Cada novo par agora tem um valor próprio.
+	if variant >= 10:
+		draw_string(ThemeDB.fallback_font, c + Vector2(-36, 17), str(variant - 9),
+			HORIZONTAL_ALIGNMENT_CENTER, 72, 48, CardArt2D.INK_BLACK)
+		return
 	var color := Color.from_hsv(fmod(float(variant) * 0.137, 1.0), 0.78, 0.92)
 	var dark := color.darkened(0.32)
 	match variant % 10:

@@ -1,33 +1,34 @@
 # PlayTable
 
-Bem-vindo ao repositório do **PlayTable** — um aplicativo unificado, gratuito, open source, internacionalizado (i18n) e 100% livre de anúncios que reúne uma coleção de **22 minijogos clássicos de tabuleiro e cartas** em uma experiência polida para dispositivos móveis e desktop (Godot 4.7.2 Engine).
+Bem-vindo ao repositório do **PlayTable** — um aplicativo unificado, gratuito, open source, internacionalizado (i18n) e 100% livre de anúncios que reúne uma coleção de **23 minijogos clássicos de tabuleiro e cartas** em uma experiência polida para dispositivos móveis e desktop (Godot 4.7.2 Engine).
 
 ---
 
 ## 🛡️ Nossos Princípios Fundamentais
 
 1. **100% Gratuito & Open Source:** Todo o código sob licença MIT. Livre para estudo, modificação e distribuição independente (F-Droid, GitHub Releases).
-2. **Offline First:** Nenhuma dependência de servidores de internet para jogar o núcleo dos 22 jogos. Três jogos também oferecem multiplayer opcional pela internet por código de sala; o modo local continua funcionando sem servidor.
+2. **Offline First** — Os 23 clássicos funcionam localmente. Quatro deles também têm modo de rede opcional por código de sala.
 3. **Internacionalização Nativa (i18n):** Suporte nativo a múltiplos idiomas (Português, Inglês, Espanhol) com troca dinâmica em tempo de execução.
 4. **Sem Anúncios (Zero Ads):** Zero propagandas, sem banners, sem intersticiais e sem SDKs de rastreamento.
 5. **Sem cadastro obrigatório.** Preferências e estatísticas dos clássicos ficam no aparelho. No teste interno das mesas compartilhadas, o servidor mantém a carteira e a atividade dos perfis provisionados.
-6. **Sem Compras no App (Zero IAP):** Todos os 22 jogos liberados nativamente, sem paywalls ou microtransações.
+6. **Sem Compras no App (Zero IAP)** — Todos os 23 jogos liberados nativamente, sem paywalls ou microtransações.
 
 ---
 
 ## Cassino
 
-Os 22 jogos clássicos concedem moedas PlayTable nas builds com a extensão nativa. A categoria é liberada com 10 moedas e exige o aceite do aviso. Ela reúne Roleta Americana, Keno, Baccarat, Caça-níqueis, Roda da Fortuna e Dragon Tiger. Para testar no editor, execute `scripts/build_casino.sh` e abra o projeto com Godot 4.7.2.
+Os 23 jogos clássicos concedem moedas PlayTable nas builds com a extensão nativa. A categoria é liberada com 10 moedas e exige o aceite do aviso. Ela reúne Roleta Americana, Keno, Baccarat, Caça-níqueis, Roda da Fortuna e Dragon Tiger. Para testar no editor, execute `scripts/build_casino.sh` e abra o projeto com Godot 4.7.2.
 
 Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de até seis pessoas quando o serviço está configurado. A preparação dos pacotes, os testes e os requisitos de distribuição estão descritos no [guia do Cassino](docs/server/cassino.md).
 
-## 🎮 Catálogo dos 22 Jogos Implementados
+## 🎮 Catálogo dos 23 Jogos Implementados
 
-### 🎲 Jogos de Tabuleiro e Lógica (16 Jogos)
+### 🎲 Jogos de Tabuleiro e Lógica (17 Jogos)
 | Jogo | Complexidade | Destaques | Localização |
 | :--- | :--- | :--- | :--- |
 | **Jogo da Velha** | Muito Baixa | Grade 3x3, IA Minimax, placar e reinício | [`games/jogo_da_velha/`](games/jogo_da_velha/) |
 | **Damas** | Baixa | Tabuleiro 8x8, capturas múltiplas, coroação de damas 👑 e IA | [`games/damas/`](games/damas/) |
+| **Xadrez** | Alta | Mesa de Damas, peças 2D e 3D, IA de 0 a 10, dois jogadores e histórico de lances | [`games/xadrez/`](games/xadrez/) |
 | **Batalha Naval** | Baixa | Grids 10x10 (Radar e Frota), 5 navios, IA Hunt & Target | [`games/batalha_naval/`](games/batalha_naval/) |
 | **Quatro em Linha** | Baixa | Grade 7x6, animação de queda, IA e placar | [`games/quatro_em_linha/`](games/quatro_em_linha/) |
 | **Solitário (Resta Um)** | Baixa/Média | Cruz de 33 furos, 32 pinos, botão Desfazer (Undo) e avaliação | [`games/solitario/`](games/solitario/) |
@@ -51,9 +52,15 @@ Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de 
 | **Jogo da Memória** | Baixa | Cartas com emojis, animação 3D de flip e contador de jogadas | [`games/memoria/`](games/memoria/) |
 | **21 (Blackjack)** | Baixa | Dealer com parada no 17, fichas/apostas e botão Dobrar | [`games/blackjack/`](games/blackjack/) |
 | **Cartas das Cores (Uno)** | Média | 4 cores, cartas de ação (Pular, Inverter, +2, +4, Curinga) e IA | [`games/unolike/`](games/unolike/) |
-| **Poker (Video Poker)** | Média | 5 cartas, seleção de MANTER (HOLD), troca e tabela de pagamentos | [`games/poker/`](games/poker/) |
+| **Poker** | Alta | Texas Hold’em contra quatro adversários virtuais e Video Poker com cinco cartas, troca e tabela de pagamentos | [`games/poker/`](games/poker/) |
 
 ---
+
+### Xadrez
+
+Na partida contra a máquina, toque no nível da IA no rodapé e escolha a cor e a dificuldade. Confirme em **Nova partida**. O nível 0 é para treino. O nível 10 usa até 3,5 segundos por lance e escolhe a melhor continuação encontrada na última busca completa. O PlayTable ajusta a dificuldade após cada vitória ou derrota. O botão **Desfazer** volta ao início do seu último turno.
+
+Execute `scripts/build_casino.sh` antes de abrir o editor para usar o [motor de xadrez em Rust](rust/src/chess/). Ele faz parte da extensão nativa compartilhada e joga offline. Sem a extensão, o jogo usa uma busca mais simples em GDScript.
 
 ## 🏗️ Arquitetura do Repositório
 
@@ -61,17 +68,17 @@ Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de 
 /
 ├── core/                  # Sistemas comuns vitais do aplicativo
 │   ├── i18n/              # LocaleManager e catálogo de traduções (translations.csv)
-│   ├── telas/             # MainMenu, MenuTabuleiro (14 jogos) e MenuCartas (6 jogos)
+│   ├── telas/             # MainMenu, MenuTabuleiro (17 jogos) e MenuCartas (6 jogos)
 │   ├── navegacao/         # SceneManager: Transições suaves entre telas/cenas
 │   ├── configs/           # Temas (Claro/Escuro), volume de sons, etc.
 │   └── save/              # SaveManager: Armazenamento e persistência local JSON
 ├── shared/                # Componentes visuais e lógica reaproveitável
 │   ├── pecas/             # Componentes de peões e peças
 │   └── theme/             # Tema global (MainTheme.tres)
-├── games/                 # Módulos dos 22 jogos isolados (Regras, IAs, Lógicas únicas)
+├── games/                 # Módulos dos 23 jogos isolados (Regras, IAs, Lógicas únicas)
 └── tests/                 # Suíte GUT rodando contra o GDScript de produção
     ├── gdscript/unit/     # Um arquivo por jogo, mais núcleo e i18n
-    └── gdscript/integration/  # Catálogo: instancia as 22 cenas de verdade
+    └── gdscript/integration/  # O catálogo instancia as 23 cenas de verdade
 ```
 
 ---
@@ -83,6 +90,8 @@ A suíte roda o GDScript real, headless, sem abrir janela:
 ```bash
 tests/run_gut.sh                                   # suíte completa
 tests/run_gut.sh -gselect=reversi                  # só um arquivo
+tests/run_gut.sh -gselect=test_chess               # regras, IA e controles do xadrez
+cargo test --manifest-path rust/Cargo.toml --release --lib chess
 GODOT_BIN=/caminho/para/godot tests/run_gut.sh     # apontando a engine
 ```
 

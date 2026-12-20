@@ -15,6 +15,10 @@ var selected_card_idx: int = -1
 var moves_count: int = 0
 
 @onready var cards_root: Node3D = $CardsRoot
+@onready var _picker := preload("res://shared/cards/SolitaireTable.gd").new()
+var history: Array[Dictionary] = []
+var btn_undo: Button
+var btn_hint: Button
 
 @onready var btn_stock: Button = $UI/TopRow/StockArea/BtnStock
 @onready var btn_waste: Button = $UI/TopRow/StockArea/BtnWaste
@@ -34,15 +38,6 @@ var moves_count: int = 0
 	$UI/Tableau/Col6
 ]
 
-# Posições 3D de referência na mesa
-const STOCK_POS_3D = Vector3(-2.4, 0.05, -2.0)
-const WASTE_POS_3D = Vector3(-1.6, 0.05, -2.0)
-const FOUNDATION_START_X = 0.2
-const TABLEAU_START_X = -2.4
-const TABLEAU_SPACING_X = 0.8
-const TABLEAU_START_Z = -0.7
-const TABLEAU_CASCADE_Z = 0.22
-
 func _ready() -> void:
 	var shell = $UI/GameShell
 	shell.restart_requested.connect(_on_btn_restart_pressed)
@@ -51,10 +46,22 @@ func _ready() -> void:
 	menu_scene_path = MENU_CARTAS
 	env_3d = $TabletopEnvironment3D
 	env_3d.set_felt_color(Color(0.06, 0.3, 0.18))
-	# O tabuleiro do Klondike ocupa 5,5 x 5,0 unidades e nasce centrado em zero;
-	# sem informar isso a camera usava as 6x6 padrao com a area util errada e a
-	# mesa aparecia deslocada para o canto, com as cartas pequenas demais.
-	fit_table(_table_content_size())
+	$UI/Tableau.hide()
+	$UI/TopRow.set_meta("collapse_when_hidden", true)
+	$UI/TopRow.hide()
+	shell.level_label.hide()
+	status_label.custom_minimum_size.y = 80
+	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var actions := UIKit.hbox(16)
+	shell.get_node("ActionRail").add_child(actions)
+	btn_undo = UIKit.botao(tr("BTN_UNDO_ICON"))
+	btn_hint = UIKit.botao(tr("BTN_HINT_ICON"))
+	for button: Button in [btn_undo, btn_hint]:
+		button.custom_minimum_size.x = 240
+		actions.add_child(button)
+	btn_undo.pressed.connect(_on_undo_pressed)
+	btn_hint.pressed.connect(_on_hint_pressed)
+	fit_table(Vector2(5.3, 1.0), Vector3.ZERO, 88)
 	stock = CardPile.new()
 	waste = CardPile.new()
 	foundations.clear()
@@ -64,23 +71,24 @@ func _ready() -> void:
 	
 	btn_stock.pressed.connect(_on_stock_pressed)
 	btn_waste.pressed.connect(_on_waste_pressed)
+	add_child(_picker)
+	_picker.attach(env_3d)
+	_picker.move_requested.connect(_move_between_piles)
+	_picker.lifting.connect(_select_pile)
+	_picker.bind_projected("stock", btn_stock)
+	_picker.bind_projected("waste", btn_waste)
 	for i in range(4):
 		foundation_buttons[i].pressed.connect(_on_foundation_pressed.bind(i))
+		_picker.bind_projected("foundation_%d" % i, foundation_buttons[i])
 	for i in range(7):
 		tableau_buttons[i].pressed.connect(_on_tableau_col_pressed.bind(i))
+		_picker.bind_projected(i, tableau_buttons[i])
 		
 	_start_new_game()
 
-## Area que a mesa ocupa: as sete colunas em largura, e do monte no fundo ate a
-## cascata mais longa na frente.
-func _table_content_size() -> Vector2:
-	var width: float = TABLEAU_SPACING_X * 6.0 + Tokens3D.CARD_WIDTH + 0.5
-	var back: float = STOCK_POS_3D.z - Tokens3D.CARD_LENGTH * 0.5
-	var front: float = TABLEAU_START_Z + TABLEAU_CASCADE_Z * 11.0 + Tokens3D.CARD_LENGTH * 0.5
-	return Vector2(width, front - back + 0.4)
-
-
 func _start_new_game() -> void:
+	history.clear()
+	btn_restart.hide()
 	moves_count = 0
 	game_over = false
 	selected_source = ""
@@ -107,85 +115,72 @@ func _start_new_game() -> void:
 		card.is_face_up = false
 		stock.push(card)
 		
-	_sync_3d_table()
 	_update_ui()
-	set_status(tr("KLONDIKE_START"))
+	set_status(tr("SPIDER_HINT"))
 
 func _sync_3d_table() -> void:
-	for c in cards_root.get_children(): c.queue_free()
-	
-	# Renderiza Stock (Monte)
-	for i in range(stock.size()):
-		var card := stock.cards[i]
-		var c_3d := preload("res://shared/3d/Card3D.tscn").instantiate()
-		c_3d.setup(card.get_display_value(), card.get_suit_symbol(), false)
-		c_3d.position = STOCK_POS_3D + Vector3(0, i * 0.003, 0)
-		cards_root.add_child(c_3d)
-		
-	# Renderiza Waste (Descarte)
-	for i in range(waste.size()):
-		var card := waste.cards[i]
-		var c_3d := preload("res://shared/3d/Card3D.tscn").instantiate()
-		c_3d.setup(card.get_display_value(), card.get_suit_symbol(), true)
-		c_3d.position = WASTE_POS_3D + Vector3(0, i * 0.003, 0)
-		cards_root.add_child(c_3d)
-		
-	# Renderiza Fundações (4 naipes)
-	for f_idx in range(4):
-		var f_pile := foundations[f_idx]
-		var pos_x := FOUNDATION_START_X + (f_idx * 0.8)
-		for i in range(f_pile.size()):
-			var card := f_pile.cards[i]
-			var c_3d := preload("res://shared/3d/Card3D.tscn").instantiate()
-			c_3d.setup(card.get_display_value(), card.get_suit_symbol(), true)
-			c_3d.position = Vector3(pos_x, 0.05 + (i * 0.003), -2.0)
-			cards_root.add_child(c_3d)
-			
-	# Renderiza Tableau (7 colunas em cascata)
-	for col_idx in range(7):
-		var col_pile := tableau[col_idx]
-		var pos_x := TABLEAU_START_X + (col_idx * TABLEAU_SPACING_X)
-		for r_idx in range(col_pile.size()):
-			var card := col_pile.cards[r_idx]
-			var c_3d := preload("res://shared/3d/Card3D.tscn").instantiate()
-			c_3d.setup(card.get_display_value(), card.get_suit_symbol(), card.is_face_up)
-			var pos_z := TABLEAU_START_Z + (r_idx * TABLEAU_CASCADE_Z)
-			c_3d.position = Vector3(pos_x, 0.05 + (r_idx * 0.006), pos_z)
-			cards_root.add_child(c_3d)
+	_picker.display(cards_root, tableau, stock, waste, foundations)
+
+
+func _move_between_piles(_source: Variant, destination: Variant) -> void:
+	if game_over or rules_panel.is_open() or selected_source.is_empty():
+		return
+	if destination is int:
+		_on_tableau_col_pressed(destination)
+	else:
+		_on_foundation_pressed(destination.get_slice("_", 1).to_int())
+
 
 func _update_ui() -> void:
+	_sync_3d_table()
+	_picker.mark()
 	set_counter(moves_count, "SCORE_MOVES")
-	btn_stock.text = tr("KLONDIKE_STOCK_COUNT") % stock.size()
-	
-	if waste.is_empty():
-		btn_waste.text = tr("KLONDIKE_EMPTY")
-		btn_waste.disabled = true
-	else:
-		var top := waste.peek()
-		btn_waste.text = "%s %s" % [top.get_display_value(), top.get_suit_symbol()]
-		btn_waste.disabled = false
-		
-	for i in range(4):
-		if foundations[i].is_empty():
-			foundation_buttons[i].text = "%s" % SUIT_ICONS[i]
-		else:
-			var top := foundations[i].peek()
-			foundation_buttons[i].text = "%s %s" % [top.get_display_value(), top.get_suit_symbol()]
-			
-	for i in range(7):
-		if tableau[i].is_empty():
-			tableau_buttons[i].text = tr("KLONDIKE_COL_EMPTY") % (i + 1)
-		else:
-			var top := tableau[i].peek()
-			tableau_buttons[i].text = tr("KLONDIKE_COL_CARD") % [i + 1, top.get_display_value(), top.get_suit_symbol()]
+	btn_undo.disabled = history.is_empty()
+	btn_stock.accessibility_name = tr("KLONDIKE_STOCK_COUNT") % stock.size()
+	btn_stock.disabled = stock.is_empty() and waste.is_empty()
+	btn_waste.disabled = waste.is_empty()
+	btn_waste.accessibility_name = tr("KLONDIKE_WASTE") if waste.is_empty() else waste.peek().get_short_name()
+	for i in foundations.size():
+		foundation_buttons[i].accessibility_name = SUIT_ICONS[i] if foundations[i].is_empty() else foundations[i].peek().get_short_name()
+	for i in tableau.size():
+		var top := tableau[i].peek()
+		tableau_buttons[i].accessibility_name = tr("KLONDIKE_COL_EMPTY") % (i + 1) if not top else \
+			tr("KLONDIKE_COL_CARD") % [i + 1, top.get_display_value(), top.get_suit_symbol()]
+
+
+func _push_history() -> void:
+	var state := {"stock": stock.to_dict(), "waste": waste.to_dict(), "columns": [], "bases": []}
+	for column in tableau:
+		state.columns.append(column.to_dict())
+	for base in foundations:
+		state.bases.append(base.to_dict())
+	history.append(state)
+	if history.size() > 100:
+		history.pop_front()
+
+
+func _on_undo_pressed() -> void:
+	if history.is_empty() or game_over:
+		return
+	var state: Dictionary = history.pop_back()
+	stock = CardPile.from_dict(state.stock)
+	waste = CardPile.from_dict(state.waste)
+	for i in tableau.size():
+		tableau[i] = CardPile.from_dict(state.columns[i])
+	for i in foundations.size():
+		foundations[i] = CardPile.from_dict(state.bases[i])
+	moves_count -= 1
+	_clear_selection_and_update()
+	set_status(tr("SPIDER_UNDO"))
+
 
 func _on_stock_pressed() -> void:
-	if game_over: return
+	if game_over or (stock.is_empty() and waste.is_empty()): return
+	_push_history()
 	selected_source = ""
 	selected_card_idx = -1
 	
 	if stock.is_empty():
-		if waste.is_empty(): return
 		while not waste.is_empty():
 			var c := waste.pop()
 			c.is_face_up = false
@@ -198,94 +193,157 @@ func _on_stock_pressed() -> void:
 		set_status(tr("KLONDIKE_CARD_TURNED"))
 		
 	moves_count += 1
-	_sync_3d_table()
 	_update_ui()
 
 func _on_waste_pressed() -> void:
-	if game_over or waste.is_empty(): return
-	selected_source = "waste"
-	selected_card_idx = waste.size() - 1
-	var top := waste.peek()
-	set_status(tr("KLONDIKE_PICKED_WASTE") % [top.get_display_value(), top.get_suit_symbol()])
+	if selected_source == "waste":
+		_deselect()
+	else:
+		_select_pile("waste", -1)
+
+
+func _pile_for(id: Variant) -> CardPile:
+	return tableau[id] if id is int else waste
+
+
+func _source_id() -> Variant:
+	if selected_source == "waste":
+		return "waste"
+	return selected_source.get_slice("_", 1).to_int()
+
+
+func _destinations(id: Variant, row: int) -> Array:
+	var source := _pile_for(id)
+	var first := source.get_card(row)
+	var targets := []
+	if not first or not first.is_face_up:
+		return targets
+	if row == source.size() - 1:
+		var f := KlondikeRules.find_auto_foundation_index(first, foundations, FOUNDATION_SUITS)
+		if f >= 0:
+			targets.append("foundation_%d" % f)
+	for col in tableau.size():
+		if not is_same(id, col) and KlondikeRules.can_place_on_tableau(first, tableau[col]):
+			targets.append(col)
+	return targets
+
+
+func _select_pile(id: Variant, row: int) -> void:
+	if game_over or rules_panel.is_open():
+		return
+	var source := _pile_for(id)
+	if source.is_empty():
+		return
+	if row < 0 or not id is int:
+		row = source.size() - 1
+	if not KlondikeRules.can_move_run(source, row):
+		return
+	selected_card_idx = row
+	selected_source = "tableau_%d" % id if id is int else "waste"
+	var first := source.get_card(row)
+	_picker.mark(id, row, _destinations(id, row))
+	if id is int:
+		set_status(tr("KLONDIKE_PICKED_COL") % [first.get_display_value(), first.get_suit_symbol(), id + 1])
+	else:
+		set_status(tr("KLONDIKE_PICKED_WASTE") % [first.get_display_value(), first.get_suit_symbol()])
+
+
+func _on_hint_pressed() -> void:
+	if game_over:
+		return
+	# Mostra a própria jogada, dando preferência a abrir cartas fechadas.
+	var fallback := []
+	for id in range(tableau.size()) + ["waste"]:
+		var source := _pile_for(id)
+		for row in range(source.size() - 1, -1, -1):
+			if not KlondikeRules.can_move_run(source, row):
+				break
+			var legal := _destinations(id, row)
+			if id is int and row == 0:
+				legal = legal.filter(func(dest): return dest is String or not tableau[dest].is_empty())
+			if not legal.is_empty():
+				if legal[0] is String or (row > 0 and not source.get_card(row - 1).is_face_up):
+					_show_hint(id, row, legal[0])
+					return
+				if fallback.is_empty():
+					fallback = [id, row, legal[0]]
+			if id is String:
+				break
+	if not fallback.is_empty():
+		_show_hint(fallback[0], fallback[1], fallback[2])
+	else:
+		_deselect()
+		if not btn_stock.disabled:
+			_picker.mark(null, -1, ["stock"])
+			var direction := [tr("KLONDIKE_STOCK"), tr("KLONDIKE_WASTE")]
+			if stock.is_empty():
+				direction.reverse()
+			set_status(" → ".join(direction))
+		else:
+			set_status(tr("SPIDER_HINT_NONE"))
+
+
+func _show_hint(id: Variant, row: int, destination: Variant) -> void:
+	_select_pile(id, row)
+	var card := _pile_for(id).get_card(row)
+	var to := card.get_suit_symbol()
+	if destination is int:
+		var top := tableau[destination].peek()
+		to = top.get_short_name() if top else tr("KLONDIKE_COL_EMPTY").replace("\n", " ") % (destination + 1)
+	set_status("%s   →   %s" % [card.get_short_name(), to])
+
 
 func _on_foundation_pressed(f_idx: int) -> void:
-	if game_over: return
-	var f_pile := foundations[f_idx]
-	var req_suit = FOUNDATION_SUITS[f_idx]
-	
-	if selected_source == "waste":
-		var card := waste.peek()
-		if KlondikeRules.can_place_on_foundation(card, f_pile, req_suit):
-			waste.pop()
-			f_pile.push(card)
-			moves_count += 1
-			set_status(tr("KLONDIKE_TO_FOUNDATION"))
-			_clear_selection_and_update()
-			_check_win()
-			return
-	elif selected_source.begins_with("tableau_"):
-		var col_idx := selected_source.split("_")[1].to_int()
-		var col_pile := tableau[col_idx]
-		if not col_pile.is_empty():
-			var card := col_pile.peek()
-			if KlondikeRules.can_place_on_foundation(card, f_pile, req_suit):
-				col_pile.pop()
-				if not col_pile.is_empty(): col_pile.peek().is_face_up = true
-				f_pile.push(card)
-				moves_count += 1
-				set_status(tr("KLONDIKE_TO_FOUNDATION"))
-				_clear_selection_and_update()
-				_check_win()
-				return
-				
-	set_status(tr("KLONDIKE_BAD_FOUNDATION"))
+	if game_over or selected_source.is_empty():
+		return
+	_commit_move("foundation_%d" % f_idx, foundations[f_idx])
+
 
 func _on_tableau_col_pressed(col_idx: int) -> void:
-	if game_over: return
-	var target_col := tableau[col_idx]
-	
-	if selected_source == "":
-		if not target_col.is_empty():
-			selected_source = "tableau_%d" % col_idx
-			selected_card_idx = target_col.size() - 1
-			var top := target_col.peek()
-			set_status(tr("KLONDIKE_PICKED_COL") % [top.get_display_value(), top.get_suit_symbol(), col_idx + 1])
+	if game_over:
 		return
-		
-	if selected_source == "waste":
-		var card := waste.peek()
-		if KlondikeRules.can_place_on_tableau(card, target_col):
-			waste.pop()
-			target_col.push(card)
-			moves_count += 1
-			_clear_selection_and_update()
-			return
-	elif selected_source.begins_with("tableau_"):
-		var src_col_idx := selected_source.split("_")[1].to_int()
-		if src_col_idx == col_idx:
-			selected_source = ""
-			selected_card_idx = -1
-			set_status(tr("KLONDIKE_UNPICKED"))
-			return
-			
-		var src_col := tableau[src_col_idx]
-		if not src_col.is_empty():
-			var card := src_col.peek()
-			if KlondikeRules.can_place_on_tableau(card, target_col):
-				src_col.pop()
-				if not src_col.is_empty(): src_col.peek().is_face_up = true
-				target_col.push(card)
-				moves_count += 1
-				_clear_selection_and_update()
-				return
-				
-	set_status(tr("KLONDIKE_BAD_MOVE"))
+	if selected_source.is_empty():
+		_select_pile(col_idx, _picker.pressed_row)
+	elif is_same(_source_id(), col_idx):
+		if _picker.pressed_row >= 0 and selected_card_idx != _picker.pressed_row:
+			_select_pile(col_idx, _picker.pressed_row)
+		else:
+			_deselect()
+	else:
+		_commit_move(col_idx, tableau[col_idx])
+
+
+func _commit_move(id: Variant, target: CardPile) -> void:
+	var origin: Variant = _source_id()
+	var source := _pile_for(origin)
+	if id not in _destinations(origin, selected_card_idx):
+		if id is int:
+			set_status(tr("RULES_PACIENCIA_S1_2") if target.is_empty() else tr("KLONDIKE_BAD_MOVE"))
+		else:
+			set_status(tr("KLONDIKE_BAD_FOUNDATION"))
+		return
+	_push_history()
+	target.push_many(source.slice_from(selected_card_idx))
+	if not source.is_empty():
+		source.peek().is_face_up = true
+	moves_count += 1
+	_clear_selection_and_update()
+	set_status(tr("SPIDER_MOVED") if id is int else tr("KLONDIKE_TO_FOUNDATION"))
+	_check_win()
+
+
+func _deselect() -> void:
+	selected_source = ""
+	selected_card_idx = -1
+	_picker.mark()
+	set_status(tr("KLONDIKE_UNPICKED"))
+
 
 func _clear_selection_and_update() -> void:
 	selected_source = ""
 	selected_card_idx = -1
-	_sync_3d_table()
 	_update_ui()
+
 
 func _check_win() -> void:
 	var total_found: int = 0

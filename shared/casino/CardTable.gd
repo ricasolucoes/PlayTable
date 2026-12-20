@@ -55,6 +55,14 @@ func setup(host: Control, config: Dictionary) -> void:
 		actions.add_child(UIKit.expandir(b))
 
 
+func bet_at(point: Vector2) -> String:
+	for id: String in _positions:
+		var button: Button = _positions[id]
+		if not button.disabled and button.get_global_rect().has_point(point):
+			return id
+	return ""
+
+
 func _odds(id: String) -> String:
 	var percent: int = _config.returns_percent[id] - 100
 	var value := str(percent / 100)

@@ -425,12 +425,14 @@ func _update_take_buttons_state() -> void:
 		return
 		
 	var available: int = heaps[selected_heap]
-	take_label.text = tr("NIM_TAKE_COUNT") % selected_take_count
+	# A quantidade na própria ação evita comprimir o botão para fora da mesa.
+	take_label.hide()
+	btn_confirm_move.text = tr("NIM_CONFIRM_COUNT") % selected_take_count
 	
 	btn_take_1.disabled = (available < 1)
 	btn_take_2.disabled = (available < 2)
 	btn_take_3.disabled = (available < 3)
-	btn_take_all.text = tr("NIM_TAKE_ALL") % available
+	btn_take_all.text = tr("NIM_BTN_ALL")
 	
 	# Destaca o botão da quantidade selecionada
 	btn_take_1.modulate = Color(1.2, 1.2, 1.2) if selected_take_count == 1 else Color(0.8, 0.8, 0.8)
@@ -524,6 +526,7 @@ func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void
 	# Animação em arco para a cesta de descarte
 	var total_tweens: int = moving_pieces.size()
 	_tweens_pendentes = total_tweens
+	var geracao := _geracao
 
 	# Pilha vazia nao gera tween nenhum, e sem este atalho `is_animating` ficaria
 	# ligado para sempre pelo mesmo caminho da contagem que nunca fecha.
@@ -557,6 +560,8 @@ func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void
 		tw.parallel().tween_property(piece, "rotation_degrees", Vector3(randf_range(-20, 20), randf_range(-180, 180), randf_range(-20, 20)), 0.46)
 		
 		tw.tween_callback(func():
+			if geracao != _geracao:
+				return
 			_tweens_pendentes -= 1
 			_play_place_sound()
 			if _tweens_pendentes <= 0:

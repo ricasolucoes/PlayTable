@@ -321,7 +321,11 @@ impl Rummy {
                 } else {
                     "natural"
                 };
-                rows.push(row(&format!("{name} {} • {info}", i + 1), &run.cards));
+                let mut entry = row(&format!("{name} {} • {info}", i + 1), &run.cards);
+                if t == 0 {
+                    entry["drop_action"] = Value::String(format!("add:{i}"));
+                }
+                rows.push(entry);
             }
         }
     }
@@ -391,6 +395,7 @@ mod tests {
         g.duos[0].dead = vec![Card(13), Card(24)];
         let play = g.play_for(0, &g.hands[0], None).unwrap();
         g.lay(0, play);
+        assert_eq!(g.view()["rows"][1]["drop_action"], "add:0");
         assert_eq!(g.hands[0], [Card(13), Card(24)]);
         assert!(g.duos[0].dead.is_empty());
         let extension = g.play_for(2, &[Card(7)], Some(0)).unwrap();

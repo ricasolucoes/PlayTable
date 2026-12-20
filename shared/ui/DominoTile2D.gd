@@ -9,8 +9,6 @@ extends Control
 ## vinco central, pontos na disposicao de sempre -- e o proprio Control responde
 ## ao toque, sem botao por baixo.
 
-signal pressed()
-
 ## Arranjo dos pontos em cada metade, em coordenadas -1..1.
 const LAYOUT := {
 	0: [],
@@ -51,7 +49,7 @@ const EDGE := Color(0.55, 0.50, 0.44)
 		queue_redraw()
 
 
-func _ready() -> void:
+func _init() -> void:
 	custom_minimum_size = Vector2(64, 118)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
@@ -59,18 +57,6 @@ func _ready() -> void:
 func setup(a: int, b: int) -> void:
 	value_a = clampi(a, 0, 6)
 	value_b = clampi(b, 0, 6)
-
-
-func _gui_input(event: InputEvent) -> void:
-	var hit := false
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		hit = mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT
-	elif event is InputEventScreenTouch:
-		hit = (event as InputEventScreenTouch).pressed
-	if hit:
-		accept_event()
-		pressed.emit()
 
 
 func _draw() -> void:

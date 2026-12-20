@@ -28,6 +28,8 @@ static func get_board_games() -> Array[GameDefinition]:
 			.tagged("GENRE_CLASSIC", IA | DUPLA | REDE),
 		GameDefinition.create("GAME_CHECKERS", "⬛", "res://games/damas/CheckersGame.tscn", &"board", "GAME_DESC_CHECKERS")
 			.tagged("GENRE_CLASSIC", IA | DUPLA),
+		GameDefinition.create("GAME_CHESS", "♞", "res://games/xadrez/ChessGame.tscn", &"board", "GAME_DESC_CHESS")
+			.tagged("GENRE_STRATEGY", IA | DUPLA | REDE),
 		GameDefinition.create("GAME_BATTLESHIP", "🚢", "res://games/batalha_naval/BattleshipGame.tscn", &"board", "GAME_DESC_BATTLESHIP")
 			.tagged("GENRE_STRATEGY", IA),
 		GameDefinition.create("GAME_REVERSI", "⚫", "res://games/reversi/ReversiGame.tscn", &"board", "GAME_DESC_REVERSI")
@@ -71,7 +73,7 @@ static func get_card_games() -> Array[GameDefinition]:
 		GameDefinition.create("GAME_UNOLIKE", "🌈", "res://games/unolike/UnoLikeGame.tscn", &"cards", "GAME_DESC_UNO_LIKE")
 			.tagged("GENRE_SHEDDING", IA),
 		GameDefinition.create("GAME_POKER", "♠", "res://games/poker/PokerGame.tscn", &"cards", "GAME_DESC_POKER")
-			.tagged("GENRE_VIDEO_POKER", SOLO),
+			.tagged("GENRE_VIDEO_POKER", SOLO | IA),
 	]
 
 

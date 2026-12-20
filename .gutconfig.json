@@ -5,5 +5,6 @@
 	"suffix": ".gd",
 	"log_level": 1,
 	"should_exit": true,
+	"post_run_script": "res://tests/gdscript/release_audio.gd",
 	"hide_orphans": false
 }

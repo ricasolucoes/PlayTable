@@ -17,6 +17,8 @@ signal tapped
 
 const ZONA_MORTA := 24.0
 
+## Opcional. A mesma tela pode trocar de comando debaixo do dedo entre toques.
+var tap_group: Node
 var _dedo := -1
 var _origem := Vector2.ZERO
 var _cancelado := false
@@ -54,7 +56,7 @@ func _on_gui_input(evento: InputEvent) -> void:
 			_definir_apertado(true)
 		elif not toque.pressed and toque.index == _dedo:
 			_definir_apertado(false)
-			if not _cancelado and Rect2(Vector2.ZERO, size).has_point(toque.position):
+			if not toque.canceled and not _cancelado and Rect2(Vector2.ZERO, size).has_point(toque.position):
 				_emitir_tapped()
 			_dedo = -1
 			if is_inside_tree():
@@ -84,7 +86,7 @@ func _on_gui_input(evento: InputEvent) -> void:
 			_definir_apertado(true)
 		elif _mouse_pressionado:
 			_definir_apertado(false)
-			if not _cancelado and Rect2(Vector2.ZERO, size).has_point(mouse.position):
+			if not mouse.canceled and not _cancelado and Rect2(Vector2.ZERO, size).has_point(mouse.position):
 				_emitir_tapped()
 			_mouse_pressionado = false
 		return
@@ -106,8 +108,21 @@ func _definir_apertado(apertado: bool) -> void:
 		button_up.emit()
 
 
+static func accept_tap(group: Node, point: Vector2) -> bool:
+	if not is_instance_valid(group):
+		return true
+	var now := Time.get_ticks_msec()
+	var last: Vector2 = group.get_meta(&"last_tap_point", Vector2.INF)
+	if now - int(group.get_meta(&"last_tap_ms", -300)) < 300 and point.distance_to(last) < ZONA_MORTA:
+		return false
+	group.set_meta(&"last_tap_point", point)
+	group.set_meta(&"last_tap_ms", now)
+	return true
+
+
 func _emitir_tapped() -> void:
-	tapped.emit()
+	if not disabled and accept_tap(tap_group, get_global_transform_with_canvas() * _origem):
+		tapped.emit()
 
 
 func _cancelar() -> void:

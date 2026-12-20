@@ -46,6 +46,7 @@ const AI_FAN_ESCALA := 0.62
 ## curinga a carta de cima e preta: sem esta marca so o texto do topo diz que
 ## cor foi escolhida, e ele fica longe de onde a jogada acontece.
 var _color_marker: CellHalo3D = null
+@onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
 
 @onready var cards_root: Node3D = $CardsRoot
 @onready var shell: GameShell = $UI/GameShell
@@ -63,6 +64,7 @@ func _ready() -> void:
 	btn_restart = shell.btn_restart
 	shell.restart_requested.connect(_on_restart_pressed)
 	active_color_banner.reparent(shell.status_label.get_parent())
+	player_cards_container.get_parent().resized.connect(_size_hand)
 	env_3d.set_felt_color(Color(0.12, 0.14, 0.22)) # Feltro Grafite Escuro
 	# Sem informar a area util e o tamanho do conteudo, a camera enquadrava as
 	# 6x6 unidades padrao para um monte de descarte de uma carta so: a carta da
@@ -71,6 +73,10 @@ func _ready() -> void:
 	# leque ate a beirada de baixo do descarte -- e nao so o descarte.
 	fit_table(Vector2(2.6, 3.3), Vector3(0.0, 0.0, -0.85))
 	_build_color_marker()
+	add_child(_drag)
+	_drag.tap_group = self
+	_drag.tapped.connect(_on_player_card_clicked)
+	_drag.dropped.connect(_on_card_dropped)
 	_ligar_botoes_de_cor()
 	player_hand = CardHand.new()
 	ai_hand = CardHand.new()
@@ -188,7 +194,7 @@ func _spawn_top_discard_3d(card: Card) -> void:
 	c_3d.atlas = UnoCardAtlas3D
 	c_3d.setup(UnoCardArt2D.kind_key(card), UnoCardArt2D.color_key(card.color_type), true)
 	
-	var rot_y := randf_range(-15.0, 15.0)
+	var rot_y := deg_to_rad(randf_range(-6.0, 6.0))
 	var target_pos := Vector3(0.0, 0.05 + (discard_cards_3d.size() * 0.004), -0.3)
 	c_3d.position = target_pos + Vector3(0, 1.8, 0)
 	cards_root.add_child(c_3d)
@@ -212,6 +218,7 @@ func _draw_from_deck() -> Card:
 	return draw_pile.draw()
 
 func _update_ui() -> void:
+	_drag.cancel()
 	set_duel_score(player_hand.size(), ai_hand.size(), "SCORE_YOURS", "SCORE_AI_CARDS")
 	shell.set_level(DifficultyManager.label_for(game_id))
 	
@@ -220,7 +227,7 @@ func _update_ui() -> void:
 	var col := UnoCardArt2D.color_of(UnoCardArt2D.color_key(active_color))
 	var col_name := tr(str(COLOR_NAMES.get(active_color, "COLOR_UNDEFINED")))
 	active_color_banner.text = tr("UNO_ACTIVE_COLOR") % col_name
-	active_color_banner.add_theme_color_override("font_color", col)
+	active_color_banner.add_theme_color_override("font_color", col.lightened(0.48))
 	_paint_active_color(col)
 	
 	_pintar_mao_da_ia()
@@ -232,12 +239,37 @@ func _update_ui() -> void:
 	for i in range(player_hand.size()):
 		var card := player_hand.get_card(i)
 		var view := UnoCard2D.new()
-		view.custom_minimum_size = Vector2(UIKit.TOQUE_MIN + 12.0, 148.0)
 		view.setup(card)
+		view.accessibility_name = "%s %s" % [tr(COLOR_NAMES[card.color_type]), UnoCardArt2D.label_for(view.kind)]
 		view.playable = is_player_turn and not game_over and not waiting_color_pick \
 			and UnoRules.can_play_card(card, top_card, active_color)
-		view.pressed.connect(_on_player_card_clicked.bind(i))
+		if view.playable:
+			_drag.bind_source(view, i, player_cards_container.get_parent())
 		player_cards_container.add_child(view)
+	_size_hand()
+
+
+## A mão inicial cabe inteira. A partir da oitava, a faixa rola sem apertar os alvos.
+func _size_hand() -> void:
+	if not player_hand:
+		return
+	var count := maxi(1, player_hand.size())
+	var gap := player_cards_container.get_theme_constant("separation")
+	var available: float = player_cards_container.get_parent().size.x
+	var width := clampf(floorf((available - gap * (count - 1)) / count), UIKit.TOQUE_MIN, 108)
+	for view in player_cards_container.get_children():
+		view.custom_minimum_size = Vector2(width, 148.0)
+
+
+func _on_card_dropped(idx: int, point: Vector2) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not camera or rules_panel.is_open():
+		return
+	var center := _color_marker.global_position
+	var target := camera.unproject_position(center)
+	var edge := camera.unproject_position(center + Vector3.RIGHT * Tokens3D.CARD_LENGTH * 0.6)
+	if target.distance_to(point) <= maxf(48.0, target.distance_to(edge)):
+		_on_player_card_clicked(idx)
 
 
 func _on_player_card_clicked(idx: int) -> void:

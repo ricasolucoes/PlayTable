@@ -13,6 +13,7 @@ extends RefCounted
 ## do material: aqui so se troca a malha depois de o token entrar na arvore.
 
 const TOKEN_SCENE := preload("res://shared/3d/Token3D.tscn")
+const SYMBOLS := preload("res://shared/assets/fonts/NotoSansSymbols2-Regular.ttf")
 
 ## Raio da base e altura do corpo torneado, por tipo (indice = codigo da peca).
 static var RAIO := PackedFloat32Array([0.0, 0.17, 0.19, 0.19, 0.21, 0.22, 0.22])
@@ -35,14 +36,41 @@ static func criar(tipo: int, side: int) -> Token3D:
 
 ## Troca o disco do Token3D pela silhueta do tipo. So depois de `add_child`:
 ## e o `_ready` do token que cria o MeshInstance3D e aplica o material.
-static func vestir(tok: Token3D, tipo: int) -> void:
+static func vestir(tok: Token3D, tipo: int, classic := false) -> void:
+	if classic:
+		_simbolo(tok, tipo)
+		return
+	if tok.material_name == "obsidian":
+		tok.apply_visual_material(MaterialFactory3D.get_ceramic(Color("#374459")))
 	if tipo == ChessRules.PAWN or tok.mesh_instance == null:
 		return
 	var mi := tok.mesh_instance
 	mi.mesh = malha(tipo)
 	for enfeite in _enfeites(tipo):
-		enfeite.material_override = mi.material_override
+		enfeite.material_override = MaterialFactory3D.get_gold() if tipo in [ChessRules.KING, ChessRules.QUEEN] else mi.material_override
 		mi.add_child(enfeite)
+
+
+## Na câmera quase vertical, os perfis de rei, dama e bispo se confundem.
+## A vista clássica usa a fonte já embarcada, com contorno nas duas cores.
+## Preserva a posição, a sombra e todas as animações do Token3D.
+static func _simbolo(tok: Token3D, tipo: int) -> void:
+	var branco := tok.material_name == "ivory"
+	var claro := Color("#fff2cf")
+	var escuro := Color("#171a22")
+	var mi := tok.mesh_instance
+	mi.mesh = null
+	var figura := Label3D.new()
+	figura.font = SYMBOLS
+	figura.text = " ♟♞♝♜♛♚"[tipo]
+	figura.font_size = 128
+	figura.pixel_size = 0.0048
+	figura.outline_size = 14
+	figura.modulate = claro if branco else escuro
+	figura.outline_modulate = escuro if branco else claro
+	figura.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	figura.position.y = 0.15
+	mi.add_child(figura)
 
 
 static func malha(tipo: int) -> ArrayMesh:

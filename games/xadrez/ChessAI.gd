@@ -1,24 +1,11 @@
 class_name ChessAI
 extends RefCounted
 
-## A cabeca da IA do xadrez: negamax com poda alfa-beta, capturas primeiro,
-## nota de material mais tabelas de posicao. Roda numa thread sobre o estado
-## plano de `ChessRules`, nunca sobre a cena.
+## O motor de produção fica em rust/src/chess. Sem a extensão no editor,
+## o negamax em GDScript preserva os onze níveis e o jogo offline.
 ##
-## O degrau (1..10) do DifficultyManager vira profundidade, chance de erro e
-## ruido na nota:
-##   1-2  -> 1 ply, com erro frequente
-##   3-4  -> 2 plies
-##   5-7  -> 3 plies, com busca de capturas na folha
-##   8-10 -> 4 plies, com corte de tempo
-##
-## A busca aprofunda iterativamente. Quando o tempo acaba, vale a ultima
-## profundidade COMPLETA: uma busca cortada pela metade viu metade dos lances
-## e nao serve para escolher nada.
-##
-## O erro do degrau baixo troca a escolha por um lance qualquer, mas nunca o
-## mate que a busca ja enxergou: uma IA que ve o mate e nao da parece quebrada,
-## nao fraca.
+## A busca aumenta a profundidade a cada iteração. Ao esgotar o tempo,
+## o motor usa o resultado da última iteração completa.
 
 static var VALOR := PackedInt32Array([0, 100, 320, 330, 500, 900, 0])
 const MATE := 100000
@@ -113,20 +100,15 @@ static var PST := [PST_PAWN, PST_PAWN, PST_KNIGHT, PST_BISHOP, PST_ROOK, PST_QUE
 
 # --------------------------------------------------------------- degrau
 
-## O que cada degrau da escada compra: profundidade, chance de erro, ruido na
-## nota (variedade nos degraus baixos), teto de tempo e busca de capturas.
+## Perfil de contingência para plataformas sem a biblioteca nativa.
 static func profile_for(level: int) -> Dictionary:
-	match clampi(level, 1, 10):
-		1: return {"depth": 1, "error": 0.35, "noise": 60, "time_ms": 0, "quiesce": false}
-		2: return {"depth": 1, "error": 0.20, "noise": 40, "time_ms": 0, "quiesce": false}
-		3: return {"depth": 2, "error": 0.12, "noise": 30, "time_ms": 1500, "quiesce": false}
-		4: return {"depth": 2, "error": 0.06, "noise": 15, "time_ms": 1500, "quiesce": false}
-		5: return {"depth": 3, "error": 0.0, "noise": 8, "time_ms": 2000, "quiesce": true}
-		6: return {"depth": 3, "error": 0.0, "noise": 0, "time_ms": 2500, "quiesce": true}
-		7: return {"depth": 3, "error": 0.0, "noise": 0, "time_ms": 3000, "quiesce": true}
-		8: return {"depth": 4, "error": 0.0, "noise": 0, "time_ms": 3500, "quiesce": true}
-		9: return {"depth": 4, "error": 0.0, "noise": 0, "time_ms": 4500, "quiesce": true}
-		_: return {"depth": 4, "error": 0.0, "noise": 0, "time_ms": 6000, "quiesce": true}
+	var n := clampi(level, 0, 10)
+	return {
+		"depth": [2, 2, 2, 3, 3, 4, 4, 5, 6, 7, 9][n],
+		"noise": [165, 85, 42, 25, 10, 0, 0, 0, 0, 0, 0][n],
+		"time_ms": [80, 120, 180, 250, 350, 600, 900, 1300, 1800, 2500, 3500][n],
+		"quiesce": n >= 4,
+	}
 
 
 # --------------------------------------------------------------- entrada
@@ -134,14 +116,62 @@ static func profile_for(level: int) -> Dictionary:
 ## O lance escolhido para o estado, codificado (`ChessRules.decode` abre), ou
 ## -1 sem lance legal.
 static func choose_move(estado: Dictionary, level: int) -> int:
+	if ChessRules.game_state(estado) != ChessRules.Result.PLAYING:
+		return -1
+	if ClassDB.class_exists(&"PlayTableChess"):
+		var motor: RefCounted = ClassDB.instantiate(&"PlayTableChess")
+		var uci: String = motor.call(&"choose_move", ChessRules.fen(estado), _anteriores(estado), level)
+		var m := _validar(estado, uci)
+		if m >= 0:
+			return m
+		push_warning("ChessAI: lance nativo inválido, usando busca local.")
 	return choose_encoded(estado["b"], int(estado["turn"]), int(estado["castle"]), int(estado["ep"]), level)
+
+
+static func _anteriores(estado: Dictionary) -> PackedStringArray:
+	var hist: Array = estado.hist
+	return PackedStringArray(hist.slice(0, maxi(0, hist.size() - 1)))
+
+
+## A cena só aplica um lance que suas próprias regras também aceitam.
+static func _validar(estado: Dictionary, uci: String) -> int:
+	if uci.length() not in [4, 5]:
+		return -1
+	return ChessRules.find_move(estado, ChessRules.sq(uci.left(2)),
+		ChessRules.sq(uci.substr(2, 2)), ChessRules.promo_code(uci.substr(4)))
 
 
 ## Ponte para o WorkerThreadPool: escreve o lance em `saida`. Recebe so
 ## valores planos, entao a cena pode ser fechada com a busca no ar.
-static func pensar_em_tarefa(b: PackedInt32Array, side: int, castle: int, ep: int,
-		level: int, saida: Array) -> void:
-	saida.append(choose_encoded(b, side, castle, ep, level))
+static func pensar_em_tarefa(estado: Dictionary, level: int, saida: Array) -> void:
+	saida.append(choose_encoded(estado.b, estado.turn, estado.castle, estado.ep, level))
+
+
+## O dono da espera é estático para liberar a tarefa mesmo se a cena sair.
+static func request_move(tree: SceneTree, estado: Dictionary, level: int, pause: float, done: Callable) -> void:
+	if ClassDB.class_exists(&"PlayTableChess"):
+		var motor: RefCounted = ClassDB.instantiate(&"PlayTableChess")
+		if motor.has_method(&"start_search") and motor.call(&"start_search", ChessRules.fen(estado), _anteriores(estado), level):
+			await tree.create_timer(pause).timeout
+			var uci: String = motor.call(&"poll_move")
+			while uci.is_empty():
+				await tree.process_frame
+				uci = motor.call(&"poll_move")
+			if not done.is_valid():
+				return
+			var m := _validar(estado, uci)
+			if m >= 0:
+				done.call(m)
+				return
+			push_warning("ChessAI: lance nativo inválido, usando busca local.")
+	var saida: Array = []
+	var tarefa := WorkerThreadPool.add_task(pensar_em_tarefa.bind(estado.duplicate(true), level, saida))
+	await tree.create_timer(pause).timeout
+	while not WorkerThreadPool.is_task_completed(tarefa):
+		await tree.process_frame
+	WorkerThreadPool.wait_for_task_completion(tarefa)
+	if done.is_valid() and not saida.is_empty():
+		done.call(int(saida[0]))
 
 
 static func choose_encoded(b: PackedInt32Array, side: int, castle: int, ep: int, level: int) -> int:
@@ -158,9 +188,9 @@ static func choose_encoded(b: PackedInt32Array, side: int, castle: int, ep: int,
 	var ruido := int(perfil["noise"])
 	var melhor := lances[0] & M_MASK
 	var melhor_nota := -INFINITO
-	for d in range(1, int(perfil["depth"]) + 1):
-		# A primeira profundidade sempre termina: sem ela nao ha lance nenhum.
-		if d == 2 and limite > 0:
+	for d in range(2, int(perfil["depth"]) + 1):
+		estado["quiesce"] = d > 2 and bool(perfil["quiesce"])
+		if d == 3 and limite > 0:
 			estado["fim"] = Time.get_ticks_msec() + limite
 		var res := _raiz(b, side, castle, ep, lances, d, estado, ruido, rng, melhor)
 		if bool(estado["estourou"]):
@@ -169,8 +199,6 @@ static func choose_encoded(b: PackedInt32Array, side: int, castle: int, ep: int,
 		melhor_nota = int(res["score"])
 		if melhor_nota >= MATE - 100:
 			break
-	if melhor_nota < MATE - 100 and rng.randf() < float(perfil["error"]):
-		return lances[rng.randi() % lances.size()] & M_MASK
 	return melhor
 
 
@@ -204,7 +232,7 @@ static func _raiz(b: PackedInt32Array, side: int, castle: int, ep: int, lances: 
 			ChessRules.ep_after(m), depth - 1, -INFINITO, beta_filho, 1, estado)
 		if bool(estado["estourou"]):
 			break
-		if ruido > 0:
+		if ruido > 0 and absi(nota) < MATE - 100:
 			nota += rng.randi_range(-ruido, ruido)
 		if nota > melhor_nota:
 			melhor_nota = nota

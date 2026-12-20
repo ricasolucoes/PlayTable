@@ -17,7 +17,7 @@ var current_player: int = 1
 var player_one_pairs: int = 0
 var player_two_pairs: int = 0
 
-const GRID_GAP := 16.0
+const GRID_GAP := 10.0
 const CARD_ASPECT := 1.25
 const HORIZONTAL_MARGIN := 48.0
 const VERTICAL_RESERVE := 300.0
@@ -37,6 +37,8 @@ func _ready() -> void:
 	if top_bar != null:
 		top_bar.mode_pressed.connect(_on_top_bar_mode_pressed)
 	btn_mode_toggle.pressed.connect(_on_mode_toggle_pressed)
+	grid_container.add_theme_constant_override("h_separation", GRID_GAP)
+	grid_container.add_theme_constant_override("v_separation", GRID_GAP)
 	$VBoxContainer/ScrollContainer.resized.connect(_redimensionar_cartas)
 	_update_mode_button()
 	_start_new_game()
@@ -105,8 +107,10 @@ func _card_size_for_board(board_size: Vector2i) -> Vector2:
 	if area.x > 0.0 and area.y > 0.0:
 		var w := (area.x - GRID_GAP * float(board_size.x - 1)) / float(board_size.x)
 		var h := (area.y - GRID_GAP * float(board_size.y - 1)) / float(board_size.y)
-		var largura := maxf(minf(w, h / CARD_ASPECT), 48.0)
-		return Vector2(floor(largura), floor(largura * CARD_ASPECT))
+		# Na grade densa, aproxime o formato do quadrado antes de diminuir
+		# os símbolos. A faixa só precisa rolar se os alvos não couberem.
+		var largura := minf(w, maxf(UIKit.TOQUE_MIN, h))
+		return Vector2(floor(largura), floor(clampf(h, largura, largura * CARD_ASPECT)))
 	var viewport_size := get_viewport_rect().size
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		viewport_size = Vector2(
@@ -139,6 +143,7 @@ func _on_card_clicked(card: Control) -> void:
 		_check_match()
 
 func _check_match() -> void:
+	var round_id := _round_serial
 	is_checking = true
 	
 	if MemoryRules.symbols_match(first_card.symbol_type, second_card.symbol_type):
@@ -152,6 +157,8 @@ func _check_match() -> void:
 		_update_ui()
 		
 		await get_tree().create_timer(0.2).timeout
+		if not _same_round(round_id):
+			return
 		if AudioManager: AudioManager.play_card_match()
 		first_card.play_match_animation()
 		second_card.play_match_animation()
@@ -168,10 +175,14 @@ func _check_match() -> void:
 		# Mismatch
 		set_status(tr("MEMORY_NO_PAIR"))
 		await get_tree().create_timer(0.4).timeout
+		if not _same_round(round_id):
+			return
 		first_card.play_mismatch_shake()
 		second_card.play_mismatch_shake()
 		
 		await get_tree().create_timer(0.6).timeout
+		if not _same_round(round_id):
+			return
 		first_card.flip(false)
 		second_card.flip(false)
 		first_card = null

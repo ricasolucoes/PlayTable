@@ -17,6 +17,7 @@ const SUIT_CLUB := "C"
 
 const RANKS: PackedStringArray = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
 const SUITS: PackedStringArray = [SUIT_SPADE, SUIT_HEART, SUIT_DIAMOND, SUIT_CLUB]
+const SUIT_CODES := {"♠": SUIT_SPADE, "♥": SUIT_HEART, "♦": SUIT_DIAMOND, "♣": SUIT_CLUB}
 
 ## Fracao da carta que o indice de canto ocupa (largura, altura).
 const INDEX_W := 0.34
@@ -50,7 +51,12 @@ const PIP_LAYOUT := {
 		Vector2(0.5, -0.715), Vector2(0.30, -0.82), Vector2(0.70, -0.82)],
 }
 
+## A HUD usa símbolos e o atlas usa letras. Nunca converta um ♥ no índice 0 (♠).
+static func suit_code(suit: String) -> String:
+	return SUIT_CODES.get(suit, suit)
+
 static func is_red(suit: String) -> bool:
+	suit = suit_code(suit)
 	return suit == SUIT_HEART or suit == SUIT_DIAMOND
 
 static func ink_for(suit: String) -> Color:
@@ -58,7 +64,7 @@ static func ink_for(suit: String) -> Color:
 
 ## Simbolo unicode do naipe, para HUD em texto.
 static func suit_symbol(suit: String) -> String:
-	match suit:
+	match suit_code(suit):
 		SUIT_HEART: return "♥"
 		SUIT_DIAMOND: return "♦"
 		SUIT_CLUB: return "♣"
@@ -68,8 +74,30 @@ static func suit_symbol(suit: String) -> String:
 # Face
 # ---------------------------------------------------------------------------
 
+## Índice horizontal para cascatas. A carta seguinte pode cobrir o miolo
+## inteiro sem esconder o naipe. O 10 usa a mesma altura dos outros números.
+static func draw_table_face(ci: CanvasItem, rect: Rect2, rank: String, suit: String) -> void:
+	if rect.size.x < 4.0 or rect.size.y < 4.0:
+		return
+	var ink := ink_for(suit)
+	ci.draw_rect(rect, FACE_BG)
+	var w := rect.size.x
+	var h := rect.size.y
+	var font := ThemeDB.fallback_font
+	var px := roundi(w * 0.46)
+	var start := rect.position + Vector2(w * 0.035, w * 0.394)
+	var weight := maxi(1, roundi(w * 0.012))
+	ci.draw_string_outline(font, start, rank, HORIZONTAL_ALIGNMENT_CENTER, w * 0.55, px, weight, ink)
+	ci.draw_string(font, start, rank, HORIZONTAL_ALIGNMENT_CENTER, w * 0.55, px, ink)
+	draw_suit(ci, Rect2(rect.position + Vector2(w * 0.60, w * 0.06), Vector2.ONE * w * 0.34), suit, ink)
+	draw_suit(ci, Rect2(rect.position + Vector2(w * 0.18, h * 0.425), Vector2.ONE * w * 0.64), suit, ink)
+
+
 ## Desenha a face completa de uma carta dentro de `rect`.
 static func draw_face(ci: CanvasItem, rect: Rect2, rank: String, suit: String) -> void:
+	if rect.size.x < 150.0:
+		draw_table_face(ci, rect, rank, suit)
+		return
 	var ink := ink_for(suit)
 	_draw_card_base(ci, rect)
 
@@ -167,7 +195,7 @@ static func _draw_index(ci: CanvasItem, rect: Rect2, rank: String, suit: String,
 
 static func _draw_pips(ci: CanvasItem, inner: Rect2, rank: String, suit: String, ink: Color) -> void:
 	var layout: Array = PIP_LAYOUT[rank]
-	var pip_size := Vector2(inner.size.x * 0.40, inner.size.y * 0.16)
+	var pip_size := Vector2.ONE * inner.size.x * 0.32
 	if rank == "A":
 		pip_size = Vector2(inner.size.x * 0.85, inner.size.y * 0.34)
 
@@ -235,7 +263,7 @@ static func _draw_crown(ci: CanvasItem, c: Vector2, r: float, col: Color) -> voi
 
 ## Desenha um naipe preenchendo `rect`.
 static func draw_suit(ci: CanvasItem, rect: Rect2, suit: String, col: Color) -> void:
-	match suit:
+	match suit_code(suit):
 		SUIT_HEART:
 			_draw_heart(ci, rect, col)
 		SUIT_DIAMOND:

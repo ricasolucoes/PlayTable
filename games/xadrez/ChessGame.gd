@@ -1,8 +1,8 @@
 extends BaseGame
 
-## ChessGame: xadrez sobre a mesa 3D de marmore.
+## ChessGame: xadrez sobre a mesma mesa de nogueira das Damas.
 ##
-## As brancas ficam embaixo, do lado de quem segura o aparelho. Em rede quem
+## As peças da pessoa ficam embaixo contra a IA. Em rede quem
 ## abriu a sala joga de brancas; o convidado ve o tabuleiro virado, com as
 ## pretas dele embaixo -- as mesmas coordenadas, so a mesa gira.
 ##
@@ -11,7 +11,6 @@ extends BaseGame
 ## A rede usa o padrao direto do Reversi (`net_send` + `_on_net_move`): o
 ## xadrez nao sorteia nada, entao nao precisa da semente do `MatchSync`.
 
-const CELL := 0.75
 ## Pausa de encenacao antes de a IA responder. A busca corre durante ela.
 const PAUSA_IA := 0.35
 
@@ -27,10 +26,19 @@ var em_rede: bool = false
 var ai_level: int = DifficultyManager.DEFAULT_LEVEL
 var picker: DragPicker3D = null
 var promo_modal: Control = null
+var player_side := ChessRules.WHITE
+@onready var panel := preload("res://games/xadrez/ChessPanel.gd").new()
+var btn_level: Button
+var btn_undo: Button
+var btn_moves: Button
+var btn_view: Button
+var classic_view := true
+@onready var coordinates := Node3D.new()
+var moves := PackedStringArray()
 
 var _drag_piece: Token3D = null
 var _drag_from: int = -1
-## Estados antes de cada lance, para o desfazer contra a maquina.
+## Antes de cada turno humano, inclusive os fatos para as conquistas.
 var _historico: Array[Dictionary] = []
 var _pensando: bool = false
 ## Sobe a cada partida nova: a busca que estava no ar descobre que o lance
@@ -47,7 +55,6 @@ var _estado_anterior: Dictionary = {}
 @onready var pieces_root: Node3D = $PiecesRoot
 @onready var shell: GameShell = $GameShell
 @onready var rodape: Control = $UI/Rodape
-@onready var btn_undo: Button = $UI/Rodape/BtnUndo
 
 
 func _ready() -> void:
@@ -55,9 +62,28 @@ func _ready() -> void:
 	status_label = shell.status_label
 	btn_restart = shell.btn_restart
 	shell.restart_requested.connect(restart_game)
-	btn_undo.pressed.connect(_desfazer)
-	env_3d.apply_theme(GameTheme3D.stone_gallery())
-	board_3d.setup_board(8, 8, CELL, "marble_checkered")
+	btn_level = UIKit.botao("")
+	btn_undo = UIKit.botao(tr("BTN_UNDO"))
+	btn_moves = UIKit.botao(tr("XADREZ_MOVES"))
+	btn_view = UIKit.botao("3D")
+	for button: Button in [btn_level, btn_undo, btn_moves]:
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size.x = 172.0
+		rodape.add_child(button)
+	rodape.add_child(btn_view)
+	UIKit.conectar_toque(btn_view, _trocar_vista)
+	UIKit.conectar_toque(btn_undo, _desfazer)
+	UIKit.conectar_toque(btn_level, _configurar)
+	UIKit.conectar_toque(btn_moves, _abrir_historico)
+	add_child(panel)
+	panel.start_requested.connect(_nova_partida)
+	# A súmula continua disponível depois de fechar o cartão de resultado.
+	btn_restart.reparent(rodape)
+	btn_restart.text = tr("XADREZ_START")
+	shell.get_node("ActionRail").set_meta("collapse_when_hidden", true)
+	shell.get_node("ActionRail").hide()
+	board_3d.setup_walnut_table(env_3d)
+	add_child(coordinates)
 	board_3d.cell_clicked.connect(_on_cell_clicked)
 	# HUD ancorada antes do enquadramento, para `measure_hud_bands()` medi-la.
 	if top_bar != null:
@@ -65,9 +91,38 @@ func _ready() -> void:
 		top_bar.mode_pressed.connect(_on_modo_trocado)
 	_montar_promocao()
 	_setup_picker()
-	fit_table(board_3d.content_size())
 	_start_new_game()
 	begin_match(_modo())
+
+
+func _configurar() -> void:
+	if vs_ai and not em_rede and _promo_pendente.is_empty():
+		panel.settings(ai_level, player_side)
+
+
+func _abrir_historico() -> void:
+	if not moves.is_empty() and _promo_pendente.is_empty():
+		panel.history(moves)
+
+
+func _nova_partida(level: int, side: int) -> void:
+	if em_rede or not vs_ai:
+		return
+	player_side = side
+	DifficultyManager.set_level(game_id, level)
+	restart_game()
+
+
+func voltar_do_aparelho() -> bool:
+	if panel.visible:
+		panel.hide()
+		return true
+	if not _promo_pendente.is_empty():
+		_promo_pendente.clear()
+		promo_modal.hide()
+		_limpar_selecao()
+		return true
+	return super.voltar_do_aparelho()
 
 
 func _start_new_game() -> void:
@@ -78,6 +133,10 @@ func _start_new_game() -> void:
 	selected = -1
 	valid_moves.clear()
 	_historico.clear()
+	moves.clear()
+	panel.hide()
+	_drag_piece = null
+	_drag_from = -1
 	_promo_pendente.clear()
 	_estado_anterior = {}
 	_lances_locais = 0
@@ -88,15 +147,18 @@ func _start_new_game() -> void:
 	if picker != null:
 		picker.cancel_drag()
 	btn_restart.hide()
-	btn_undo.disabled = false
+	btn_undo.disabled = true
+	btn_moves.disabled = true
 	ai_level = DifficultyManager.get_level(game_id)
+	btn_level.text = tr("XADREZ_LEVEL") % ai_level
 	if top_bar != null:
 		# Com dois aparelhos na mesa nao ha modo para escolher.
 		if not em_rede:
 			top_bar.oferecer_modo(vs_ai)
 		else:
 			top_bar.esconder_modo()
-	rodape.visible = vs_ai and not em_rede
+	btn_level.visible = vs_ai and not em_rede
+	btn_undo.visible = btn_level.visible
 	estado = ChessRules.new_game()
 	_orientar()
 	_sync_pieces()
@@ -106,8 +168,10 @@ func _start_new_game() -> void:
 	_update_score()
 	shell.timer.reset()
 	shell.timer.start()
-	# O rodape entra e sai com o modo: a mesa se reenquadra.
-	fit_table(board_3d.content_size())
+	# O espaço da mesa depende das faixas de controle do modo escolhido.
+	_enquadrar()
+	if vs_ai and not em_rede and not is_player_turn:
+		_vez_da_ia()
 
 
 func _modo() -> String:
@@ -116,13 +180,13 @@ func _modo() -> String:
 	return "ai" if vs_ai else "versus"
 
 
-## O lado que este aparelho controla: o assento da sala em rede, as brancas
+## O lado que este aparelho controla: o assento da sala em rede, a cor escolhida
 ## contra a maquina, e o lado da vez na mesa compartilhada.
 func _meu() -> int:
 	if em_rede:
 		return ChessRules.WHITE if net_seat() == 1 else ChessRules.BLACK
 	if vs_ai:
-		return ChessRules.WHITE
+		return player_side
 	return int(estado["turn"])
 
 
@@ -138,12 +202,26 @@ func _vez_e_local() -> bool:
 
 
 func _pode_tocar() -> bool:
-	return not game_over and not _pensando and _promo_pendente.is_empty() and _vez_e_local()
+	return not game_over and not _pensando and not panel.visible and _promo_pendente.is_empty() and _vez_e_local()
 
 
 ## O jogador trocou o modo: a partida recomeca, porque meia partida contra a
 ## maquina nao vira meia partida entre duas pessoas.
+func _close_difficulty(player_won: bool, draw: bool) -> Dictionary:
+	if not vs_ai or em_rede:
+		return {}
+	return super._close_difficulty(player_won, draw)
+
+
 func _on_modo_trocado(novo_vs_ai: bool) -> void:
+	if not game_over and not moves.is_empty():
+		top_bar.oferecer_modo(vs_ai)
+		_confirm_restart(_change_mode.bind(novo_vs_ai))
+		return
+	_change_mode(novo_vs_ai)
+
+
+func _change_mode(novo_vs_ai: bool) -> void:
 	vs_ai = novo_vs_ai
 	restart_game()
 
@@ -154,10 +232,47 @@ func _on_modo_trocado(novo_vs_ai: bool) -> void:
 ## dele ficarem embaixo. Tabuleiro e pecas giram juntos, e os alvos do toque
 ## sao reprojetados da mesa girada.
 func _orientar() -> void:
-	var giro := PI if (em_rede and _meu() == ChessRules.BLACK) else 0.0
+	var giro := PI if ((em_rede or vs_ai) and _meu() == ChessRules.BLACK) else 0.0
 	board_3d.rotation.y = giro
 	pieces_root.rotation.y = giro
+	for old in coordinates.get_children():
+		old.queue_free()
+	var borda := 4.0 * board_3d.cell_size + Tokens3D.BOARD_FRAME_WIDTH * 0.5
+	for i in 8:
+		var casa := board_3d.get_cell_position_3d(i, i)
+		var n := 7 - i if giro != 0.0 else i
+		_coordenada("abcdefgh"[n], Vector3(casa.x, 0.04, borda))
+		_coordenada(str(8 - n), Vector3(-borda, 0.04, casa.z))
 	_setup_targets()
+
+
+func _coordenada(texto: String, pos: Vector3) -> void:
+	var label := Label3D.new()
+	label.text = texto
+	label.font_size = 48
+	label.pixel_size = 0.0043
+	label.modulate = Color("#ffe4ac")
+	label.outline_size = 6
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = pos
+	coordinates.add_child(label)
+
+
+func _enquadrar() -> void:
+	fit_table(board_3d.content_size(), Vector3.ZERO, -1.0 if classic_view else 60.0)
+
+
+func _trocar_vista() -> void:
+	if _drag_piece != null or not _promo_pendente.is_empty():
+		return
+	classic_view = not classic_view
+	btn_view.text = "3D" if classic_view else "2D"
+	for idx in pieces_3d:
+		pieces_3d[idx].queue_free()
+		pieces_3d[idx] = _criar_peca(idx, estado.b[idx])
+	_enquadrar()
+	if selected >= 0:
+		_mostrar_selecao()
 
 
 func _cell(idx: int) -> Vector2i:
@@ -185,7 +300,7 @@ func _criar_peca(idx: int, peca: int) -> Token3D:
 	var tok := ChessPieces3D.criar(absi(peca), signi(peca))
 	tok.position = _cell_pos(idx)
 	pieces_root.add_child(tok)
-	ChessPieces3D.vestir(tok, absi(peca))
+	ChessPieces3D.vestir(tok, absi(peca), classic_view)
 	return tok
 
 
@@ -199,14 +314,15 @@ func _marcar_xeque() -> void:
 
 
 func _update_score() -> void:
-	var b: PackedInt32Array = estado["b"]
-	var brancas := ChessRules.captured_value(b, ChessRules.WHITE)
-	var pretas := ChessRules.captured_value(b, ChessRules.BLACK)
+	var brancas := int(estado.get("white_score", 0))
+	var pretas := int(estado.get("black_score", 0))
 	if em_rede:
 		var sou_branco := _meu() == ChessRules.WHITE
 		set_duel_score(brancas if sou_branco else pretas, pretas if sou_branco else brancas, "NET_YOU", "NET_OPPONENT")
 	elif not vs_ai:
-		set_duel_score(brancas, pretas, "SCORE_PLAYER_1", "SCORE_PLAYER_2")
+		set_duel_score(brancas, pretas, "XADREZ_WHITE", "XADREZ_BLACK")
+	elif player_side == ChessRules.BLACK:
+		set_duel_score(pretas, brancas)
 	else:
 		set_duel_score(brancas, pretas)
 
@@ -217,7 +333,8 @@ func _pintar_nivel() -> void:
 	elif not vs_ai:
 		shell.set_level(tr("MODE_LABEL") % tr("MODE_TWO_PLAYERS"))
 	else:
-		shell.set_level(DifficultyManager.label_for(game_id))
+		var cor := tr("XADREZ_WHITE") if player_side == ChessRules.WHITE else tr("XADREZ_BLACK")
+		shell.set_level("%s  ·  %s" % [cor, tr(DifficultyManager.tier_name(ai_level))])
 
 
 func _pintar_status() -> void:
@@ -230,6 +347,9 @@ func _pintar_status() -> void:
 		texto = tr("XADREZ_YOUR_TURN") if is_player_turn else tr("XADREZ_AI_TURN")
 	if ChessRules.is_in_check(estado):
 		texto = "%s %s" % [tr("XADREZ_CHECK"), texto]
+	if not moves.is_empty():
+		var i := (moves.size() - 1) & ~1
+		texto += "   ·   %d. %s" % [1 + (i >> 1), "  ".join(moves.slice(i))]
 	set_status(texto)
 	if em_rede or vs_ai:
 		set_active_side(is_player_turn)
@@ -385,7 +505,9 @@ func _jogar_humano(m: Dictionary) -> void:
 
 
 func _confirmar_humano(m: Dictionary) -> void:
-	_historico.append(estado)
+	if vs_ai and not em_rede:
+		_historico.append({"estado": estado, "moves": moves.size(),
+			"perdi": _perdi_peca, "fatos": _fatos.duplicate()})
 	if em_rede:
 		net_send({"from": int(m["from"]), "to": int(m["to"]), "promo": ChessRules.promo_letter(int(m["promo"]))})
 	_aplicar(m)
@@ -438,6 +560,10 @@ func _aplicar(m: Dictionary) -> void:
 			torre.slide_to(_cell_pos(torre_para))
 
 	estado = ChessRules.apply_move(estado, m)
+	moves.append(ChessRules.san(_estado_anterior, m, estado))
+	btn_moves.disabled = false
+	if panel.visible and panel.showing_history:
+		panel.history(moves)
 	var promo := int(m["promo"])
 	if promo != 0:
 		_promover_visual(to, promo * side)
@@ -493,7 +619,7 @@ func _depois_do_lance() -> void:
 		return
 	is_player_turn = _vez_e_local()
 	_pintar_status()
-	if vs_ai and not em_rede and int(estado["turn"]) == ChessRules.BLACK:
+	if vs_ai and not em_rede and not is_player_turn:
 		_vez_da_ia()
 
 
@@ -505,30 +631,16 @@ func _vez_da_ia() -> void:
 	_pensando = true
 	btn_undo.disabled = true
 	_pintar_status()
-	var geracao := _geracao
-	var b: PackedInt32Array = (estado["b"] as PackedInt32Array).duplicate()
-	var saida: Array = []
-	var tarefa := WorkerThreadPool.add_task(ChessAI.pensar_em_tarefa.bind(
-		b, int(estado["turn"]), int(estado["castle"]), int(estado["ep"]), ai_level, saida))
-	# A arvore fica guardada antes do laco: quando o jogador sai da cena com a
-	# busca em andamento, `get_tree()` passa a devolver `null` no quadro
-	# seguinte, e `await null.process_frame` estoura.
-	var arvore := get_tree()
-	if arvore != null:
-		await arvore.create_timer(PAUSA_IA).timeout
-	while not WorkerThreadPool.is_task_completed(tarefa):
-		if arvore == null:
-			break
-		await arvore.process_frame
-	WorkerThreadPool.wait_for_task_completion(tarefa)
-	if not is_inside_tree() or geracao != _geracao:
+	ChessAI.request_move(get_tree(), estado, ai_level, PAUSA_IA, _resposta_ia.bind(_geracao))
+
+
+func _resposta_ia(m: int, geracao: int) -> void:
+	if not is_inside_tree() or geracao != _geracao or not _pensando or game_over:
 		return
 	_pensando = false
-	btn_undo.disabled = false
-	if game_over or saida.is_empty() or int(saida[0]) < 0:
-		return
-	_historico.append(estado)
-	_aplicar(ChessRules.decode(int(saida[0]), estado["b"]))
+	btn_undo.disabled = _historico.is_empty()
+	if m >= 0:
+		_aplicar(ChessRules.decode(m, estado["b"]))
 	_depois_do_lance()
 
 
@@ -539,9 +651,15 @@ func _desfazer() -> void:
 		return
 	play_click()
 	var alvo: Dictionary = _historico.pop_back()
-	if int(alvo["turn"]) == ChessRules.BLACK and not _historico.is_empty():
-		alvo = _historico.pop_back()
-	estado = alvo
+	estado = alvo.estado
+	moves.resize(alvo.moves)
+	_perdi_peca = alvo.perdi
+	_fatos = alvo.fatos
+	btn_moves.disabled = moves.is_empty()
+	btn_undo.disabled = _historico.is_empty()
+	picker.cancel_drag()
+	_drag_piece = null
+	_drag_from = -1
 	_promo_pendente.clear()
 	promo_modal.hide()
 	_lances_locais = maxi(0, _lances_locais - 1)
@@ -555,6 +673,18 @@ func _desfazer() -> void:
 
 # --------------------------------------------------------------- rede
 
+func _on_net_peer_left() -> void:
+	# Sair da sala depois do mate ou empate preserva o resultado da partida.
+	if game_over or not em_rede:
+		return
+	panel.hide()
+	_promo_pendente.clear()
+	promo_modal.hide()
+	picker.cancel_drag()
+	shell.timer.stop()
+	super._on_net_peer_left()
+
+
 ## A jogada do outro aparelho. So na vez dele, e so se for legal aqui tambem.
 func _on_net_move(payload: Dictionary) -> void:
 	if not em_rede or game_over or int(estado["turn"]) == _meu():
@@ -566,7 +696,6 @@ func _on_net_move(payload: Dictionary) -> void:
 	var m := ChessRules.find_move(estado, from, to, ChessRules.promo_code(str(payload.get("promo", ""))))
 	if m < 0:
 		return
-	_historico.append(estado)
 	_aplicar(ChessRules.decode(m, estado["b"]))
 	_depois_do_lance()
 
@@ -648,6 +777,9 @@ func _motivo(resultado: int) -> String:
 
 func _terminar(resultado: int) -> void:
 	shell.timer.stop()
+	panel.hide()
+	btn_undo.hide()
+	btn_level.hide()
 	_baixar_pecas()
 	var vencedor := 0
 	if resultado == ChessRules.Result.CHECKMATE:
@@ -666,7 +798,7 @@ func _terminar(resultado: int) -> void:
 		# Os dois estao na mesma mesa: o cartao anuncia o lado, nao "voce".
 		if vencedor == 0:
 			extra["draw"] = true
-			finish_game("%s — %s" % [tr("DRAW_TITLE"), motivo], false, extra)
+			finish_game(motivo, false, extra)
 		else:
 			var numero := 1 if vencedor == ChessRules.WHITE else 2
 			finish_game("%s — %s" % [motivo, tr("PLAYER_WINS") % numero], numero == 1, extra)
@@ -683,6 +815,4 @@ func _terminar(resultado: int) -> void:
 		finish_game("%s — %s" % [motivo, msg], false, extra)
 	else:
 		extra["draw"] = true
-		finish_game("%s — %s" % [tr("DRAW_TITLE"), motivo], false, extra)
-	# `finish_game` move o degrau; o rotulo so pode ser repintado depois.
-	_pintar_nivel()
+		finish_game(motivo, false, extra)

@@ -164,6 +164,15 @@ func _sync_marbles_3d() -> void:
 				marbles_3d[Vector2i(r, c)] = marble
 
 func _update_ui() -> void:
+	var targets := {}
+	for cell: Vector2i in _holes_3d:
+		var base := board_root.to_global(_get_cell_pos_3d(cell.x, cell.y))
+		if marbles_3d.has(cell):
+			var radius: float = marbles_3d[cell].token_radius * 0.86
+			targets[cell] = [base + Vector3.UP * radius, base, base + Vector3.UP * radius * 2.0]
+		else:
+			targets[cell] = base
+	picker.set_targets(targets)
 	var pegs_count := PegSolitaireRules.count_pegs(grid_data)
 	var celulas: Array = [{"value": pegs_count, "label": "SCORE_PEGS"}]
 
@@ -189,11 +198,6 @@ func _setup_picker() -> void:
 	picker = DragPicker3D.new()
 	add_child(picker)
 	picker.attach(env_3d, board_root.to_global(_get_cell_pos_3d(0, 0)).y)
-	var alvos: Dictionary = {}
-	for pos in _holes_3d:
-		var casa: Vector2i = pos
-		alvos[casa] = board_root.to_global(_get_cell_pos_3d(casa.x, casa.y))
-	picker.set_targets(alvos)
 	picker.target_tapped.connect(_on_furo_tocado)
 	picker.drag_started.connect(_on_esfera_pega)
 	picker.drag_moved.connect(_on_esfera_movida)
@@ -337,6 +341,8 @@ func _execute_jump(from_pos: Vector2i, target_dict: Dictionary) -> void:
 
 	if not PegSolitaireRules.has_any_valid_moves(grid_data):
 		_end_game()
+	else:
+		set_status(tr("PEG_DRAG_HINT"))
 
 func _end_game() -> void:
 	shell.timer.stop()

@@ -27,7 +27,7 @@ func after_each() -> void:
 
 func test_each_game_has_exactly_one_credit_per_concluded_match() -> void:
 	var games := GameCatalog.get_all_games()
-	assert_eq(games.size(), 22)
+	assert_eq(games.size(), 23)
 	for definition in games:
 		var id := GameCatalog.game_id_of(definition)
 		var scene = load(definition.scene_path).instantiate()

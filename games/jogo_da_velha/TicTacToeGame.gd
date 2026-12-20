@@ -2,6 +2,7 @@ extends BaseGame
 
 ## Tic-Tac-Toe game implementation.
 
+const CELL_SIZE := preload("res://games/jogo_da_velha/TicTacToeBoardVisual.gd").CELL_SIZE
 const PIECE_SCRIPT = preload("res://games/jogo_da_velha/TicTacToePiece.gd")
 
 ## Estado da partida. As regras moram em TicTacToeRules, que a suite ja
@@ -80,12 +81,15 @@ func _update_level_label() -> void:
 ## empata. Enquanto o jogador abria sempre, ele nao podia perder -- e a escada
 ## travava no topo para sempre, porque so a derrota faz descer.
 func _maybe_ai_opens() -> void:
+	var round_id := _round_serial
 	if not vs_ai or game_over or not TicTacToeRules.ai_opens(ai_level):
 		return
 	is_player_turn = false
 	_update_turn_ui()
 	set_status(tr("DIFF_AI_OPENS"))
 	await get_tree().create_timer(0.45).timeout
+	if not _same_round(round_id):
+		return
 	if is_inside_tree():
 		_do_ai_turn()
 
@@ -97,7 +101,7 @@ func _setup_grid_cells() -> void:
 	
 	for i in range(9):
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(150, 150)
+		btn.custom_minimum_size = Vector2.ONE * CELL_SIZE
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.flat = true
 		
@@ -105,7 +109,7 @@ func _setup_grid_cells() -> void:
 		var piece := Node2D.new()
 		piece.set_script(PIECE_SCRIPT)
 		piece.size = 120.0
-		piece.position = Vector2(75, 75)
+		piece.position = btn.custom_minimum_size * 0.5
 		btn.add_child(piece)
 		piece_nodes.append(piece)
 		
@@ -140,6 +144,7 @@ func _on_net_move(payload: Dictionary) -> void:
 	_place_move(idx, lado)
 
 func _place_move(idx: int, player_id: int) -> void:
+	var round_id := _round_serial
 	board.cells[idx] = player_id
 	var piece := piece_nodes[idx]
 	piece.piece_type = piece.PieceType.X_PIECE if player_id == 1 else piece.PieceType.O_PIECE
@@ -162,6 +167,8 @@ func _place_move(idx: int, player_id: int) -> void:
 			is_player_turn = false
 			_update_turn_ui()
 			await get_tree().create_timer(0.45).timeout
+			if not _same_round(round_id):
+				return
 			_do_ai_turn()
 		else:
 			is_player_turn = false

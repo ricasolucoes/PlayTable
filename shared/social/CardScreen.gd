@@ -2,12 +2,20 @@ extends "res://shared/social/SocialScreen.gd"
 
 ## Só o motor conhece as cartas dos adversários. A tela desenha a vista do
 ## jogador e encaminha o comando associado à carta física ou ao botão.
-const SUITS := {"♣": "C", "♦": "D", "♥": "H", "♠": "S"}
 const GAP := 8
 const PER_PAGE := 12
 
 var _page := 0
 var _table_scroll: ScrollContainer
+var _meld_targets: Dictionary = {}
+@onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
+
+
+class CardButton extends Button:
+	func drag_preview() -> Control:
+		var face := Face.new()
+		face.value = get_child(0).value
+		return face
 
 
 class Face extends Control:
@@ -20,7 +28,7 @@ class Face extends Control:
 		elif size.x < 126.0:
 			# Em duas fileiras o índice de canto ficaria ilegível. Usamos
 			# o mesmo naipe vetorial e tinta da mesa com um índice central.
-			var suit: String = SUITS[value.right(1)]
+			var suit := CardArt2D.suit_code(value.right(1))
 			var ink := CardArt2D.ink_for(suit)
 			var paper := StyleBoxFlat.new()
 			paper.bg_color = CardArt2D.FACE_BG
@@ -28,16 +36,58 @@ class Face extends Control:
 			paper.set_corner_radius_all(5)
 			paper.set_border_width_all(2)
 			draw_style_box(paper, area)
-			draw_string(ThemeDB.fallback_font, Vector2(0, size.y * 0.47), value.left(-1),
-				HORIZONTAL_ALIGNMENT_CENTER, size.x, roundi(size.x * 0.59), ink)
+			var rank := value.left(-1)
+			var px := maxi(1, roundi(size.x * 0.62))
+			var baseline := Vector2(0, size.y * 0.47)
+			draw_string_outline(ThemeDB.fallback_font, baseline, rank, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 1, ink)
+			draw_string(ThemeDB.fallback_font, baseline, rank, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, ink)
 			CardArt2D.draw_suit(self, Rect2(size * Vector2(0.28, 0.56), size * Vector2(0.44, 0.31)), suit, ink)
 		else:
-			CardArt2D.draw_face(self, area, value.left(-1), SUITS[value.right(1)])
+			CardArt2D.draw_table_face(self, area, value.left(-1), value.right(1))
 
 
 func _start() -> void:
+	add_child(_drag)
+	_drag.tap_group = self
+	_drag.tapped.connect(act)
+	_drag.dropped.connect(_drop_card)
 	resized.connect(_layout)
 	_refresh("deal")
+
+
+func _drop_card(action: String, point: Vector2) -> void:
+	if is_instance_valid(_help) and _help.visible:
+		return
+	if not body.get_parent().get_global_rect().has_point(point):
+		return
+	var hand := body.get_node_or_null("Hand") as Control
+	if action in ["draw", "take"]:
+		if hand and hand.get_global_rect().has_point(point):
+			act(action)
+		return
+	if not body.get_node("Table").get_global_rect().has_point(point):
+		return
+	if game_id in ["buraco", "cacheta", "pife"]:
+		# Preserva grupos já marcados. Descartar exige uma única carta.
+		var drop_action := "discard"
+		for target: Control in _meld_targets:
+			if target.get_global_rect().has_point(point):
+				drop_action = _meld_targets[target]
+				if drop_action.is_empty():
+					return
+				break
+		var selected := false
+		for card: Dictionary in state.hand:
+			if card.get("selected", false):
+				if card.get("action", "") != action:
+					return
+				selected = true
+		if not selected and not act(action):
+			return
+		# Se a carta não encaixar, mantenha a seleção e a vez do jogador.
+		act(drop_action)
+	else:
+		act(action)
 
 
 func _layout() -> void:
@@ -63,6 +113,7 @@ func act(action: String) -> bool:
 func _refresh(action: String) -> void:
 	if not is_inside_tree():
 		return
+	_drag.cancel()
 	var offset := 0
 	if is_instance_valid(_table_scroll) and (action.begins_with("card:") or action in ["sort", "hint", "clear"]):
 		offset = _table_scroll.scroll_vertical
@@ -106,6 +157,7 @@ func _table(width: float, moving: bool) -> void:
 	stack.alignment = BoxContainer.ALIGNMENT_CENTER
 	_table_scroll.add_child(stack)
 	var area := width - 50
+	_meld_targets.clear()
 	var rows: Array = state.rows
 	var rummy := game_id in ["buraco", "cacheta", "pife"]
 	for i in rows.size():
@@ -126,7 +178,11 @@ func _table(width: float, moving: bool) -> void:
 			cards.push_front(stock)
 		if not cards.is_empty():
 			var compact := rows.size() > 2 and rummy
+			var first := stack.get_child_count() - 1
 			_lineup(stack, cards, area, 90.0 if compact else 160.0, false, moving)
+			if game_id == "buraco" and i > 0:
+				for j in range(first, stack.get_child_count()):
+					_meld_targets[stack.get_child(j)] = row.get("drop_action", "")
 	if not state.message.is_empty():
 		stack.add_child(label(state.message, 27))
 
@@ -188,7 +244,9 @@ func _card(data: Dictionary, width: float, moving: bool, slot: int) -> Control:
 		tile = Control.new()
 		tile.mouse_filter = MOUSE_FILTER_IGNORE
 	else:
-		var b := UIKit.botao("")
+		var b := CardButton.new()
+		b.button_mask = 0
+		_drag.bind_source(b, command)
 		SOCIAL_UI.connect_action(b, act.bind(command))
 		b.set_meta("action", command)
 		b.set_meta("selected", selected)

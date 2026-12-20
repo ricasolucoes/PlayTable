@@ -52,11 +52,6 @@ var _sc: ScrollContainer = null
 ## Toque em curso: indice do dedo, ou -1 fora do gesto.
 var _dedo: int = -1
 
-## Verdadeiro depois do primeiro `InputEventScreenTouch`. Dali em diante os
-## eventos de mouse sao ignorados: no Android o `emulate_mouse_from_touch` faz
-## o mesmo dedo chegar duas vezes, e sem esta trava a lista rolaria em dobro.
-var _tem_toque: bool = false
-
 var _mouse_pressionado: bool = false
 var _origem: Vector2 = Vector2.ZERO
 var _rolagem_inicial: Vector2 = Vector2.ZERO
@@ -129,15 +124,36 @@ func _algum_eixo() -> bool:
 
 # ------------------------------------------------------------------ entrada
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED,
+			NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		_cancel()
+
+
+func _cancel() -> void:
+	_dedo = -1
+	_mouse_pressionado = false
+	_velocidade = Vector2.ZERO
+	set_process(false)
+	if _arrastando:
+		_arrastando = false
+		_sc.propagate_notification(Control.NOTIFICATION_SCROLL_END)
+
+
 func _on_gui_input(evento: InputEvent) -> void:
-	if _sc == null or not _algum_eixo():
+	if _sc == null:
+		return
+	if not _algum_eixo():
+		if _dedo >= 0 or _mouse_pressionado:
+			_cancel()
 		return
 
 	if evento is InputEventScreenTouch:
-		_tem_toque = true
 		var st := evento as InputEventScreenTouch
-		if st.pressed:
-			if _dedo == -1:
+		if st.canceled and st.index == _dedo:
+			_cancel()
+		elif st.pressed:
+			if _dedo == -1 and not _mouse_pressionado:
 				_dedo = st.index
 				_comecar(st.position)
 		elif st.index == _dedo:
@@ -151,15 +167,17 @@ func _on_gui_input(evento: InputEvent) -> void:
 			_mover(sd.position)
 		return
 
-	# Daqui para baixo e mouse, e so vale enquanto nenhum dedo apareceu.
-	if _tem_toque:
+	# O mouse real continua funcionando depois de um gesto na tela híbrida.
+	if _dedo != -1 or evento.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 
 	if evento is InputEventMouseButton:
 		var mb := evento as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return                      # a roda continua sendo da engine
-		if mb.pressed:
+		if mb.canceled:
+			_cancel()
+		elif mb.pressed:
 			_mouse_pressionado = true
 			_comecar(mb.position)
 		elif _mouse_pressionado:

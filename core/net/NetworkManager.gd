@@ -469,11 +469,19 @@ func _on_connection_failed() -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	if id == _partner_id or _partner_id == 0:
-		_adversario_saiu()
+		_finalizar_desconexao.call_deferred(_peer)
 
 
 func _on_server_disconnected() -> void:
-	_adversario_saiu()
+	_finalizar_desconexao.call_deferred(_peer)
+
+
+## O ENet ainda está processando pacotes durante os sinais de desconexão.
+## Fechar o peer dentro desse processamento derruba o cliente. Os dois
+## sinais podem vir juntos, ou uma nova sala já pode ter sido aberta.
+func _finalizar_desconexao(peer: MultiplayerPeer) -> void:
+	if peer != null and peer == _peer:
+		_adversario_saiu()
 
 
 func _adversario_saiu() -> void:

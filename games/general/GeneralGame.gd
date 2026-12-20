@@ -109,7 +109,7 @@ class ModoGeneral extends Button:
 			chave = "GENERAL_MODE_SOLO"
 		elif modo == Modo.VERSUS:
 			chave = "MODE_TWO_PLAYERS"
-		text = tr("MODE_LABEL") % tr(chave)
+		text = tr(chave)
 
 
 func _ready() -> void:
@@ -569,6 +569,20 @@ func _on_categoria(cat: String) -> void:
 
 
 func _on_modo_trocado(novo_modo: int) -> void:
+	var played := rolagem > 0 or folhas.any(func(sheet): return GeneralRules.turnos_jogados(sheet) > 0)
+	if not game_over and played:
+		mode_switch.modo = modo
+		mode_switch.vs_ai = vs_ai
+		mode_switch._pintar()
+		_confirm_restart(_change_mode.bind(novo_modo))
+		return
+	_change_mode(novo_modo)
+
+
+func _change_mode(novo_modo: int) -> void:
+	mode_switch.modo = novo_modo
+	mode_switch.vs_ai = novo_modo != ModoGeneral.Modo.VERSUS
+	mode_switch._pintar()
 	modo = novo_modo
 	vs_ai = modo != ModoGeneral.Modo.VERSUS
 	restart_game()

@@ -52,6 +52,7 @@ const PROPORCOES := {
 const JOGOS := [
 	"res://games/jogo_da_velha/TicTacToeGame.tscn",
 	"res://games/damas/CheckersGame.tscn",
+	"res://games/xadrez/ChessGame.tscn",
 	"res://games/batalha_naval/BattleshipGame.tscn",
 	"res://games/quatro_em_linha/ConnectFourGame.tscn",
 	"res://games/solitario/PegSolitaireGame.tscn",
@@ -86,6 +87,7 @@ const MENUS := [
 ## enquadramento quando M1 lhes der um tamanho para informar.
 const JOGOS_COM_TABULEIRO_3D := [
 	"res://games/damas/CheckersGame.tscn",
+	"res://games/xadrez/ChessGame.tscn",
 	"res://games/batalha_naval/BattleshipGame.tscn",
 	"res://games/campo_minado/MinesweeperGame.tscn",
 	"res://games/reversi/ReversiGame.tscn",

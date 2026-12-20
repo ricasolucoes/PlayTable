@@ -21,6 +21,9 @@ signal roll_finished(value: int)
 
 var current_value: int = 1
 var is_rolling: bool = false
+var _spin: Tween
+var _bounce: Tween
+var _rest_y: float
 
 ## Rotacao que deixa cada valor virado para cima. O arranjo dos pontos vem de
 ## PipFactory3D.DICE_FACES, que e o inverso desta tabela -- os dois andam juntos.
@@ -52,6 +55,16 @@ func _rebuild() -> void:
 	_pips = PipFactory3D.dice_pips(dice_size)
 	mesh_instance.add_child(_pips)
 
+func cancel_roll() -> void:
+	if not is_rolling:
+		return
+	_spin.kill()
+	_bounce.kill()
+	position.y = _rest_y
+	is_rolling = false
+	rotation = FACE_ROTATIONS[current_value]
+
+
 func set_value_immediate(val: int) -> void:
 	current_value = clamp(val, 1, 6)
 	if FACE_ROTATIONS.has(current_value):
@@ -76,11 +89,14 @@ func roll(target_val: int, duration: float = 0.8) -> void:
 	var spin_z = target_rot.z + (PI * 2.0 * (1 if randf() > 0.5 else -1))
 
 	var tween := create_tween().set_parallel(true)
+	_spin = tween
 	tween.tween_property(self, "rotation", Vector3(spin_x, spin_y, spin_z), duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 	# Salto e quique do dado na mesa
 	var tween_y := create_tween().set_parallel(false)
 	var orig_y := position.y
+	_bounce = tween_y
+	_rest_y = orig_y
 	tween_y.tween_property(self, "position:y", orig_y + 1.2, duration * 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween_y.tween_property(self, "position:y", orig_y, duration * 0.45).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 

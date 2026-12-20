@@ -120,6 +120,10 @@ static func get_game_intro_path(game: GameDefinition) -> String:
 		var parts := game.scene_path.split("/")
 		if parts.size() >= 4:
 			var folder := parts[3]
+			# O cartão horizontal pode definir um recorte da capa quadrada.
+			var frame := "res://games/%s/intro.tres" % folder
+			if ResourceLoader.exists(frame):
+				return frame
 			var intro := "res://games/%s/intro.jpg" % folder
 			if ResourceLoader.exists(intro):
 				return intro

@@ -3,6 +3,7 @@ extends GutTest
 ## Cenas reais, carteira nativa e entradas de toque/teclado em uma instalação
 ## descartável. Somente as verificações geométricas injetam resultados na UI.
 const GAMES := ["keno", "baccarat", "caca_niqueis", "roda_da_fortuna", "dragon_tiger"]
+const Pointer := preload("res://tests/gdscript/integration/pointer_events.gd")
 const MENU := "res://core/telas/MenuCassino.tscn"
 const CLASSIC := preload("res://games/caminho_numerico/NumberPathGame.tscn")
 
@@ -79,6 +80,18 @@ func _button(id: String) -> Button:
 	var button := _game.find_child(id, true, false) as Button
 	assert_not_null(button, id)
 	return button
+
+
+func test_arrastar_ficha_para_aposta_de_cartas() -> void:
+	for id in ["baccarat", "dragon_tiger"]:
+		await _mount(id)
+		var from := _button("Chip10").get_global_rect().get_center()
+		var target := _button("Bet_tie").get_global_rect().get_center()
+		Pointer.drag(_viewport, from, target, 2)
+		Pointer.drag(_viewport, from, target, -1)
+		assert_eq(_game.bets, {"tie": 20}, id)
+		_game.undo()
+		assert_eq(_game.bets, {"tie": 10}, id)
 
 
 func _tap(id: String) -> void:

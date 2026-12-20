@@ -20,6 +20,10 @@ var can_throw: bool = true
 var is_player_turn: bool = true
 var valid_moves: Array = []
 var pieces_3d: Dictionary = {}
+@onready var _picker := DragPicker3D.new()
+@onready var _exit_ring := CellHalo3D.new()
+var _held: Node3D
+var _start_pos: Vector3
 
 ## Degrau de 1 a 10 do DifficultyManager. Vira a chance de a IA largar a
 ## avaliacao e sortear a jogada.
@@ -46,15 +50,44 @@ func _ready() -> void:
 		top_bar.oferecer_modo(vs_ai)
 		top_bar.mode_pressed.connect(_on_modo_trocado)
 	board_3d.setup_board(3, 10, 0.65, "wood_checkered")
-	# O toque entra pelo proprio tabuleiro: a casa tocada e a casa desenhada.
-	board_3d.cell_clicked.connect(_on_cell_clicked)
-	fit_table(board_3d.content_size())
+	add_child(_picker)
+	_picker.attach(env_3d)
+	add_child(_exit_ring)
+	_exit_ring.setup(1, board_3d.cell_size * 0.35)
+	_picker.target_tapped.connect(_on_square_clicked)
+	_picker.drag_started.connect(_lift_piece)
+	_picker.drag_moved.connect(_move_piece)
+	_picker.drag_ended.connect(_drop_piece)
+	fit_table(board_3d.content_size() + Vector2(board_3d.cell_size, 0), Vector3.RIGHT * board_3d.cell_size * 0.5)
 	_start_new_game()
 
-## A grade compartilhada entrega (linha, coluna); o tabuleiro do Senet numera as
-## 30 casas em serpentina, e e por numero que o resto do jogo raciocina.
-func _on_cell_clicked(r: int, c: int) -> void:
-	_on_square_clicked(_get_square_number(r, c))
+func _lift_piece(square: int) -> void:
+	if not game_over and _vez_humana() and not can_throw:
+		for move in valid_moves:
+			if move.from == square:
+				_held = pieces_3d[square]
+				_start_pos = _held.global_position
+				if move.to == 31:
+					_exit_ring.light(0, Tokens3D.COLOR_VALID)
+				return
+	_picker.cancel_drag()
+
+
+func _move_piece(_square: int, _target: Variant, world: Vector3) -> void:
+	if _held and world.is_finite():
+		_held.global_position = world + Vector3.UP * 0.2
+
+
+func _drop_piece(square: int, target: Variant) -> void:
+	if not _held:
+		return
+	_held.global_position = _start_pos
+	_held = null
+	_exit_ring.clear()
+	for move in valid_moves:
+		if move.from == square and move.to == target:
+			_on_square_clicked(square)
+			return
 
 func _get_square_number(r: int, c: int) -> int:
 	if r == 0:
@@ -72,6 +105,9 @@ func _get_square_row_col(sq_num: int) -> Vector2i:
 		return Vector2i(2, sq_num - 21)
 
 func _start_new_game() -> void:
+	_picker.cancel_drag()
+	_exit_ring.clear()
+	_held = null
 	game_over = false
 	is_player_turn = true
 	can_throw = true
@@ -102,10 +138,16 @@ func _sync_pieces_3d() -> void:
 	for p in pieces_root.get_children(): p.queue_free()
 	pieces_3d.clear()
 	board_3d.clear_states()
+	var targets := {}
+	var exit := _get_square_row_col(31)
+	targets[31] = board_3d.to_global(board_3d.get_cell_position_3d(exit.x, exit.y, 0.12))
+	_exit_ring.move_target(0, targets[31])
 
 	for sq in range(1, 31):
 		var val = board[sq]
 		var rc := _get_square_row_col(sq)
+		var base := board_3d.to_global(board_3d.get_cell_position_3d(rc.x, rc.y, 0.12))
+		targets[sq] = base
 
 		if val != 0:
 			var piece := preload("res://shared/3d/Token3D.tscn").instantiate()
@@ -114,6 +156,9 @@ func _sync_pieces_3d() -> void:
 			piece.position = board_3d.get_cell_position_3d(rc.x, rc.y, 0.12)
 			pieces_root.add_child(piece)
 			pieces_3d[sq] = piece
+			var height: float = piece.token_radius * 2.6
+			targets[sq] = [base, base + Vector3.UP * height * 0.5, base + Vector3.UP * height]
+	_picker.set_targets(targets)
 			
 	if vs_ai:
 		set_duel_score("%d/5" % player_borne_off, "%d/5" % ai_borne_off)
@@ -124,6 +169,7 @@ func _sync_pieces_3d() -> void:
 		shell.set_level(tr("MODE_LABEL") % tr("MODE_TWO_PLAYERS"))
 
 func _on_btn_cast_sticks_pressed() -> void:
+	var round_id := _round_serial
 	if not can_throw or game_over: return
 	can_throw = false
 	btn_cast_sticks.disabled = true
@@ -139,6 +185,8 @@ func _on_btn_cast_sticks_pressed() -> void:
 		if valid_moves.is_empty():
 			set_status(tr("NO_MOVES_WITH") % current_throw)
 			await get_tree().create_timer(0.9).timeout
+			if not _same_round(round_id):
+				return
 			_handle_end_of_turn()
 		else:
 			var escolha := tr("SENET_PICK_PIECE") % current_throw
@@ -245,6 +293,7 @@ func _execute_move(player_id: int, from_sq: int, to_sq: int) -> void:
 	_handle_end_of_turn()
 
 func _handle_end_of_turn() -> void:
+	var round_id := _round_serial
 	if has_extra_throw:
 		status_label.text += " Jogada extra concedida!"
 		can_throw = true
@@ -252,6 +301,8 @@ func _handle_end_of_turn() -> void:
 			btn_cast_sticks.disabled = false
 		else:
 			await get_tree().create_timer(0.7).timeout
+			if not _same_round(round_id):
+				return
 			_on_btn_cast_sticks_pressed()
 	else:
 		is_player_turn = not is_player_turn
@@ -268,14 +319,19 @@ func _handle_end_of_turn() -> void:
 			set_status(tr("AI_TURN_SHORT"))
 			btn_cast_sticks.disabled = true
 			await get_tree().create_timer(0.7).timeout
+			if not _same_round(round_id):
+				return
 			_on_btn_cast_sticks_pressed()
 
 func _play_ai_move() -> void:
+	var round_id := _round_serial
 	var chosen := SenetAI.choose_move(SenetAI.achatar(board), 2, current_throw,
 		ai_borne_off, player_borne_off, ai_level)
 	if chosen.is_empty():
 		set_status(tr("SENET_AI_NO_MOVES"))
 		await get_tree().create_timer(0.8).timeout
+		if not _same_round(round_id):
+			return
 		_handle_end_of_turn()
 		return
 

@@ -1,6 +1,7 @@
 extends GutTest
 
 const TRUCO := ["truco_paulista", "truco_mineiro"]
+const Pointer := preload("res://tests/gdscript/integration/pointer_events.gd")
 const RUMMY := ["buraco", "cacheta", "pife"]
 
 var _viewport: SubViewport
@@ -51,6 +52,34 @@ func _tap(id: String) -> void:
 		_viewport.push_input(event)
 		await wait_process_frames(1)
 	await wait_process_frames(4)
+
+
+func _drag_card(source: String, target: String, finger: int) -> void:
+	var from: Control = _screen.find_child(source, true, false)
+	var to: Control = _screen.find_child(target, true, false)
+	Pointer.drag(_viewport, from.get_global_rect().get_center(), to.get_global_rect().get_center(), finger)
+	await wait_process_frames(4)
+
+
+func test_arrastar_carta_da_mao_para_a_mesa() -> void:
+	for id in TRUCO:
+		await _open(id)
+		await _drag_card("Hand_0", "Table", 1)
+		assert_eq(_screen.state.hand.size(), 2, id)
+	await _open("fodinha")
+	await _tap("Action_guess_0")
+	await _drag_card("Hand_0", "Table", -1)
+	assert_true(_screen.state.hand.is_empty())
+
+
+func test_arrastar_monte_para_mao_e_descartar() -> void:
+	for id in RUMMY:
+		await _open(id)
+		var n: int = _screen.state.hand.size()
+		await _drag_card("Stock", "Hand", 0)
+		assert_eq(_screen.state.hand.size(), n + 1, id)
+		await _drag_card("Hand_0", "Table", -1)
+		assert_eq(_screen.state.hand.size(), n, id)
 
 
 func test_truco_shows_public_reference_then_plays_a_trick() -> void:

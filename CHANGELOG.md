@@ -15,17 +15,22 @@
 
 ### ✨ Novidades
 
+- [x] **Texas Hold’em** — enfrente quatro adversários virtuais ou escolha o Video Poker na mesma sala. Cada mesa mantém suas fichas.
 - [x] **12 jogos no Cassino sem gastar PT** — Dados do Blefe, Onde está o Ás?, Purrinha, Truco Paulista, Truco Mineiro, Buraco, Cacheta, Pife, Fodinha, Sete e Meio, Batalha de Dados e Stop. No Stop, de duas a seis pessoas jogam no mesmo aparelho.
 - [x] **Mesas compartilhadas** — Dragão x Tigre e Dados do Blefe agora aceitam até seis pessoas quando conectados ao servidor. No Blefe, cada participante só vê os próprios dados até alguém desafiar a aposta.
 
 ### 🎨 Melhorias
 
+- [x] **Xadrez** — novo motor de jogo, histórico de lances, escolha de lado e opção de desfazer.
+- [x] **Paciência e Spider** — arraste sequências entre as colunas e confira os naipes e os destinos antes de soltar.
 - [x] **Batalha Naval** — arraste os navios da bandeja para o mapa, ajuste a mira e solte para disparar. Os cascos acompanham o movimento da água e aparecem no mapa inimigo quando afundam.
 - [x] **Fichas de 1 PT e probabilidades** — nos seis jogos com moedas virtuais, a ajuda mostra as chances de ganhar, perder ou manter o saldo. As moedas continuam sem valor monetário.
 - [x] **Carteira por instalação** — a conexão identifica a instalação e preserva o histórico da carteira local ao sincronizar.
 
 ### 🐛 Correções
 
+- [x] **Reinício de partidas** — a troca de modo cancela jogadas pendentes da máquina e impede que um resultado anterior bloqueie a nova partida. No Gamão, Desfazer recupera uma jogada e um dado por vez.
+- [x] **Toques** — gestos cancelados e toques duplos rápidos deixam de confirmar uma segunda ação nos jogos sociais e nas rodadas do Cassino.
 - [x] **Dragão x Tigre** — as cartas entram viradas para baixo antes do fechamento e são reveladas no mesmo lugar. Abrir o histórico não desloca a mesa.
 
 ### 🔧 Técnico

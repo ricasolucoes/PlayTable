@@ -446,6 +446,9 @@ func _has_own_checker(board: Array, pt: int) -> bool:
 
 func _start_new_game() -> void:
 	game_over = false
+	is_animating = false
+	for die in dice_nodes:
+		die.cancel_roll()
 	current_player = Rules.PLAYER_WHITE
 	has_rolled_dice = false
 	selected_pos = -99
@@ -540,6 +543,7 @@ func _instantiate_checker_3d(player: int) -> Node3D:
 # ---------------------------------------------------------------------------
 
 func _on_btn_roll_dice_pressed() -> void:
+	var round_id := _round_serial
 	if has_rolled_dice or is_animating or game_over:
 		return
 
@@ -563,6 +567,8 @@ func _on_btn_roll_dice_pressed() -> void:
 		dice_nodes[0].roll(dice_roll_result["d1"], 0.75)
 		dice_nodes[1].roll(dice_roll_result["d2"], 0.85)
 		await dice_nodes[1].roll_finished
+		if not _same_round(round_id):
+			return
 
 	is_animating = false
 	_render_dice_ui()
@@ -573,6 +579,8 @@ func _on_btn_roll_dice_pressed() -> void:
 	if legal_moves.is_empty():
 		set_status(tr("BACKGAMMON_NO_MOVES"))
 		await get_tree().create_timer(1.2).timeout
+		if not _same_round(round_id):
+			return
 		_finish_turn()
 	else:
 		if current_player == Rules.PLAYER_WHITE:
@@ -792,6 +800,7 @@ func _execute_player_move(from_pos: int, move_data: Dictionary) -> void:
 
 
 func _finish_turn() -> void:
+	var round_id := _round_serial
 	_clear_all_highlights()
 	selected_pos = -99
 	valid_destinations.clear()
@@ -811,6 +820,8 @@ func _finish_turn() -> void:
 		btn_roll_dice.hide()
 		set_status(tr("BACKGAMMON_AI_TURN"))
 		await get_tree().create_timer(0.6).timeout
+		if not _same_round(round_id):
+			return
 		_play_ai_turn()
 	else:
 		btn_roll_dice.disabled = false
@@ -824,6 +835,7 @@ func _finish_turn() -> void:
 # ---------------------------------------------------------------------------
 
 func _play_ai_turn() -> void:
+	var round_id := _round_serial
 	if game_over:
 		return
 
@@ -838,12 +850,16 @@ func _play_ai_turn() -> void:
 		dice_nodes[0].roll(dice_roll_result["d1"], 0.7)
 		dice_nodes[1].roll(dice_roll_result["d2"], 0.8)
 		await dice_nodes[1].roll_finished
+		if not _same_round(round_id):
+			return
 
 	var ai_sequence := Rules.get_ai_turn(game_state, Rules.PLAYER_BLACK, available_moves, ai_level)
 
 	if ai_sequence.is_empty():
 		set_status(tr("BACKGAMMON_AI_NO_MOVES"))
 		await get_tree().create_timer(1.0).timeout
+		if not _same_round(round_id):
+			return
 	else:
 		for mv in ai_sequence:
 			if game_over:
@@ -853,6 +869,8 @@ func _play_ai_turn() -> void:
 				tr("BACKGAMMON_BEAR_OFF") if mv["to"] == 25 else str(mv["to"])
 			])
 			await get_tree().create_timer(0.65).timeout
+			if not _same_round(round_id):
+				return
 
 			Rules.apply_move_inplace(game_state, Rules.PLAYER_BLACK, mv["from"], mv["die"])
 			var d_idx: int = available_moves.find(mv["die"])
@@ -899,8 +917,7 @@ func _on_btn_undo_pressed() -> void:
 		AudioManager.play_click()
 
 	# Reverte para o estado anterior da rodada
-	turn_history.pop_back()
-	var prev_state: Dictionary = turn_history.back()
+	var prev_state: Dictionary = turn_history.pop_back()
 	game_state = Rules.clone_state(prev_state)
 
 	var last_mv: Dictionary = move_step_history.pop_back()

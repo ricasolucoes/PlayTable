@@ -1,6 +1,7 @@
 use godot::prelude::*;
 use std::path::Path;
 
+mod chess;
 pub mod economy;
 mod engines;
 pub mod ledger;
@@ -13,6 +14,56 @@ struct PlayTableCasino;
 
 #[gdextension]
 unsafe impl ExtensionLibrary for PlayTableCasino {}
+
+/// A cena entrega apenas posições. A busca roda em um worker sem acessar nós.
+#[derive(GodotClass)]
+#[class(init, base=RefCounted)]
+struct PlayTableChess {
+    task: Option<std::thread::JoinHandle<Option<String>>>,
+}
+
+#[godot_api]
+impl PlayTableChess {
+    // Somente Strings de Rust atravessam a thread. Nenhuma função da
+    // GDExtension de Godot pode ser chamada por ela.
+    #[func]
+    fn start_search(&mut self, fen: GString, previous: PackedStringArray, level: i32) -> bool {
+        if self.task.is_some() {
+            return false;
+        }
+        let fen = fen.to_string();
+        let history: Vec<_> = previous
+            .as_slice()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        self.task = std::thread::Builder::new()
+            .name("chess".into())
+            .spawn(move || chess::choose(&fen, &history, level.clamp(0, 10) as usize))
+            .ok();
+        self.task.is_some()
+    }
+
+    #[func]
+    fn poll_move(&mut self) -> GString {
+        if self.task.as_ref().is_some_and(|job| !job.is_finished()) {
+            return GString::new();
+        }
+        let uci = self.task.take().and_then(|job| job.join().ok().flatten());
+        GString::from(uci.as_deref().unwrap_or("-"))
+    }
+
+    #[func]
+    fn choose_move(&self, fen: GString, previous: PackedStringArray, level: i32) -> GString {
+        let history: Vec<_> = previous
+            .as_slice()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let result = chess::choose(&fen.to_string(), &history, level.clamp(0, 10) as usize);
+        GString::from(&result.unwrap_or_default())
+    }
+}
 
 /// Adaptador local. Não expõe ajuste, sorteio determinístico ou crédito livre.
 #[derive(GodotClass)]

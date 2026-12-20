@@ -33,6 +33,7 @@ var grid_coord: Vector2i = Vector2i(-1, -1)
 
 var _base_scale: Vector3 = Vector3.ONE
 var _move_tween: Tween
+var _vanish_tween: Tween
 var _lift_tween: Tween
 var visual_material: Material = null
 
@@ -240,12 +241,18 @@ func promote_queen() -> void:
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 ## Sai de cena: encolhe e afunda, em vez de sumir de um quadro para o outro.
+func cancel_vanish() -> void:
+	_kill(_vanish_tween)
+
+
 func vanish(then_free: bool = true) -> void:
+	cancel_vanish()
 	var d := Quality3D.duration(Tokens3D.DUR_FAST)
 	if d <= 0.0:
 		_finish_vanish(then_free)
 		return
 	var tw := create_tween()
+	_vanish_tween = tw
 	tw.set_parallel(true)
 	tw.tween_property(self, "scale", Vector3(0.05, 0.05, 0.05), d) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)

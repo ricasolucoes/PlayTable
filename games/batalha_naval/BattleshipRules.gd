@@ -135,6 +135,8 @@ static func place_all_ships_randomly(grid: Grid2D) -> Array[Dictionary]:
 	return placed_ships
 
 static func register_shot(grid: Grid2D, pos: Vector2i, fleet: Array) -> Dictionary:
+	if not grid.is_valid_pos(pos):
+		return {"valid": false, "is_hit": false, "sunk_ship": null, "all_sunk": false}
 	var cell_val: int = grid.get_cell(pos.x, pos.y)
 	if cell_val == 2 or cell_val == 3:
 		return {"valid": false, "is_hit": false, "sunk_ship": null, "all_sunk": false}

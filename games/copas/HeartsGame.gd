@@ -114,7 +114,7 @@ func _ready() -> void:
 
 	btn_passar.pressed.connect(_on_passar_pressed)
 
-	fit_table(table.content_size())
+	fit_table(table.content_size(), Vector3(0, 0, 0.35), 82)
 	_start_new_game()
 	begin_match("online" if net_active() else "ai")
 

@@ -1,6 +1,6 @@
 extends Node
 
-## Escada de dificuldade de 1 a 10, uma para cada jogo.
+## Escada de dificuldade de 1 a 10. Só o xadrez oferece o nível 0 de treino.
 ##
 ## Regra unica: venceu sobe um degrau, perdeu desce um, empatou fica onde
 ## estava. Nada de "so desce depois de duas derrotas" -- a escada tem de
@@ -52,16 +52,16 @@ func reload() -> void:
 	var gravado: Variant = SaveManager.get_setting(SAVE_KEY, {}) if SaveManager else {}
 	if typeof(gravado) == TYPE_DICTIONARY:
 		for chave in gravado:
-			_levels[str(chave)] = _clamp_level(int(gravado[chave]))
+			_levels[str(chave)] = _clamp_level(int(gravado[chave]), str(chave))
 
 
 ## O degrau atual do jogo. Jogo que nunca foi jogado comeca no DEFAULT_LEVEL.
 func get_level(game_id: String) -> int:
-	return _clamp_level(int(_levels.get(game_id, DEFAULT_LEVEL)))
+	return _clamp_level(int(_levels.get(game_id, DEFAULT_LEVEL)), game_id)
 
 
 func set_level(game_id: String, level: int) -> void:
-	var novo := _clamp_level(level)
+	var novo := _clamp_level(level, game_id)
 	if _levels.get(game_id, -1) == novo:
 		return
 	_levels[game_id] = novo
@@ -82,7 +82,7 @@ func register_result(game_id: String, won: bool, draw: bool = false) -> int:
 	else:
 		alvo = atual - 1
 
-	alvo = _clamp_level(alvo)
+	alvo = _clamp_level(alvo, game_id)
 	var delta := alvo - atual
 	if delta != 0:
 		_levels[game_id] = alvo
@@ -104,6 +104,8 @@ func xp_scale(level: int) -> float:
 ## Chave de traducao da faixa do degrau. Cinco faixas de dois degraus: o numero
 ## sozinho ("7/10") nao diz nada a quem abriu o jogo agora.
 func tier_name(level: int) -> String:
+	if level == 0:
+		return "XADREZ_TRAINING"
 	match int(ceil(_clamp_level(level) / 2.0)):
 		1: return "DIFF_TIER_INICIANTE"
 		2: return "DIFF_TIER_CASUAL"
@@ -127,8 +129,8 @@ func change_notice(level: int, delta: int) -> String:
 	return ""
 
 
-func _clamp_level(level: int) -> int:
-	return clampi(level, MIN_LEVEL, MAX_LEVEL)
+func _clamp_level(level: int, game_id: String = "") -> int:
+	return clampi(level, 0 if game_id == "xadrez" else MIN_LEVEL, MAX_LEVEL)
 
 
 func _persist() -> void:

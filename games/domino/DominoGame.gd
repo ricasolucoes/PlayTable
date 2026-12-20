@@ -39,7 +39,11 @@ var ai_memoria: Dictionary = {}
 ## Os dois aneis nas pontas livres da corrente: o mesmo anel do Board3D. Eram
 ## dois discos com `get_glow()`, refeitos a cada pedra pousada.
 var end_halos: CellHalo3D = null
-@onready var player_hand_container: HBoxContainer = $UI/PlayerArea/HandVBox/HandContainer
+@onready var _ends := DragPicker3D.new()
+@onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
+var _round := 0
+@onready var hand_scroll: ScrollContainer = $UI/PlayerArea/HandVBox/HandScroll
+@onready var player_hand_container: HBoxContainer = hand_scroll.get_node("HandContainer")
 @onready var btn_draw: Button = $UI/Actions/BtnDraw
 @onready var btn_pass: Button = $UI/Actions/BtnPass
 @onready var btn_play_left: Button = $UI/Actions/BtnPlayLeft
@@ -54,9 +58,21 @@ func _ready() -> void:
 	end_halos = CellHalo3D.new()
 	add_child(end_halos)
 	end_halos.setup(2, TILE_WID * 0.30)
+	add_child(_ends)
+	_ends.attach(env_3d)
+	_ends.target_tapped.connect(_play_player_tile)
+	add_child(_drag)
+	_drag.tapped.connect(_on_player_tile_selected)
+	_drag.moved.connect(_on_tile_moved)
+	_drag.dropped.connect(_on_tile_dropped)
+	_drag.canceled.connect(_highlight_ends)
 	_start_new_game()
 
 func _start_new_game() -> void:
+	_round += 1
+	_drag.cancel()
+	_ends.cancel_drag()
+	hand_scroll.scroll_horizontal = 0
 	game_over = false
 	consecutive_passes = 0
 	selected_tile_idx = -1
@@ -102,19 +118,23 @@ func _start_new_game() -> void:
 	board_chain.append(starting_tile)
 	left_end = starting_tile["a"]
 	right_end = starting_tile["b"]
+	is_player_turn = starting_player == 2
 	
 	_render_table_tiles_3d()
 	_update_ui()
 	
 	if starting_player == 1:
 		set_status(tr("DOMINO_YOU_OPEN") % [starting_tile["a"], starting_tile["b"]])
-		is_player_turn = false
-		await get_tree().create_timer(0.8).timeout
-		_play_ai_turn()
+		_schedule_ai()
 	else:
 		set_status(tr("DOMINO_AI_OPENS") % [starting_tile["a"], starting_tile["b"]])
-		is_player_turn = true
-		_update_action_buttons()
+
+
+func _schedule_ai() -> void:
+	var round_id := _round
+	await get_tree().create_timer(0.8).timeout
+	if round_id == _round and not game_over and not is_player_turn:
+		_play_ai_turn()
 
 ## Desenha a corrente na mesa.
 ##
@@ -125,7 +145,8 @@ func _start_new_game() -> void:
 ## para a fileira de baixo quando enche a largura da mesa. No fim a camera
 ## reenquadra o que existe -- a corrente cresce, o enquadramento cresce junto.
 func _render_table_tiles_3d() -> void:
-	for c in table_tiles_root.get_children(): c.queue_free()
+	for c in table_tiles_root.get_children():
+		c.free()
 	if end_halos:
 		end_halos.clear()
 
@@ -152,6 +173,21 @@ func _render_table_tiles_3d() -> void:
 
 	# Enquadra o que a corrente ocupa agora, com folga para a proxima jogada.
 	fit_table(Vector2(maxf(widest, 1.8) + 0.6, maxf(total_depth, 1.0) + 0.6))
+	# O anel, a face livre e o centro da pedra são o mesmo destino.
+	var targets := {}
+	for i in 2:
+		var tile := table_tiles_root.get_child(0 if i == 0 else -1) as Node3D
+		var center := tile.global_position + Vector3.UP * TILE_THICK * 0.5
+		var ring := end_halos.position_of(i)
+		var points := [ring, ring.lerp(center, 0.5)]
+		if board_chain.size() > 1 or left_end == right_end:
+			points.append(center)
+		if board_chain.size() == 1 and left_end == right_end:
+			# Na abertura a bucha inteira é jogável, inclusive o meio.
+			for offset in [-0.30, -0.15, 0.0, 0.15, 0.30]:
+				points.append(center + Vector3(-0.09 if i == 0 else 0.09, 0, offset))
+		targets["left" if i == 0 else "right"] = points
+	_ends.set_targets(targets)
 
 
 ## Divide a corrente em fileiras que cabem na largura da mesa.
@@ -204,7 +240,10 @@ func _spawn_table_tile(tile: Dictionary, pos: Vector3, is_double: bool, end_mark
 
 	table_tiles_root.add_child(node)
 
-	if end_mark != 0 and board_chain.size() > 1:
+	if board_chain.size() == 1:
+		_mark_end(pos, -1, span)
+		_mark_end(pos, 1, span)
+	elif end_mark != 0:
 		_mark_end(pos, end_mark, span)
 
 
@@ -226,34 +265,82 @@ func _mark_end(tile_pos: Vector3, end_mark: int, span: float) -> void:
 	end_halos.light(indice, Tokens3D.COLOR_SELECTED)
 
 
-func _update_ui() -> void:
+func _fits(idx: int, side: String) -> bool:
+	if game_over or not is_player_turn or idx < 0 or idx >= player_hand.size():
+		return false
+	if side not in ["left", "right"]:
+		return false
+	var tile := player_hand[idx]
+	var value := left_end if side == "left" else right_end
+	return tile.a == value or tile.b == value
+
+
+func _highlight_ends(idx := -1, hovered: Variant = null) -> void:
+	if idx == -1:
+		idx = selected_tile_idx
+	for i in 2:
+		var side := "left" if i == 0 else "right"
+		var color := Tokens3D.COLOR_SELECTED
+		if idx >= 0:
+			color = Color.TRANSPARENT
+			if _fits(idx, side):
+				color = Tokens3D.COLOR_SELECTED if hovered == side else Tokens3D.COLOR_VALID
+		end_halos.light(i, color)
+
+
+func _on_tile_moved(idx: int, point: Vector2) -> void:
+	_highlight_ends(idx, _ends.target_at(point))
+
+
+func _on_tile_dropped(idx: int, point: Vector2) -> void:
+	var side: Variant = _ends.target_at(point)
+	if side != null and _fits(idx, side) and not rules_panel.is_open():
+		selected_tile_idx = idx
+		_play_player_tile(side)
+	else:
+		_highlight_ends()
+
+
+func _update_ui(reveal_drawn := false) -> void:
 	set_duel_score(player_hand.size(), ai_hand.size(), "SCORE_YOURS", "SCORE_AI_CARDS")
 	shell.set_level(tr("DOMINO_BONEYARD") % boneyard.size() + difficulty_suffix() + " | " + tr("DOMINO_ENDS") % [left_end, right_end])
 	
 	# Mão do Jogador: pedras desenhadas, nao botoes com o texto "6/---/4".
-	for c in player_hand_container.get_children(): c.queue_free()
+	_drag.cancel()
+	for c in player_hand_container.get_children():
+		c.hide()
+		c.queue_free()
 
-	# Com 7 pedras na mao e a largura fixa do container, cada pedra tem 82 px.
-	# Passando disso (compra do monte) elas encolhem ate caber, em vez de a
-	# fileira transbordar e sumir pelas bordas da tela.
-	var count: int = maxi(player_hand.size(), 1)
-	var available: float = player_hand_container.size.x
-	if available <= 0.0:
-		available = 600.0
-	var sep: float = player_hand_container.get_theme_constant("separation")
-	var tile_w: float = clampf((available - sep * float(count - 1)) / float(count), 36.0, 74.0)
-
+	var playable: Array[Control] = []
 	for i in range(player_hand.size()):
 		var tile: Dictionary = player_hand[i]
 		var view := DominoTile2D.new()
-		view.custom_minimum_size = Vector2(tile_w, tile_w * 1.8)
+		view.custom_minimum_size = Vector2(88, 140)
 		view.setup(tile["a"], tile["b"])
 		view.selected = (i == selected_tile_idx)
-		view.playable = is_player_turn and DominoRules.can_play_tile(tile, left_end, right_end)
-		view.pressed.connect(_on_player_tile_selected.bind(i))
+		view.playable = not game_over and is_player_turn and DominoRules.can_play_tile(tile, left_end, right_end)
+		if view.playable:
+			_drag.bind_source(view, i, hand_scroll)
+			playable.append(view)
+		else:
+			view.mouse_filter = Control.MOUSE_FILTER_PASS
 		player_hand_container.add_child(view)
 
+	_highlight_ends()
 	_update_action_buttons()
+	if reveal_drawn or not playable.is_empty():
+		_reveal_tile(player_hand_container.get_child(-1) if reveal_drawn else playable.front(), playable)
+
+
+func _reveal_tile(tile: Control, playable: Array[Control]) -> void:
+	# A largura e os limites da barra só existem depois do layout da mão.
+	await get_tree().process_frame
+	if not is_instance_valid(tile) or tile.is_queued_for_deletion():
+		return
+	for option in playable:
+		if hand_scroll.get_global_rect().encloses(option.get_global_rect()):
+			return
+	hand_scroll.ensure_control_visible(tile)
 
 func _update_action_buttons() -> void:
 	if game_over or not is_player_turn:
@@ -288,9 +375,13 @@ func _update_action_buttons() -> void:
 				btn_pass.show()
 
 func _on_player_tile_selected(idx: int) -> void:
-	if not is_player_turn or game_over: return
+	if not _fits(idx, "left") and not _fits(idx, "right"):
+		return
 	selected_tile_idx = idx if selected_tile_idx != idx else -1
-	_update_ui()
+	for view in player_hand_container.get_children():
+		view.selected = view.get_index() == selected_tile_idx
+	_highlight_ends()
+	_update_action_buttons()
 
 func _on_btn_play_left_pressed() -> void:
 	_play_player_tile("left")
@@ -314,7 +405,9 @@ func assentar_pedra(tile: Dictionary, side: String) -> void:
 
 
 func _play_player_tile(side: String) -> void:
-	if selected_tile_idx < 0: return
+	if not _fits(selected_tile_idx, side):
+		return
+	is_player_turn = false
 	var tile = player_hand.pop_at(selected_tile_idx)
 	selected_tile_idx = -1
 	consecutive_passes = 0
@@ -327,13 +420,12 @@ func _play_player_tile(side: String) -> void:
 		_end_game(tr("DOMINO_YOU_WIN"), true)
 		return
 		
-	is_player_turn = false
 	set_status(tr("AI_TURN_SHORT"))
-	_update_action_buttons()
-	await get_tree().create_timer(0.8).timeout
-	_play_ai_turn()
+	_schedule_ai()
 
 func _on_btn_draw_pressed() -> void:
+	if not is_player_turn or game_over or DominoRules.has_any_valid_move(player_hand, left_end, right_end):
+		return
 	if boneyard.size() > 0:
 		# O botao so aparece quando o jogador nao tem jogada: comprar denuncia
 		# que ele nao tem nenhuma das duas pontas.
@@ -341,9 +433,12 @@ func _on_btn_draw_pressed() -> void:
 		var drawn = boneyard.pop_back()
 		player_hand.append(drawn)
 		set_status(tr("DOMINO_YOU_DREW"))
-		_update_ui()
+		_update_ui(true)
 
 func _on_btn_pass_pressed() -> void:
+	if not is_player_turn or game_over or not boneyard.is_empty() \
+			or DominoRules.has_any_valid_move(player_hand, left_end, right_end):
+		return
 	DominoAI.registrar_falta(ai_memoria, left_end, right_end)
 	consecutive_passes += 1
 	set_status(tr("DOMINO_YOU_PASSED"))
@@ -352,8 +447,7 @@ func _on_btn_pass_pressed() -> void:
 		return
 	is_player_turn = false
 	_update_action_buttons()
-	await get_tree().create_timer(0.8).timeout
-	_play_ai_turn()
+	_schedule_ai()
 
 ## O turno da IA.
 ##
@@ -405,4 +499,4 @@ func _check_board_lock() -> void:
 
 func _end_game(msg: String, is_player_win: bool, is_draw: bool = false) -> void:
 	finish_game(msg, is_player_win, {"draw": is_draw})
-	_update_action_buttons()
+	_update_ui()

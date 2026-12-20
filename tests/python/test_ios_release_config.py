@@ -98,6 +98,22 @@ class IOSReleaseConfigTests(unittest.TestCase):
         self.assertNotIn("Banlek", workflow)
         self.assertNotIn("banlek", workflow)
 
+    def test_testflight_checks_the_exact_build_and_never_submits_for_review(self):
+        fastfile = (ROOT / "fastlane/Fastfile").read_text(encoding="utf-8")
+        lane = fastfile.split("lane :upload_testflight do", 1)[1].split("lane :upload_appstore do", 1)[0]
+        self.assertIn('App.find("org.playtable.app")', lane)
+        self.assertIn('app.id.to_s == "6814064617"', lane)
+        self.assertIn("version: version, build_number: number", lane)
+        self.assertLess(lane.index("build = lookup.call"), lane.index("pilot("))
+        self.assertIn("distribute_external: false", lane)
+        self.assertIn("submit_beta_review: false", lane)
+        self.assertIn("skip_submission: true", lane)
+        self.assertIn("localized_build_info: notes", lane)
+        self.assertIn('build.processing_state == "VALID"', lane)
+        for locale in ("pt-BR", "en-US", "es-ES"):
+            path = ROOT / "fastlane/testflight" / locale / "what_to_test.txt"
+            self.assertTrue(0 < len(path.read_text(encoding="utf-8").strip()) <= 4000)
+
     def test_app_store_delivery_includes_all_localized_metadata_and_screenshots(self):
         fastfile = (ROOT / "fastlane/Fastfile").read_text(encoding="utf-8")
         self.assertIn('skip_metadata: false', fastfile)

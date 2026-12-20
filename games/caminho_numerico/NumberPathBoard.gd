@@ -26,6 +26,7 @@ var _flashing_cell: Vector2i = Vector2i(-1, -1)
 var _flash_tween: Tween = null
 var _active_touch_index: int = -1
 var _is_mouse_down: bool = false
+var _pointer_cell := Vector2i(-1, -1)
 var _anim_time: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
 var _shake_tween: Tween = null
@@ -75,6 +76,9 @@ const COLOR_MISTAKE := Color(0.92, 0.22, 0.22, 0.65)
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		queue_redraw()
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_active_touch_index = -1
+		_is_mouse_down = false
 
 
 func _ready() -> void:
@@ -252,50 +256,54 @@ func _on_model_mistake(cell: Vector2i, _reason: String) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if model == null or model.is_completed:
 		return
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
 
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.is_pressed():
-			if _active_touch_index == -1:
+			if _active_touch_index == -1 and not _is_mouse_down:
 				_active_touch_index = st.index
-				var pos: Vector2 = st.position - _shake_offset
-				var cell: Vector2i = _pos_to_cell(pos)
-				if cell != Vector2i(-1, -1):
-					_handle_tap_cell(cell)
+				_pointer_cell = _pos_to_cell(st.position - _shake_offset)
+				_handle_tap_cell(_pointer_cell)
 		else:
 			if st.index == _active_touch_index:
 				_active_touch_index = -1
+				if not st.canceled:
+					_drag_pointer(st.position)
 		accept_event()
 
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
+		if mb.button_index == MOUSE_BUTTON_LEFT and _active_touch_index < 0:
 			if mb.is_pressed():
 				_is_mouse_down = true
-				var pos: Vector2 = mb.position - _shake_offset
-				var cell: Vector2i = _pos_to_cell(pos)
-				if cell != Vector2i(-1, -1):
-					_handle_tap_cell(cell)
-			else:
+				_pointer_cell = _pos_to_cell(mb.position - _shake_offset)
+				_handle_tap_cell(_pointer_cell)
+			elif _is_mouse_down:
 				_is_mouse_down = false
+				if not mb.canceled:
+					_drag_pointer(mb.position)
 			accept_event()
 
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
-		if _active_touch_index == -1 or sd.index == _active_touch_index:
-			_active_touch_index = sd.index
-			var pos: Vector2 = sd.position - _shake_offset
-			var cell: Vector2i = _pos_to_cell(pos)
-			_handle_drag_to_cell(cell)
+		if sd.index == _active_touch_index:
+			_drag_pointer(sd.position)
 		accept_event()
 
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if _is_mouse_down or (Input.get_mouse_button_mask() & MOUSE_BUTTON_MASK_LEFT != 0):
-			var pos: Vector2 = mm.position - _shake_offset
-			var cell: Vector2i = _pos_to_cell(pos)
-			_handle_drag_to_cell(cell)
+		if _is_mouse_down:
+			_drag_pointer(mm.position)
 			accept_event()
+
+
+func _drag_pointer(point: Vector2) -> void:
+	var cell := _pos_to_cell(point - _shake_offset)
+	if cell != _pointer_cell:
+		_pointer_cell = cell
+		_handle_drag_to_cell(cell)
 
 
 func _handle_tap_cell(cell: Vector2i) -> void:
@@ -340,9 +348,16 @@ func _handle_drag_to_cell(cell: Vector2i) -> void:
 			model.extend_to(cell)
 		else:
 			model.truncate_to(cell)
-	else:
-		if model.is_adjacent(cell, last_cell) or (model.portals.has(last_cell) and model.portals[last_cell] == cell):
-			model.extend_to(cell)
+	elif model.is_adjacent(cell, last_cell) or model.portals.get(last_cell) == cell:
+		model.extend_to(cell)
+	elif cell.x == last_cell.x or cell.y == last_cell.y:
+		# Em baixa taxa de quadros, dois eventos podem estar várias casas separados.
+		# Valida cada casa e interrompe ao encontrar um obstáculo ou teleporte.
+		var step := (cell - last_cell).sign()
+		while last_cell != cell and not model.is_completed:
+			last_cell += step
+			if not model.extend_to(last_cell) or model.player_path.back() != last_cell:
+				break
 
 
 # =============================================================================

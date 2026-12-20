@@ -13,7 +13,7 @@ class Face extends Control:
 
 	func _init() -> void:
 		mouse_filter = MOUSE_FILTER_IGNORE
-		# A terceira carta cobre parte da anterior, preservando os índices.
+		# As cartas se cruzam somente durante a distribuição.
 		set_meta("allow_overlay", true)
 
 	func _draw() -> void:
@@ -21,7 +21,7 @@ class Face extends Control:
 			return
 		draw_rect(Rect2(Vector2(2, 5), size), Color(0, 0, 0, 0.28))
 		if revealed:
-			CardArt2D.draw_face(self, Rect2(Vector2.ZERO, size), CardArt2D.RANKS[card.rank - 1], card.suit)
+			CardArt2D.draw_table_face(self, Rect2(Vector2.ZERO, size), CardArt2D.RANKS[card.rank - 1], card.suit)
 		else:
 			CardArt2D.draw_back(self, Rect2(Vector2.ZERO, size))
 
@@ -163,7 +163,8 @@ func _layout() -> void:
 		var lane := _lane(side)
 		var cards: Array = [] if _deal.is_empty() else (_deal.left if side == 0 else _deal.right)
 		var count := cards.size() if cards else (2 if _baccarat else 1)
-		var max_width := (lane.size.x - 28) / 2.26 if _baccarat else lane.size.x * 0.40
+		var slots := maxi(_deal.left.size(), _deal.right.size()) if cards and _baccarat else count
+		var max_width := (lane.size.x - 28 - 8 * (slots - 1)) / slots if _baccarat else lane.size.x * 0.40
 		var width := minf((lane.size.y - 94) / 1.42, max_width)
 		var step := minf(width + 8.0, (lane.size.x - width - 26) / maxi(1, count - 1))
 		var center := lane.get_center() + Vector2(0, 30)

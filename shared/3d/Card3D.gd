@@ -52,7 +52,7 @@ func _ready() -> void:
 
 func setup(p_rank: String, p_suit: String, p_face_up: bool = false) -> void:
 	rank = p_rank
-	suit = p_suit
+	suit = CardArt2D.suit_code(p_suit) if atlas == CardAtlas3D else p_suit
 	is_face_up = p_face_up
 	if _ready_done:
 		if atlas.is_ready():
@@ -68,10 +68,9 @@ func apply_fallback_visuals() -> void:
 	mesh_instance.mesh = MeshBuilder3D.card_mesh(
 		Tokens3D.CARD_WIDTH, Tokens3D.CARD_LENGTH, Tokens3D.CARD_THICKNESS,
 		Rect2(0.0, 0.0, 1.0, 1.0), Rect2(0.25, 0.25, 0.5, 0.5))
-	var fallback := StandardMaterial3D.new()
-	fallback.albedo_color = Color(0.08, 0.18, 0.32) if not is_face_up else Color(0.96, 0.97, 0.99)
-	fallback.roughness = 0.52
-	mesh_instance.set_surface_override_material(0, fallback)
+	# Até o atlas carregar, o baralho inteiro compartilha só dois materiais.
+	var paper := Color(0.96, 0.97, 0.99) if is_face_up else Color(0.08, 0.18, 0.32)
+	mesh_instance.set_surface_override_material(0, MaterialFactory3D.get_paper(paper))
 	mesh_instance.set_surface_override_material(1, MaterialFactory3D.get_ivory())
 	rotation_degrees.z = 0.0 if is_face_up else 180.0
 

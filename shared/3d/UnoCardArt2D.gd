@@ -90,7 +90,7 @@ static func draw_face(ci: CanvasItem, rect: Rect2, kind: String, color: String) 
 
 	# Oval branco inclinado no miolo.
 	var centre := rect.position + rect.size * 0.5
-	var oval := Vector2(rect.size.x * 0.42, rect.size.y * 0.40)
+	var oval := Vector2(rect.size.x * 0.41, rect.size.y * 0.33)
 	_ellipse(ci, centre, oval, -0.42, PAPER)
 
 	if kind == "wild" or kind == "wild4":
@@ -100,11 +100,12 @@ static func draw_face(ci: CanvasItem, rect: Rect2, kind: String, color: String) 
 			# longe -- e a diferenca entre elas custa quatro cartas.
 			_outlined(ci, Rect2(centre - oval * 0.60, oval * 1.20), "+4")
 	else:
-		_symbol(ci, Rect2(centre - oval * 0.72, oval * 1.44), kind, base, true)
+		var ink := base.darkened(0.40 if color == YELLOW else 0.22) if color in [YELLOW, GREEN] else base
+		_symbol(ci, Rect2(centre - oval * 0.76, oval * 1.52), kind, ink, true)
 
 	# Indices nos dois cantos opostos: a carta continua legivel em leque.
-	var pad := rect.size * Vector2(0.085, 0.075)
-	var idx := Vector2(rect.size.x * 0.26, rect.size.y * 0.17)
+	var pad := rect.size * Vector2(0.09, 0.055)
+	var idx := Vector2(rect.size.x * 0.22, rect.size.y * 0.15)
 	_corner(ci, Rect2(rect.position + pad, idx), kind, false)
 	_corner(ci, Rect2(rect.position + rect.size - pad - idx, idx), kind, true)
 

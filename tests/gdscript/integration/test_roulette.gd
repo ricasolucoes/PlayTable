@@ -1,6 +1,7 @@
 extends GutTest
 
 const GAME := preload("res://games/roleta_americana/RouletteGame.tscn")
+const Pointer := preload("res://tests/gdscript/integration/pointer_events.gd")
 const CLASSIC := preload("res://games/caminho_numerico/NumberPathGame.tscn")
 const Wheel := preload("res://games/roleta_americana/RouletteWheel.gd")
 var _profile: String
@@ -63,6 +64,73 @@ func _button(id: String) -> void:
 
 func _pick(id: String) -> void:
 	await _tap(_game.table.get_global_transform_with_canvas() * _game.table.bet_position(id))
+
+
+func test_drag_chip_from_strip_to_felt_once_per_gesture() -> void:
+	var from: Vector2 = _game.find_child("Chip10", true, false).get_global_rect().get_center()
+	var table = _game.table
+	var zero: Vector2 = table.global_position + table.bet_position("00")
+	var corner: Vector2 = table.global_position + table.bet_position("1-2-4-5")
+	Pointer.drag(_viewport, from, zero, 2)
+	assert_eq(_game.bets, {"00": 10})
+	Pointer.drag(_viewport, from, corner, -1)
+	assert_eq(_game.bets, {"00": 10, "1-2-4-5": 10})
+	Pointer.drag(_viewport, from, corner, 1, true)
+	Pointer.drag(_viewport, from, Vector2(2, 2), -1)
+	assert_eq(_game.total, 20)
+	_game.undo()
+	assert_eq(_game.bets, {"00": 10})
+	Pointer.press(_viewport, from, 2)
+	Pointer.move(_viewport, from, corner, 2)
+	_game._tick(17000)
+	Pointer.press(_viewport, corner, 2, false)
+	assert_eq(_game.bets, {"00": 10})
+
+
+func test_arrasto_horizontal_da_faixa_nao_aposta_e_mouse_funciona_apos_toque() -> void:
+	var start: Vector2 = _game.find_child("Chip50", true, false).get_global_rect().get_center()
+	Pointer.drag(_viewport, start, start + Vector2.LEFT * 100, 1)
+	await wait_process_frames(3)
+	assert_gt(_game._strip.scroll_horizontal, 0)
+	Pointer.drag(_viewport, start, start + Vector2.RIGHT * 100, -1)
+	await wait_process_frames(3)
+	assert_eq(_game._strip.scroll_horizontal, 0)
+	assert_eq(_game.total, 0)
+
+
+func test_mover_aposta_ja_colocada_preserva_total_e_desfazer() -> void:
+	var table = _game.table
+	var start: Vector2 = table.global_position + table.bet_position("red")
+	var end: Vector2 = table.global_position + table.bet_position("black")
+	_game.place("red")
+	_game.place("red")
+	_game.place("black")
+	Pointer.drag(_viewport, start, end, 3)
+	assert_eq(_game.bets, {"black": 3})
+	assert_eq(_game.total, 3)
+	_game.undo()
+	assert_eq(_game.bets, {"red": 2, "black": 1})
+	assert_eq(_game.total, 3)
+	# Dois eventos consecutivos, sem movimento intermediário em um quadro lento.
+	Pointer.press(_viewport, start, -1)
+	Pointer.press(_viewport, end, -1, false)
+	assert_eq(_game.bets, {"black": 3})
+	assert_eq(_game.total, 3)
+
+
+func test_todas_as_posicoes_aceitam_arrasto_de_ficha_com_mouse_e_toque() -> void:
+	var start: Vector2 = _game.find_child("Chip1", true, false).get_global_rect().get_center()
+	var original := WalletService.balance()
+	for id in WalletService.bet_options():
+		var end: Vector2 = _game.table.global_position + _game.table.bet_position(id)
+		for finger in [-1, 2]:
+			Pointer.drag(_viewport, start, end, finger)
+			var expected := {}
+			expected[id] = 1
+			assert_eq(_game.bets, expected, "%s · %d" % [id, finger])
+			_game.undo()
+	assert_eq(_game.total, 0)
+	assert_eq(WalletService.balance(), original)
 
 
 func test_touch_edit_confirm_repeat_and_recover_round() -> void:

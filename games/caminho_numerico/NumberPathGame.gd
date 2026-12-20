@@ -57,7 +57,7 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	if not is_timer_running or game_over or is_transitioning:
+	if not is_timer_running or game_over or is_transitioning or (rules_panel and rules_panel.is_open()):
 		return
 
 	time_elapsed += delta
@@ -100,6 +100,7 @@ func _start_new_game() -> void:
 	if num_board:
 		var pw: int = int(current_puzzle.get("width", 3))
 		var ph: int = int(current_puzzle.get("height", 3))
+		num_board.mouse_filter = Control.MOUSE_FILTER_STOP
 		num_board.setup_puzzle(pw, ph, current_puzzle)
 		_connect_board_model_signals()
 
@@ -206,7 +207,10 @@ func _on_mistake_made(_cell: Vector2i) -> void:
 
 
 func _on_time_out() -> void:
+	if game_over or is_transitioning:
+		return
 	game_over = true
+	num_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	is_timer_running = false
 
 	var am = _get_audio_manager()
@@ -247,7 +251,7 @@ func _on_btn_hint_pressed() -> void:
 
 
 func _on_level_completed() -> void:
-	if is_transitioning:
+	if game_over or is_transitioning:
 		return
 	is_transitioning = true
 	is_timer_running = false

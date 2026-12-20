@@ -1,4 +1,4 @@
-extends JogosTapButton
+extends Button
 
 const Table := preload("res://games/roleta_americana/RouletteTable.gd")
 var value: int
@@ -6,6 +6,8 @@ var selected := false
 
 
 func _init(amount: int) -> void:
+	# PieceDrag decide entre rolar, tocar e arrastar. O botão mantém o teclado.
+	button_mask = 0
 	value = amount
 	name = "Chip%d" % amount
 	tooltip_text = tr("ROULETTE_CHIP") % WalletService.format_coins(value)
@@ -15,6 +17,13 @@ func _init(amount: int) -> void:
 		add_theme_stylebox_override(style, StyleBoxEmpty.new())
 	focus_entered.connect(queue_redraw)
 	focus_exited.connect(queue_redraw)
+
+
+func drag_preview() -> Control:
+	var chip = get_script().new(value)
+	chip.name = "DraggedChip"
+	chip.selected = true
+	return chip
 
 
 func update_state(chosen: int, remaining: int) -> void:

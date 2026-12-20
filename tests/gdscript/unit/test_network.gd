@@ -1,6 +1,6 @@
 extends GutTest
 
-## Partidas em rede: o NetworkManager (farol, assentos, sala) e os tres jogos
+## Partidas em rede: o NetworkManager (farol, assentos, sala) e os jogos
 ## que aceitam a jogada do outro aparelho por `_on_net_move()`.
 ##
 ## Nenhum teste abre dois peers de verdade: a suite roda num processo so e o
@@ -66,6 +66,25 @@ func test_abrir_uma_sala_de_verdade_e_fechar() -> void:
 	assert_eq(NetworkManager.state, NetworkManager.State.OFFLINE, "fechou")
 
 
+func test_desconexao_espera_o_fim_do_poll_e_respeita_uma_nova_sala() -> void:
+	NetworkManager._test_activate("xadrez", 2)
+	NetworkManager._peer = OfflineMultiplayerPeer.new()
+	NetworkManager._on_peer_disconnected(1)
+	NetworkManager._on_server_disconnected()
+	assert_true(NetworkManager.is_active(), "o peer sobrevive à emissão dos sinais")
+	await wait_process_frames(2)
+	assert_false(NetworkManager.is_active())
+
+	NetworkManager._test_activate("xadrez", 2)
+	NetworkManager._peer = OfflineMultiplayerPeer.new()
+	NetworkManager._on_server_disconnected()
+	NetworkManager._test_activate("reversi", 1)
+	NetworkManager._peer = OfflineMultiplayerPeer.new()
+	await wait_process_frames(2)
+	assert_true(NetworkManager.is_active())
+	assert_eq(NetworkManager.game_id, "reversi")
+
+
 func test_os_jogos_em_rede_estao_no_catalogo() -> void:
 	var ids: Array[String] = []
 	for def in GameCatalog.get_net_games():
@@ -73,6 +92,7 @@ func test_os_jogos_em_rede_estao_no_catalogo() -> void:
 	assert_has(ids, "jogo_da_velha", "Jogo da Velha em rede")
 	assert_has(ids, "quatro_em_linha", "Quatro em Linha em rede")
 	assert_has(ids, "reversi", "Reversi em rede")
+	assert_has(ids, "xadrez", "Xadrez em rede")
 	for id in ids:
 		var cena := load(GameCatalog.find_by_id(id).scene_path) as PackedScene
 		var instance := cena.instantiate()
@@ -94,6 +114,7 @@ func test_a_sala_de_espera_instancia_e_lista_os_jogos() -> void:
 	await get_tree().process_frame
 	assert_not_null(lobby.find_child("BtnHost", true, false), "tem o botao de criar sala")
 	assert_not_null(lobby.find_child("Jogo_reversi", true, false), "tem o chip do Reversi")
+	assert_not_null(lobby.find_child("Jogo_xadrez", true, false), "tem o chip do Xadrez")
 	assert_not_null(lobby.find_child("BtnOnlineHost", true, false), "tem a porta da internet")
 
 

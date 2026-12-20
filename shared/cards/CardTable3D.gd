@@ -43,13 +43,15 @@ signal target_tapped(id: Variant)
 const CARD_SCENE := preload("res://shared/3d/Card3D.tscn")
 
 ## A area que a mesa ocupa, para `BaseGame.fit_table()`.
-const SIZE := Vector2(5.6, 6.2)
+const SIZE := Vector2(5.6, 7.8)
 
 const LOCAL_SCALE := 1.0
 const OTHER_SCALE := 0.62
 const FAN_WIDTH_LOCAL := 4.4
 const FAN_WIDTH_OTHER := 1.9
-const PITCH_LOCAL := 0.50
+const PITCH_LOCAL := Tokens3D.CARD_WIDTH + 0.05
+const LOCAL_ROW := 7
+const ROW_PITCH := Tokens3D.CARD_LENGTH + 0.08
 const PITCH_OTHER := 0.30
 const CARD_Y := 0.05
 const STACK_STEP := 0.004
@@ -108,7 +110,7 @@ func content_size() -> Vector2:
 ## isso, as outras se espalham num arco do lado de la.
 func seat_anchor(seat: int) -> Dictionary:
 	if seat == 0:
-		return {"pos": Vector3(0.0, 0.0, RADIUS), "rot": 0.0}
+		return {"pos": Vector3(0.0, 0.0, 3.08), "rot": 0.0}
 	var n := seats - 1
 	var angulo := 0.0
 	if seats == 2:
@@ -136,6 +138,16 @@ func slot(seat: int, i: int, total: int) -> Vector3:
 	var local := seat == tappable_seat
 	var largura := FAN_WIDTH_LOCAL if local else FAN_WIDTH_OTHER
 	var passo := PITCH_LOCAL if local else PITCH_OTHER
+	# A mão de Copas começa com 13 cartas. Separe as duas fileiras sem
+	# mudar a ordem do modelo nem cobrir a carta de quem já jogou a vaza.
+	if local and seat == 0 and total > LOCAL_ROW:
+		var first := ceili(total * 0.5)
+		if i < first:
+			total = first
+			anc["pos"] = Vector3(anc["pos"]) + Vector3.FORWARD * ROW_PITCH
+		else:
+			i -= first
+			total -= first
 	if total > 1:
 		passo = minf(passo, largura / float(total - 1))
 	var x := (float(i) - float(total - 1) * 0.5) * passo
@@ -488,7 +500,9 @@ func refresh_targets() -> void:
 	var alvos := _extra_targets.duplicate()
 	var mao: Array = hands[tappable_seat] if tappable_seat < hands.size() else []
 	for i in mao.size():
-		alvos["h:%d" % i] = slot(tappable_seat, i, mao.size())
+		var p := slot(tappable_seat, i, mao.size())
+		var offset := Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(seat_anchor(tappable_seat).rot)) * 0.28
+		alvos["h:%d" % i] = [p, p + offset, p - offset]
 	picker.set_targets(alvos)
 
 

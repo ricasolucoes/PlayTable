@@ -58,6 +58,7 @@ var _screen: Dictionary = {}           # id -> Array[Vector2] (tela)
 var _raio: float = RAIO_MINIMO
 
 var _press_id: Variant = null
+var _pointer := -1
 var _press_pos: Vector2 = Vector2.ZERO
 var _arrastando: bool = false
 var _ultimo_over: Variant = null
@@ -237,27 +238,42 @@ func _camera() -> Camera3D:
 func _on_gui_input(event: InputEvent) -> void:
 	if not enabled:
 		return
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index != MOUSE_BUTTON_LEFT:
-			return
+	var touch := event is InputEventScreenTouch or event is InputEventScreenDrag
+	if not touch and (event.device == InputEvent.DEVICE_ID_EMULATION or not event is InputEventMouse):
+		return
+	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var pointer: int = event.index if touch else -1
+	if _press_id != null and pointer != _pointer:
+		return
+	if event is InputEventScreenTouch or event is InputEventMouseButton:
 		accept_event()
-		if mb.pressed:
-			_begin(mb.position)
+		if event.canceled:
+			_abort()
+		elif event.pressed:
+			_pointer = pointer
+			_begin(event.position)
 		else:
-			_end(mb.position)
-	elif event is InputEventScreenTouch:
-		var st := event as InputEventScreenTouch
-		accept_event()
-		if st.pressed:
-			_begin(st.position)
-		else:
-			_end(st.position)
-	elif event is InputEventMouseMotion or event is InputEventScreenDrag:
-		if _press_id == null:
-			return
+			if _press_id != null and not _arrastando:
+				_move(event.position)
+			_end(event.position)
+	elif _press_id != null:
 		accept_event()
 		_move(event.position)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED,
+			NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		_abort()
+
+
+func _abort() -> void:
+	var origin: Variant = _press_id
+	var dragging := _arrastando
+	cancel_drag()
+	if dragging and origin != null:
+		drag_ended.emit(origin, null)
 
 
 func _begin(ponto: Vector2) -> void:
@@ -273,6 +289,8 @@ func _move(ponto: Vector2) -> void:
 			return
 		_arrastando = true
 		drag_started.emit(_press_id)
+		if _press_id == null:
+			return
 	var over: Variant = target_at(ponto)
 	_ultimo_over = over
 	drag_moved.emit(_press_id, over, world_at(ponto))

@@ -100,6 +100,24 @@
       ],
       "tip": "RULES_DAMAS_TIP"
     },
+    "xadrez": {
+      "goal": "RULES_XADREZ_GOAL",
+      "sections": [
+        {
+          "title": "RULES_XADREZ_PLAY",
+          "items": ["RULES_XADREZ_TOUCH", "RULES_XADREZ_AI"]
+        },
+        {
+          "title": "RULES_XADREZ_MOVES",
+          "items": ["RULES_XADREZ_PIECES", "RULES_XADREZ_KNIGHT", "RULES_XADREZ_PAWN"]
+        },
+        {
+          "title": "RULES_XADREZ_SPECIAL",
+          "items": ["RULES_XADREZ_CASTLE", "RULES_XADREZ_EP", "RULES_XADREZ_DRAW"]
+        }
+      ],
+      "tip": "RULES_XADREZ_TIP"
+    },
     "domino": {
       "goal": "RULES_DOMINO_GOAL",
       "sections": [
@@ -285,6 +303,10 @@
             "RULES_POKER_S1_2",
             "RULES_POKER_S1_3"
           ]
+        },
+        {
+          "title": "HE_TITLE",
+          "items": ["HE_RULES_START", "HE_RULES_BOARD", "HE_RULES_ACTION", "HE_RULES_POT"]
         }
       ],
       "tip": "RULES_POKER_TIP"

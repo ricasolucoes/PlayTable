@@ -2,10 +2,8 @@ extends BaseGame
 
 ## Paciência Spider: dois baralhos, dez colunas e oito sequências para fechar.
 ##
-## A mesa é deliberadamente controlada por botões grandes: no celular, tocar em
-## uma coluna seleciona a maior sequência válida no fim dela e tocar no destino
-## move o bloco. Assim o jogo continua confortável em retrato, sem depender de
-## arrastar cartas 3D pequenas.
+## A primeira carta escolhida define o bloco. O toque na ponta da coluna
+## mantém o atalho para selecionar a maior sequência disponível.
 
 const SUITS := [Card.Suit.HEARTS, Card.Suit.DIAMONDS, Card.Suit.CLUBS, Card.Suit.SPADES]
 const SUIT_SYMBOLS := ["♥", "♦", "♣", "♠"]
@@ -47,24 +45,28 @@ var daily_date := ""
 	$UI/Tableau/Col5, $UI/Tableau/Col6, $UI/Tableau/Col7, $UI/Tableau/Col8, $UI/Tableau/Col9,
 ]
 
-const CARD_SCENE = preload("res://shared/3d/Card3D.tscn")
-const STOCK_POS := Vector3(-3.65, 0.05, -2.0)
-const TABLEAU_START_X := -3.65
-const TABLEAU_SPACING_X := 0.81
-const TABLEAU_START_Z := -0.55
-const TABLEAU_CASCADE_Z := 0.17
-
+@onready var _picker := preload("res://shared/cards/SolitaireTable.gd").new()
 
 func _ready() -> void:
 	menu_scene_path = MENU_CARTAS
 	status_label = shell.status_label
 	btn_restart = shell.btn_restart
 	shell.restart_requested.connect(restart_game)
+	$UI/Tableau.hide()
+	shell.level_label.hide()
+	status_label.custom_minimum_size.y = 80
+	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	$UI/VBoxContainer/Controls.reparent(shell.get_node("ActionRail"))
 	$UI/VBoxContainer.reparent(shell.status_label.get_parent())
 	env_3d = $TabletopEnvironment3D
 	env_3d.set_felt_color(Color(0.2, 0.05, 0.05))
-	fit_table(Vector2(9.5, 6.0))
+	fit_table(Vector2(6.0, 1.0), Vector3.ZERO, 88)
+	add_child(_picker)
+	_picker.attach(env_3d)
+	_picker.move_requested.connect(_move_sequence)
+	_picker.lifting.connect(_select_run)
 	for col in range(TABLEAU_COUNT):
+		_picker.bind_projected(col, tableau_buttons[col])
 		tableau_buttons[col].pressed.connect(_on_tableau_pressed.bind(col))
 		tableau.append(CardPile.new())
 	stock = CardPile.new()
@@ -88,13 +90,6 @@ func _ready() -> void:
 	_start_new_game()
 
 
-
-
-func _table_content_size() -> Vector2:
-	var width := TABLEAU_SPACING_X * 9.0 + Tokens3D.CARD_WIDTH + 0.5
-	var back := STOCK_POS.z - Tokens3D.CARD_LENGTH * 0.5
-	var front := TABLEAU_START_Z + TABLEAU_CASCADE_Z * 11.0 + Tokens3D.CARD_LENGTH * 0.5
-	return Vector2(width, front - back + 0.4)
 
 
 func _start_new_game() -> void:
@@ -132,7 +127,6 @@ func _start_new_game() -> void:
 		var card := deck.draw()
 		card.is_face_up = false
 		stock.push(card)
-	_sync_3d_table()
 	_update_ui()
 	begin_match("solo")
 	set_status(tr("SPIDER_DAILY_STARTED") % current_suit_count if daily_mode else tr("SPIDER_START"))
@@ -164,24 +158,40 @@ func _shuffle_seeded(deck: Deck, seed_value: int) -> void:
 
 
 func _sync_3d_table() -> void:
-	for child in cards_root.get_children():
-		child.queue_free()
-	for i in range(stock.size()):
-		var view = CARD_SCENE.instantiate()
-		view.setup("A", "♠", false)
-		view.position = STOCK_POS + Vector3(0, i * 0.002, 0)
-		cards_root.add_child(view)
-	for col in range(TABLEAU_COUNT):
-		for row in range(tableau[col].size()):
-			var card := tableau[col].get_card(row)
-			var view = CARD_SCENE.instantiate()
-			view.setup(card.get_display_value(), card.get_suit_symbol(), card.is_face_up)
-			view.position = Vector3(TABLEAU_START_X + col * TABLEAU_SPACING_X,
-				0.05 + row * 0.005, TABLEAU_START_Z + row * TABLEAU_CASCADE_Z)
-			cards_root.add_child(view)
+	_picker.display(cards_root, tableau, stock)
+
+
+func _move_sequence(source: int, destination: int) -> void:
+	if not game_over and not rules_panel.is_open() and selected_col == source:
+		_on_tableau_pressed(destination)
+
+
+func _select_run(col: int, row: int) -> void:
+	if game_over or rules_panel.is_open():
+		return
+	var start := SpiderRules.movable_start(tableau[col])
+	if start == -1:
+		invalid_attempts += 1
+		set_status(tr("SPIDER_NO_SEQUENCE"))
+		return
+	# A ponta continua levando a sequência toda. Tocar em outro índice
+	# exposto permite levar só parte dela.
+	if row >= start and (row < tableau[col].size() - 1 or selected_col == col):
+		start = row
+	selected_col = col
+	selected_start = start
+	var moving := tableau[col].get_all().slice(start)
+	var targets := []
+	for dest in tableau.size():
+		if dest != col and SpiderRules.can_place_sequence_on_tableau(moving, tableau[dest]):
+			targets.append(dest)
+	_picker.mark(col, start, targets)
+	set_status(tr("SPIDER_SELECTED") % [moving.size(), col + 1])
 
 
 func _update_ui() -> void:
+	_sync_3d_table()
+	_picker.mark()
 	set_counters([
 		{"value": moves_count, "label": "SCORE_MOVES"}
 	])
@@ -189,7 +199,9 @@ func _update_ui() -> void:
 	stock_button.disabled = stock.size() < CARDS_PER_DEAL or not SpiderRules.can_deal_stock(tableau)
 	btn_undo.disabled = history.is_empty()
 	btn_daily.text = tr("SPIDER_EXIT_DAILY") if daily_mode else tr("SPIDER_DAILY")
-	progress.text = tr("SPIDER_PROGRESS") % [completed_runs, COMPLETE_RUNS, 0, 0, 0]
+	progress.text = tr("SPIDER_PROGRESS").get_slice("•", 0).strip_edges() % [completed_runs, COMPLETE_RUNS]
+	progress.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	mode_option.disabled = daily_mode
 	mode_option.select(SUIT_COUNTS.find(current_suit_count))
 	for col in range(TABLEAU_COUNT):
 		var pile := tableau[col]
@@ -197,9 +209,7 @@ func _update_ui() -> void:
 		if not pile.is_empty():
 			var top := pile.peek()
 			text = tr("SPIDER_COL_CARD") % [col + 1, top.get_short_name()]
-		if col == selected_col:
-			text = "✓ " + text
-		tableau_buttons[col].text = text
+		tableau_buttons[col].accessibility_name = text
 
 
 func _on_mode_selected(index: int) -> void:
@@ -224,22 +234,16 @@ func _on_tableau_pressed(col: int) -> void:
 	if game_over:
 		return
 	if selected_col == -1:
-		var start := SpiderRules.movable_start(tableau[col])
-		if start == -1:
-			invalid_attempts += 1
-			set_status(tr("SPIDER_NO_SEQUENCE"))
-			return
-		selected_col = col
-		selected_start = start
-		var count := tableau[col].size() - start
-		set_status(tr("SPIDER_SELECTED") % [count, col + 1])
-		_update_ui()
+		_select_run(col, _picker.pressed_row)
 		return
 	if selected_col == col:
+		if _picker.pressed_row > selected_start:
+			_select_run(col, _picker.pressed_row)
+			return
 		selected_col = -1
 		selected_start = -1
+		_picker.mark()
 		set_status(tr("SPIDER_UNSELECTED"))
-		_update_ui()
 		return
 	var moving: Array = tableau[selected_col].get_all().slice(selected_start)
 	if not SpiderRules.can_place_sequence_on_tableau(moving, tableau[col]):
@@ -256,7 +260,6 @@ func _on_tableau_pressed(col: int) -> void:
 	selected_col = -1
 	selected_start = -1
 	_remove_completed_runs()
-	_sync_3d_table()
 	_update_ui()
 	set_status(tr("SPIDER_MOVED"))
 	_check_win()
@@ -279,8 +282,9 @@ func _on_stock_pressed() -> void:
 		tableau[col].push(card)
 	stock_deals += 1
 	moves_count += 1
+	selected_col = -1
+	selected_start = -1
 	_remove_completed_runs()
-	_sync_3d_table()
 	_update_ui()
 	set_status(tr("SPIDER_DEALT"))
 	_check_win()
@@ -294,7 +298,6 @@ func _on_undo_pressed() -> void:
 	game_over = false
 	selected_col = -1
 	selected_start = -1
-	_sync_3d_table()
 	_update_ui()
 	set_status(tr("SPIDER_UNDO"))
 
@@ -304,11 +307,19 @@ func _on_hint_pressed() -> void:
 		var start := SpiderRules.movable_start(tableau[source])
 		if start == -1:
 			continue
-		var moving: Array = tableau[source].get_all().slice(start)
-		for target in range(TABLEAU_COUNT):
-			if source != target and SpiderRules.can_place_sequence_on_tableau(moving, tableau[target]):
-				set_status(tr("SPIDER_HINT_MOVE") % [source + 1, target + 1])
-				return
+		for row in range(start, tableau[source].size()):
+			var moving: Array = tableau[source].get_all().slice(row)
+			for target in range(TABLEAU_COUNT):
+				if source == target or (row == 0 and tableau[target].is_empty()):
+					continue
+				if SpiderRules.can_place_sequence_on_tableau(moving, tableau[target]):
+					selected_col = source
+					_select_run(source, row)
+					set_status(tr("SPIDER_HINT_MOVE") % [source + 1, target + 1])
+					return
+	selected_col = -1
+	selected_start = -1
+	_picker.mark()
 	if stock.size() >= CARDS_PER_DEAL and SpiderRules.can_deal_stock(tableau):
 		set_status(tr("SPIDER_HINT_DEAL"))
 	else:

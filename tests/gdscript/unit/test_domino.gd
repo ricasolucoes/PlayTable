@@ -175,16 +175,17 @@ func test_nenhuma_pedra_aparece_duas_vezes_na_distribuicao() -> void:
 func test_abertura_usa_o_duplo_mais_alto_disponivel() -> void:
 	var jogo = add_child_autofree(GameScene.instantiate())
 	var aberta: Dictionary = jogo.board_chain[0]
-	if aberta["a"] != aberta["b"]:
-		# Sem duplo nenhum nas maos: nada a conferir.
-		return
-	var na_mao: Array = []
-	na_mao.append_array(jogo.player_hand)
-	na_mao.append_array(jogo.ai_hand)
-	for t in na_mao:
-		if t["a"] == t["b"]:
-			assert_true(t["a"] < aberta["a"],
-				"duplo %d|%d ficou na mao sendo maior que a abertura" % [t["a"], t["b"]])
+	var maior_duplo := -1
+	for grupo in [jogo.player_hand, jogo.ai_hand, jogo.board_chain]:
+		for t in grupo:
+			if t.a == t.b:
+				maior_duplo = maxi(maior_duplo, t.a)
+	if maior_duplo >= 0:
+		assert_eq(aberta, {"a": maior_duplo, "b": maior_duplo}, "abre o maior duplo distribuído")
+	else:
+		assert_ne(aberta.a, aberta.b)
+		assert_eq(jogo.player_hand.size(), 6, "sem duplos, a abertura sai da mão do jogador")
+		assert_false(jogo.is_player_turn)
 
 
 func test_partida_completa_da_cena_nao_trava() -> void:

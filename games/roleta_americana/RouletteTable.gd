@@ -2,6 +2,7 @@ extends Control
 
 ## One set of coordinates drives the felt, pointer input and chip placement.
 signal bet_selected(id: String)
+signal bet_moved(from: String, to: String)
 
 const Wheel := preload("res://games/roleta_americana/RouletteWheel.gd")
 const FELT := Color("#075C39")
@@ -30,6 +31,9 @@ var _unit := Vector2.ONE
 var _hover := ""
 var _down := ""
 var _finger := -1
+var _start := Vector2.ZERO
+var _moving := false
+var _point := Vector2.ZERO
 var _keyboard := ""
 var _colors := true
 var locked := false
@@ -54,10 +58,8 @@ func set_state(bets: Dictionary, winner: String, busy: bool) -> void:
 	_colors = WalletService.show_colors()
 	locked = busy
 	if busy:
-		_down = ""
-		_hover = ""
+		cancel()
 		_keyboard = ""
-		_finger = -1
 	queue_redraw()
 
 
@@ -95,7 +97,29 @@ func bet_position(id: String) -> Vector2:
 	return _edges.get(id, Vector2.ZERO)
 
 
+func _chip_center(id: String) -> Vector2:
+	var center := bet_position(id)
+	if _cells.has(id):
+		center.y += (_cells[id] as Rect2).size.y * 0.20
+	return center
+
+
+func _chip_radius(id: String) -> float:
+	if _cells.has(id):
+		return minf((_cells[id] as Rect2).size.y * 0.247, _unit.x * 0.356)
+	return minf(_unit.x, _unit.y) * 0.224
+
+
 func bet_at(point: Vector2) -> String:
+	# A última ficha desenhada é a que está por cima. Ao mover uma
+	# ficha, seu destino volta a ser determinado pelo pano sob ela.
+	var chips := _bets.keys()
+	chips.reverse()
+	for id: String in chips:
+		if _moving and id == _down:
+			continue
+		if point.distance_to(_chip_center(id)) <= _chip_radius(id):
+			return id
 	var closest := ""
 	var distance := pow(minf(_unit.x, _unit.y) * 0.206, 2)
 	for id: String in _edges:
@@ -117,41 +141,72 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed:
 		_key(event)
 	elif event is InputEventScreenTouch:
-		if event.pressed and _finger == -1:
+		if event.pressed and _finger == -1 and _down.is_empty():
 			_finger = event.index
 			_press(event.position, true)
 		elif not event.pressed and event.index == _finger:
 			_finger = -1
 			if event.canceled:
-				_down = ""
-			_press(event.position, false)
+				cancel()
+			else:
+				_press(event.position, false)
+	elif event is InputEventScreenDrag and event.index == _finger:
+		_motion(event.position)
 	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event.button_index == MOUSE_BUTTON_LEFT and _finger == -1:
-			_press(event.position, event.pressed)
-	elif event is InputEventMouseMotion and _finger == -1:
-		var id := bet_at(event.position)
-		if _hover != id:
-			_hover = id
-			tooltip_text = description(id)
-			queue_redraw()
+			if event.canceled:
+				cancel()
+			else:
+				_press(event.position, event.pressed)
+	elif event is InputEventMouseMotion and _finger == -1 and event.device != InputEvent.DEVICE_ID_EMULATION:
+		_motion(event.position)
+
+
+func preview(id: String) -> void:
+	if _hover != id:
+		_hover = id
+		tooltip_text = description(id)
+		queue_redraw()
+
+
+func _motion(point: Vector2) -> void:
+	_point = point
+	if _bets.has(_down) and _start.distance_to(point) >= 12.0:
+		_moving = true
+	preview(bet_at(point))
+	if _moving:
+		queue_redraw()
 
 
 func _press(point: Vector2, pressed: bool) -> void:
 	_keyboard = ""
 	var id := bet_at(point)
 	if pressed:
+		_start = point
 		_down = id
 	else:
-		if id != "" and _down == id:
+		if not _moving and _bets.has(_down):
+			_motion(point)
+		if _moving and id != "" and id != _down:
+			bet_moved.emit(_down, id)
+		elif not _moving and id != "" and _down == id:
 			bet_selected.emit(id)
-		_down = ""
+		cancel()
+	queue_redraw()
+
+
+func cancel() -> void:
+	_down = ""
+	_moving = false
+	_finger = -1
+	preview("")
 	queue_redraw()
 
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_SCROLL_BEGIN, NOTIFICATION_APPLICATION_PAUSED]:
-		_down = ""
-		_finger = -1
+	if what in [NOTIFICATION_SCROLL_BEGIN, NOTIFICATION_APPLICATION_PAUSED,
+			NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		cancel()
 
 
 func _key(event: InputEventKey) -> void:
@@ -210,7 +265,7 @@ func _draw() -> void:
 	base.bg_color = FELT
 	base.set_corner_radius_all(16)
 	draw_style_box(base, Rect2(Vector2.ZERO, size))
-	var hovered := _down if _down else _hover
+	var hovered := _down if _down and not _moving else _hover
 	for id: String in _cells:
 		var rect: Rect2 = _cells[id]
 		var color := Wheel.color_of(id) if id.is_valid_int() else FELT
@@ -251,13 +306,11 @@ func _draw() -> void:
 		if _edges.has(id):
 			draw_circle(bet_position(id), _unit.x * 0.14, tint)
 	for id: String in _bets:
-		var pos := bet_position(id)
-		var radius := minf(_unit.x, _unit.y) * 0.224
-		if _cells.has(id):
-			var rect: Rect2 = _cells[id]
-			pos.y += rect.size.y * 0.20
-			radius = minf(rect.size.y * 0.247, _unit.x * 0.356)
+		var pos := _chip_center(id)
+		var radius := _chip_radius(id)
 		var value: int = _bets[id]
+		if _moving and id == _down:
+			pos = _point
 		draw_chip(self, pos, radius, CHIP_COLORS.get(value, Wheel.BLACK), str(value), true)
 
 

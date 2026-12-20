@@ -138,6 +138,7 @@ func _on_net_move(payload: Dictionary) -> void:
 	_make_move(col, lado)
 
 func _make_move(col: int, player_id: int) -> void:
+	var round_id := _round_serial
 	var row := ConnectFourRules.drop_piece(board, col, player_id)
 	if row < 0:
 		return
@@ -160,6 +161,8 @@ func _make_move(col: int, player_id: int) -> void:
 	var is_board_full := ConnectFourRules.is_full(board)
 	
 	piece.drop_to(target_y, func():
+		if not _same_round(round_id):
+			return
 		is_animating = false
 		if has_won:
 			_handle_game_won(player_id, win_cells)
@@ -171,6 +174,8 @@ func _make_move(col: int, player_id: int) -> void:
 					is_player_turn = false
 					_update_turn_ui()
 					await get_tree().create_timer(0.4).timeout
+					if not _same_round(round_id):
+						return
 					_do_ai_turn()
 				else:
 					is_player_turn = false
@@ -186,6 +191,7 @@ func _make_move(col: int, player_id: int) -> void:
 ## A tarefa recebe uma copia plana do tabuleiro, nunca a cena: a cena pode ser
 ## fechada com a busca ainda rodando.
 func _do_ai_turn() -> void:
+	var round_id := _round_serial
 	if game_over:
 		return
 
@@ -203,6 +209,8 @@ func _do_ai_turn() -> void:
 			break
 		await arvore.process_frame
 	WorkerThreadPool.wait_for_task_completion(tarefa)
+	if not _same_round(round_id):
+		return
 
 	if not is_inside_tree() or game_over:
 		return

@@ -175,7 +175,7 @@ static func cell_uv(col: int, row: int) -> Rect2:
 
 static func face_uv(rank: String, suit: String) -> Rect2:
 	var col: int = maxi(CardArt2D.RANKS.find(rank), 0)
-	var row: int = maxi(CardArt2D.SUITS.find(suit), 0)
+	var row: int = maxi(CardArt2D.SUITS.find(CardArt2D.suit_code(suit)), 0)
 	return cell_uv(col, row)
 
 static func back_uv() -> Rect2:
@@ -244,7 +244,7 @@ class _AtlasPainter extends Control:
 		for row in CardAtlas3D.SUITS_COUNT:
 			for col in CardArt2D.RANKS.size():
 				var r := Rect2(Vector2(float(col) * cs.x, float(row) * cs.y), cs)
-				CardArt2D.draw_face(self, r, CardArt2D.RANKS[col], CardArt2D.SUITS[row])
+				CardArt2D.draw_table_face(self, r, CardArt2D.RANKS[col], CardArt2D.SUITS[row])
 
 		var back_rect := Rect2(Vector2(float(CardAtlas3D.BACK_COL) * cs.x,
 			float(CardAtlas3D.EXTRA_ROW) * cs.y), cs)

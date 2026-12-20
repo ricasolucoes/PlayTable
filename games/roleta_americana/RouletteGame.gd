@@ -29,6 +29,7 @@ var wheel: Wheel
 var bets := {}
 var total := 0
 var _selected := WalletService.MIN_CHIP
+@onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
 var _placements: Array[Dictionary] = []
 var _last := {}
 var _balance: Button
@@ -49,6 +50,7 @@ var _orientation := -1
 
 
 func _ready() -> void:
+	add_child(_drag)
 	if not WalletService.can_play():
 		# Também protege atalhos e restauração direta da cena.
 		set_process(false)
@@ -89,7 +91,13 @@ func _ready() -> void:
 	add_child(wheel)
 	table.name = "Table"
 	table.bet_selected.connect(place)
+	table.bet_moved.connect(_move_bet)
 	add_child(table)
+	_drag.preview_above = true
+	_drag.tapped.connect(_choose)
+	_drag.moved.connect(_preview_chip)
+	_drag.dropped.connect(_drop_chip)
+	_drag.canceled.connect(table.preview.bind(""))
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_message.max_lines_visible = 3
@@ -106,6 +114,7 @@ func _ready() -> void:
 	for amount: int in Table.CHIP_COLORS:
 		var chip := Chip.new(amount)
 		UI.connect_action(chip, _choose.bind(amount))
+		_drag.bind_source(chip, amount, _strip)
 		_chips.add_child(chip)
 	_actions.add_theme_constant_override("h_separation", 10)
 	_actions.add_theme_constant_override("v_separation", 10)
@@ -252,6 +261,8 @@ func _recent_results(past: Array) -> void:
 
 
 func _open(mode: String) -> void:
+	_drag.cancel()
+	table.cancel()
 	WalletService._panel(self, mode)
 
 
@@ -260,10 +271,34 @@ func _busy() -> bool:
 
 
 func _choose(amount: int) -> void:
-	if _busy() or amount > WalletService.balance() - total:
+	if _busy() or has_node("CasinoPanel") or amount > WalletService.balance() - total:
 		return
 	_selected = amount
 	_refresh()
+
+
+func _preview_chip(_amount: int, point: Vector2) -> void:
+	table.preview(table.bet_at(table.get_global_transform_with_canvas().affine_inverse() * point))
+
+
+func _drop_chip(amount: int, point: Vector2) -> void:
+	table.preview("")
+	var id := table.bet_at(table.get_global_transform_with_canvas().affine_inverse() * point)
+	if id.is_empty() or _busy() or has_node("CasinoPanel") or total + amount > WalletService.balance():
+		return
+	_selected = amount
+	place(id)
+
+
+func _move_bet(from: String, to: String) -> void:
+	if _busy() or has_node("CasinoPanel") or not WalletService.can_play() or from == to \
+			or not bets.has(from) or not WalletService.bet_options().has(to):
+		return
+	var amount: int = bets[from]
+	_placements.append({"from": from, "id": to, "amount": amount})
+	bets.erase(from)
+	bets[to] = bets.get(to, 0) + amount
+	_changed_bets()
 
 
 func place(id: String) -> void:
@@ -293,7 +328,10 @@ func undo() -> void:
 	last.amount -= amount
 	if last.amount == 0:
 		_placements.pop_back()
-	total -= amount
+	if last.has("from"):
+		bets[last.from] = amount
+	else:
+		total -= amount
 	bets[last.id] -= amount
 	if bets[last.id] == 0:
 		bets.erase(last.id)
@@ -326,6 +364,8 @@ func _changed_bets() -> void:
 
 func _refresh() -> void:
 	var busy := _busy()
+	if busy:
+		_drag.cancel()
 	var balance := WalletService.balance()
 	var remaining := balance - total
 	_motion = WalletService.animations_enabled()
@@ -429,6 +469,8 @@ func _tick(ms: int) -> void:
 
 
 func _reset_round() -> void:
+	_drag.cancel()
+	table.cancel()
 	_placements.clear()
 	total = 0
 	bets = {}

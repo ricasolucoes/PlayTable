@@ -92,6 +92,20 @@ func _seguir_a_visibilidade() -> void:
 # Montagem
 # ---------------------------------------------------------------------------
 
+## A mesma mesa para Damas e Xadrez. O preenchimento e a contraluz foram
+## calibrados no iPhone 11 para separar o marfim e a obsidiana do couro.
+func setup_walnut_table(environment: TabletopEnvironment3D) -> void:
+	var theme := GameTheme3D.parlour_walnut()
+	theme.surface = &"leather"
+	theme.surface_color = Color(0.21, 0.13, 0.10)
+	theme.accent = Color(0.95, 0.78, 0.30)
+	theme.fill_energy = 0.52
+	theme.rim_energy = 0.75
+	theme.ambient_energy = 0.72
+	environment.apply_theme(theme)
+	setup_board(8, 8, 0.75, "wood_checkered")
+
+
 func setup_board(p_rows: int, p_cols: int, p_cell_size: float = 0.8, p_style: String = "wood_checkered") -> void:
 	rows = maxi(p_rows, 1)
 	cols = maxi(p_cols, 1)

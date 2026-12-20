@@ -1,0 +1,12 @@
+---
+model: OpenAI ImageGen (ferramenta integrada image_gen, versão automática)
+date: 2026-12-20
+---
+
+# sala.png
+
+**Referência:** Direção de arte original do Video Poker do PlayTable.
+
+## Prompt completo
+
+Create a completely original premium casino card table environment background for PlayTable, as a portrait 2:3 full-bleed mobile 3D video game render. No UI, no letters, no numbers, no watermarks, no logos, no writing, absolutely NO PLAYING CARDS anywhere. Art direction: refined high-end stylized 3D game illustration, expressive lifelike adult character, detailed film lighting, high contrast warm amber and gold against rich deep emerald teal with touches of garnet red and dark polished walnut, crisp contours, art deco jewel-box casino. Symmetrical, immersive first person view looking across and down at a curved poker table. In the upper THIRD of the frame, centered, a charismatic elegant adult female croupier in her thirties with warm brown skin, dark hair in an updo, discreet small gold earrings, crisp white dress shirt with black bow tie, tailored dark red brocade waistcoat with golden piping and brass buttons. Kind confident engaging half-smile, looking at player, natural elegant anatomy. Full head visible with a little margin above. Behind her a very dark opulent casino, softly blurred amber sconces, golden art deco arches, booths in deep wine, luminous soft bokeh and a little distant atmosphere. Her two hands resting naturally to the left and right of a low brass tray full of neat rows of multicolored striped poker chips at the far edge of the table, at around 34 percent of the image height. The BOTTOM TWO THIRDS of the image are the EMPTY richly textured emerald green poker table, bathed in a broad soft overhead pool of light, slightly brighter in middle and dark at edges, going all the way to the far left and right edges of image. Leave center and BOTH sides entirely clear for game pieces to be added in engine, uninterrupted beautiful green felt, no markings in the middle, no betting spots, no cards. At the VERY bottom corners are a few stacks of handsome tangible poker chips in red, blue, black and ivory with gold details, only along the near edge, framing empty playing space. At bottom 7 percent a curved dark oxblood leather padded rail with gold stitching and a narrow polished wood inlay. No bars or borders, no title or sign, no second person, no floating objects. This is the background environment ONLY, not a mockup.

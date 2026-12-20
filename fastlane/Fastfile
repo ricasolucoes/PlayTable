@@ -75,12 +75,43 @@ platform :ios do
 
   desc "Upload the signed IPA to TestFlight"
   lane :upload_testflight do
-    pilot(
-      api_key: playtable_app_store_connect_api_key,
-      ipa: File.join(PROJECT_ROOT, "build/ios/PlayTable.ipa"),
-      skip_waiting_for_build_processing: true,
-      distribute_external: false
-    )
+    key = playtable_app_store_connect_api_key
+    version = ENV.fetch("IOS_RELEASE_VERSION")
+    number = ENV.fetch("IOS_RELEASE_BUILD")
+    app = Spaceship::ConnectAPI::App.find("org.playtable.app")
+    UI.user_error!("PlayTable não encontrado na equipe configurada") unless app && app.id.to_s == "6814064617"
+    lookup = lambda do
+      Spaceship::ConnectAPI::Build.all(
+        app_id: app.id, version: version, build_number: number, platform: "IOS"
+      ).first
+    end
+
+    build = lookup.call
+    if build
+      UI.important("A Apple já recebeu #{version} (#{number}). Envio duplicado evitado.")
+    else
+      notes = %w[pt-BR en-US es-ES].to_h do |locale|
+        path = File.join(PROJECT_ROOT, "fastlane/testflight", locale, "what_to_test.txt")
+        [locale, { whats_new: File.read(path).strip }]
+      end
+      pilot(
+        api_key: key,
+        app_identifier: "org.playtable.app",
+        ipa: File.join(PROJECT_ROOT, "build/ios/PlayTable.ipa"),
+        localized_build_info: notes,
+        skip_waiting_for_build_processing: false,
+        wait_processing_timeout_duration: 1500,
+        distribute_external: false,
+        submit_beta_review: false,
+        skip_submission: true
+      )
+      build = lookup.call
+    end
+
+    UI.user_error!("Build ausente no TestFlight") unless build
+    internal = build.build_beta_detail&.internal_build_state
+    UI.message("TestFlight #{version} (#{number}) processing=#{build.processing_state} internal=#{internal}")
+    UI.user_error!("Processamento do build ainda não confirmado") unless build.processing_state == "VALID"
   end
 
   desc "Upload the signed IPA to the App Store version"

@@ -172,8 +172,7 @@ func begin_game(scene: Node) -> void:
 	if def == null:
 		# Cenas clássicas existentes ainda fora do menu público.
 		if scene.scene_file_path not in ["res://games/copas/HeartsGame.tscn",
-				"res://games/general/GeneralGame.tscn", "res://games/trilha/MorrisGame.tscn",
-				"res://games/xadrez/ChessGame.tscn"]:
+				"res://games/general/GeneralGame.tscn", "res://games/trilha/MorrisGame.tscn"]:
 			return
 	elif def.category == &"casino" or def.scene_path != scene.scene_file_path:
 		return

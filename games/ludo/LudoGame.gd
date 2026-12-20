@@ -311,10 +311,14 @@ func _refresh_picker_targets() -> void:
 		return
 	var alvos: Dictionary = {}
 	var assento := _assento()
-	for idx in range(PAWNS_PER_PLAYER):
-		alvos[idx] = _get_track_position_3d(assento, players_pawns[assento][idx], idx)
+	# O anel está no chão. Se outra peça ocupar a casa, o corpo dela
+	# continua selecionável acima do anel sem roubar o fim do arrasto.
 	for idx in _movable_atual:
 		alvos["dest_%d" % int(idx)] = _destino_do_peao(int(idx), last_roll)
+	for idx in range(PAWNS_PER_PLAYER):
+		var base := _get_track_position_3d(assento, players_pawns[assento][idx], idx)
+		var height: float = pawns_3d[assento][idx].token_radius * 2.6
+		alvos[idx] = [base + Vector3.UP * height * 0.5, base + Vector3.UP * height, base]
 	# O proprio dado rola quando e a vez de rolar: e o objeto da mesa que
 	# corresponde ao gesto, e nao so a barra de 320 px no pe da tela.
 	if can_roll and _vez_humana() and not game_over:
@@ -373,7 +377,12 @@ func _on_peao_solto(_from: Variant, to: Variant) -> void:
 	_drag_idx = -1
 	if idx < 0:
 		return
-	if to is String and to == "dest_%d" % idx and idx in _movable_atual:
+	var same_cell := false
+	if to is int and idx in _movable_atual:
+		var seat := _assento()
+		var pos := _get_track_position_3d(seat, players_pawns[seat][to], to)
+		same_cell = pos.is_equal_approx(_destino_do_peao(idx, last_roll))
+	if idx in _movable_atual and (same_cell or (to is String and to == "dest_%d" % idx)):
 		_on_pawn_choice_selected(idx, last_roll)
 		return
 	# Soltou fora do destino: o peao volta para a casa, continua levantado e a
@@ -452,6 +461,7 @@ func _start_new_game() -> void:
 			if pawn:
 				pawn.visible = assento in jogando
 
+	dice_3d.cancel_roll()
 	dice_3d.position = Vector3(0, 0.35, 0)
 	dice_3d.set_value_immediate(6)
 	btn_dice.text = tr("LUDO_BTN_ROLL")
@@ -539,6 +549,7 @@ func _todos_na_base(p: int) -> bool:
 
 
 func _handle_player_roll(roll: int) -> void:
+	var round_id := _round_serial
 	last_roll = roll
 	var assento := _assento()
 	var movable: Array = _movable_pawns(assento, roll)
@@ -556,6 +567,8 @@ func _handle_player_roll(roll: int) -> void:
 			return
 		set_status(tr("NO_MOVES_WITH") % roll)
 		await get_tree().create_timer(0.9).timeout
+		if not _same_round(round_id):
+			return
 		_next_turn()
 	elif movable.size() == 1:
 		_move_player_pawn(movable[0], roll)
@@ -611,6 +624,7 @@ func _move_player_pawn(idx: int, roll: int) -> void:
 		_next_turn()
 
 func _next_turn() -> void:
+	var round_id := _round_serial
 	current_turn = (current_turn + _passo_da_vez()) % 4
 	if _vez_humana():
 		set_status(tr("LUDO_YOUR_TURN") if vs_ai else tr("TURN_PLAYER") % _numero_do_assento(current_turn))
@@ -623,10 +637,13 @@ func _next_turn() -> void:
 		can_roll = false
 		btn_dice.disabled = true
 		await get_tree().create_timer(0.6).timeout
+		if not _same_round(round_id):
+			return
 		var ai_roll := randi_range(1, 6)
 		dice_3d.roll(ai_roll, 0.6)
 
 func _handle_ai_roll(roll: int) -> void:
+	var round_id := _round_serial
 	var p := current_turn
 	var chosen := LudoAI.choose_pawn(players_pawns, p, roll, START_OFFSETS, ai_level)
 
@@ -641,6 +658,8 @@ func _handle_ai_roll(roll: int) -> void:
 	if roll == 6:
 		set_status(tr("LUDO_ROLLED_SIX_AGAIN") % tr(PLAYER_NAMES[p]))
 		await get_tree().create_timer(0.6).timeout
+		if not _same_round(round_id):
+			return
 		var ai_roll := randi_range(1, 6)
 		dice_3d.roll(ai_roll, 0.6)
 	else:

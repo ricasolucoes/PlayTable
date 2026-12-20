@@ -3,16 +3,17 @@ extends BaseGame
 ## BlackjackGame: 21 / Blackjack 3D com Cartas Físicas em Mesa de Cassino e Animação de Distribuição
 
 var deck: Deck
+var _next_hit_ms := 0
 var player_hand: CardHand
 var dealer_hand: CardHand
 
 var player_cards_3d: Array = []
 var dealer_cards_3d: Array = []
 
-## Onde cada lado da mesa fica, e quanto as cartas se sobrepoem na fileira.
+## Onde cada lado da mesa fica e a distância entre os centros das cartas.
 const DEALER_Z := -1.30
 const PLAYER_Z := 1.30
-const CARD_PITCH := 0.52
+const CARD_PITCH := Tokens3D.CARD_WIDTH + 0.055
 const ZONE_SIZE := Vector2(3.15, 1.45)
 
 @onready var cards_root: Node3D = $CardsRoot
@@ -30,7 +31,8 @@ func _ready() -> void:
 	# A HUD come 210 px em cima e os botoes 120 embaixo; a mesa ocupa o resto.
 	# Sem isto a camera usava o enquadramento padrao de 6x6 unidades e as cartas
 	# -- que juntas nao passam de 3,5 -- ficavam do tamanho de um selo.
-	fit_table(Vector2(ZONE_SIZE.x + 0.30, (PLAYER_Z - DEALER_Z) + ZONE_SIZE.y + 0.45))
+	fit_table(Vector2(ZONE_SIZE.x + 0.16, (PLAYER_Z - DEALER_Z) + ZONE_SIZE.y + 0.45),
+		Vector3.ZERO, 78)
 	_build_table_zones()
 	player_hand = CardHand.new()
 	dealer_hand = CardHand.new()
@@ -47,6 +49,7 @@ func _build_table_zones() -> void:
 
 func _start_new_game() -> void:
 	game_over = false
+	_next_hit_ms = 0
 	player_hand.clear()
 	dealer_hand.clear()
 
@@ -83,8 +86,18 @@ func _start_new_game() -> void:
 	_update_labels(false)
 	set_status(tr("BLACKJACK_YOUR_TURN"))
 	
-	if BlackjackRules.is_blackjack(player_hand.get_all()):
+	_check_naturals()
+
+
+func _check_naturals() -> void:
+	var player := BlackjackRules.is_blackjack(player_hand.get_all())
+	var dealer := BlackjackRules.is_blackjack(dealer_hand.get_all())
+	if player and dealer:
+		_reveal_dealer_and_end(tr("BLACKJACK_PUSH"), false, true)
+	elif player:
 		_reveal_dealer_and_end(tr("BLACKJACK_NATURAL"), true)
+	elif dealer:
+		_reveal_dealer_and_end(tr("BLACKJACK_MSG_DEALER_BJ"), false)
 
 func _spawn_card_3d(card: Card, is_player: bool, index: int, face_up: bool) -> Card3D:
 	var c_3d := preload("res://shared/3d/Card3D.tscn").instantiate()
@@ -115,14 +128,20 @@ func _relayout_hand(is_player: bool, animate_from: int = -1) -> void:
 	if cards.is_empty():
 		return
 	var z: float = PLAYER_Z if is_player else DEALER_Z
-	# Com muitas cartas a fileira aperta em vez de sair da zona.
-	var pitch: float = minf(CARD_PITCH, (ZONE_SIZE.x - Tokens3D.CARD_WIDTH - 0.2)
-		/ maxf(float(cards.size() - 1), 1.0))
-	var start_x: float = -pitch * float(cards.size() - 1) * 0.5
+	# Mesmo em uma mão com vários ases, não cubra o naipe da carta vizinha.
+	var rows := ceili(cards.size() / 6.0)
+	var across := ceili(float(cards.size()) / rows)
+	var scale_factor := minf(1.0, (ZONE_SIZE.x - 0.10) / (across * CARD_PITCH))
+	var row_pitch := (ZONE_SIZE.y - 0.08) / rows
+	scale_factor = minf(scale_factor, row_pitch / (Tokens3D.CARD_LENGTH + 0.08))
 
 	for i in cards.size():
 		var card: Card3D = cards[i]
-		var target := Vector3(start_x + float(i) * pitch, 0.05 + float(i) * 0.004, z)
+		card.scale = Vector3.ONE * scale_factor
+		var row := floori(float(i) / across)
+		var count := mini(across, cards.size() - row * across)
+		var x := (i % across - (count - 1) * 0.5) * CARD_PITCH * scale_factor
+		var target := Vector3(x, 0.05, z + (row - (rows - 1) * 0.5) * row_pitch)
 		if i == animate_from:
 			card.deal_to(target, 0.0, 0.45)
 		else:
@@ -140,7 +159,9 @@ func _update_labels(show_dealer: bool) -> void:
 	set_duel_score(p_score, mesa, "SCORE_YOUR_HAND", "SCORE_TABLE")
 
 func _on_btn_hit_pressed() -> void:
-	if game_over: return
+	if game_over or btn_hit.disabled or Time.get_ticks_msec() < _next_hit_ms:
+		return
+	_next_hit_ms = Time.get_ticks_msec() + 450
 	
 	var card := deck.draw()
 	player_hand.add(card)
@@ -151,6 +172,7 @@ func _on_btn_hit_pressed() -> void:
 		_reveal_dealer_and_end(tr("BLACKJACK_YOU_BUST"), false)
 
 func _on_btn_stand_pressed() -> void:
+	var round_id := _round_serial
 	if game_over: return
 	
 	btn_hit.disabled = true
@@ -162,11 +184,15 @@ func _on_btn_stand_pressed() -> void:
 		dealer_cards_3d[0].flip(true, 0.4)
 		
 	await get_tree().create_timer(0.6).timeout
+	if not _same_round(round_id):
+		return
 	_update_labels(true)
 	
 	# Dealer joga até 17+
 	while BlackjackRules.should_dealer_hit(dealer_hand.get_all()):
 		await get_tree().create_timer(0.6).timeout
+		if not _same_round(round_id):
+			return
 		var card := deck.draw()
 		dealer_hand.add(card)
 		_spawn_card_3d(card, false, dealer_hand.size() - 1, true)
@@ -183,15 +209,15 @@ func _on_btn_stand_pressed() -> void:
 	elif outcome == BlackjackRules.Winner.DEALER:
 		_end_game(tr("BLACKJACK_DEALER_WINS") % d_score, false)
 	else:
-		_end_game(tr("BLACKJACK_PUSH"), false)
+		_end_game(tr("BLACKJACK_PUSH"), false, true)
 
-func _reveal_dealer_and_end(msg: String, is_player_win: bool) -> void:
+func _reveal_dealer_and_end(msg: String, is_player_win: bool, draw: bool = false) -> void:
 	if dealer_cards_3d.size() > 0:
 		dealer_cards_3d[0].flip(true, 0.4)
 	_update_labels(true)
-	_end_game(msg, is_player_win)
+	_end_game(msg, is_player_win, draw)
 
-func _end_game(msg: String, is_player_win: bool) -> void:
-	finish_game(msg, is_player_win)
+func _end_game(msg: String, is_player_win: bool, draw: bool = false) -> void:
+	finish_game(msg, is_player_win, {"draw": draw})
 	btn_hit.disabled = true
 	btn_stand.disabled = true

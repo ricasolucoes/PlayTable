@@ -52,6 +52,8 @@ var game_id: String = ""
 ## Trava para o resultado nao ser contado duas vezes na mesma partida: varios
 ## jogos chamam `finish_game()` de mais de um caminho de fim.
 var _result_reported: bool = false
+var _round_serial := 0
+var _restart_dialog: ConfirmationDialog
 
 ## Painel de "como se joga". Montado aqui para todos os jogos; nenhuma cena o
 ## carrega. Fica `null` no jogo sem entrada em `rules.json`.
@@ -279,11 +281,19 @@ func _bottom_band_height() -> float:
 		var control := binding["control"] as Control
 		if control == null or not is_instance_valid(control):
 			continue
+		if _band_collapsed(control):
+			continue
 		height += _mobile_band_height(control) + maxf(0.0, float(binding["margin"])) * 2.0
 		quantidade += 1
 	if quantidade > 1:
 		height += float(quantidade - 1) * 8.0
 	return height
+
+
+## Apenas barras que saem de cena por fase liberam espaço para a mesa.
+## As demais mantêm a reserva para evitar saltos da câmera a cada turno.
+func _band_collapsed(control: Control) -> bool:
+	return not control.visible and control.get_meta("collapse_when_hidden", false)
 
 
 func _mobile_band_height(control: Control) -> float:
@@ -334,6 +344,8 @@ func _layout_mobile_bands() -> void:
 	for binding in bandas_ordenadas:
 		var control := binding["control"] as Control
 		if control == null or not is_instance_valid(control):
+			continue
+		if _band_collapsed(control):
 			continue
 		var margin: float = maxf(0.0, float(binding["margin"]))
 		var area := mobile_hud_metrics.content_rect
@@ -665,9 +677,41 @@ func _on_restart_pressed() -> void:
 ## Só uma nova partida reabre o resultado. Anúncios de início no barramento
 ## podem se repetir e não concedem outra oportunidade de crédito.
 func _begin_round() -> void:
+	_round_serial += 1
 	_result_reported = false
+	if is_instance_valid(_restart_dialog):
+		_restart_dialog.hide()
 	if WalletService != null:
 		WalletService.begin_game(self)
+
+
+## Uma espera, animação ou busca de IA pertence à partida que a iniciou.
+func _same_round(round_id: int) -> bool:
+	return is_inside_tree() and round_id == _round_serial
+
+
+func _confirm_restart(action: Callable) -> void:
+	if is_instance_valid(_restart_dialog) and _restart_dialog.visible:
+		return
+	var round_id := _round_serial
+	var dialog := ConfirmationDialog.new()
+	_restart_dialog = dialog
+	dialog.title = tr("BTN_RESET")
+	dialog.dialog_text = tr("RESTART_DISCARD_PROGRESS")
+	dialog.ok_button_text = tr("BTN_RESET")
+	dialog.cancel_button_text = tr("BTN_CANCEL")
+	dialog.dialog_hide_on_ok = true
+	dialog.confirmed.connect(func():
+		if _same_round(round_id) and action.is_valid():
+			action.call()
+	)
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free()
+	)
+	add_child(dialog)
+	dialog.popup_centered()
+	dialog.get_cancel_button().grab_focus()
 
 
 func restart_game() -> void:
@@ -793,8 +837,9 @@ func difficulty_suffix() -> String:
 
 ## Revela o modal de resultado com o fade que os jogos 2D repetiam.
 func reveal_result_modal(modal: Control, delay: float = 0.6) -> void:
+	var round_id := _round_serial
 	await get_tree().create_timer(delay).timeout
-	if not is_instance_valid(modal):
+	if not _same_round(round_id) or not is_instance_valid(modal):
 		return
 	modal.visible = true
 	modal.modulate.a = 0.0

@@ -22,6 +22,15 @@ static func can_place_on_tableau(card: Card, tableau_pile) -> bool:
 		return false
 	return (card.value == top.value - 1) and (card.color_type != top.color_type)
 
+static func can_move_run(pile: CardPile, start: int) -> bool:
+	if start < 0 or start >= pile.size():
+		return false
+	for i in range(start, pile.size()):
+		var card := pile.get_card(i)
+		if not card.is_face_up or (i > start and not can_add_to_tableau(card, pile.get_card(i - 1))):
+			return false
+	return true
+
 static func can_add_to_foundation(card: Card, target_suit: Card.Suit, top_foundation_card: Card) -> bool:
 	if card == null: return false
 	if card.suit != target_suit:

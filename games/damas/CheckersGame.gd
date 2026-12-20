@@ -45,8 +45,7 @@ func _ready() -> void:
 	btn_restart = game_shell.btn_restart
 	game_shell.restart_requested.connect(_on_btn_restart_pressed)
 	ai_level = DifficultyManager.get_level(game_id)
-	env_3d.apply_theme(_build_theme())
-	board_3d.setup_board(CheckersRules.ROWS, CheckersRules.COLS, 0.75, "wood_checkered")
+	board_3d.setup_walnut_table(env_3d)
 	# O botao de modo entra ANTES do enquadramento: ele e HUD ancorada no topo,
 	# `measure_hud_bands()` o mede, e o tabuleiro desce o suficiente para nao
 	# ficar por baixo dele. Montado depois, a mesa era enquadrada sem saber que
@@ -79,26 +78,6 @@ func _setup_picker() -> void:
 	picker.drag_started.connect(_on_peca_pega)
 	picker.drag_moved.connect(_on_peca_movida)
 	picker.drag_ended.connect(_on_peca_solta)
-
-## Damas de salao: tabuleiro de bordo e nogueira sobre couro, luz de abajur.
-##
-## O renderer movel nao tem SSAO nem reflexo em tela, entao o marfim precisa de
-## mais luz de preenchimento e contraluz para nao fundir com o couro escuro.
-## Os valores abaixo foram calibrados para o iPhone 11 (Tier.MEDIUM).
-func _build_theme() -> GameTheme3D:
-	var theme := GameTheme3D.parlour_walnut()
-	theme.surface = &"leather"
-	theme.surface_color = Color(0.21, 0.13, 0.10)
-	theme.accent = Color(0.95, 0.78, 0.30)
-	# Mais luz de preenchimento: o marfim precisa de 0.52 no fill para se separar
-	# do couro escuro no renderer movel (sem SSAO). O parlour_walnut base usa 0.32.
-	theme.fill_energy = 0.52
-	# Contraluz mais forte: a borda brilhante e o que diferencia a peca escura
-	# do fundo -- sem ela a obsidiana fica chapada no couro.
-	theme.rim_energy = 0.75
-	# Ambient mais alto: com 0.56 do preset as sombras ficam pretas no mobile.
-	theme.ambient_energy = 0.72
-	return theme
 
 func _start_new_game() -> void:
 	game_over = false
@@ -314,6 +293,7 @@ func _execute_player_move(from_pos: Vector2i, move_dict: Dictionary) -> void:
 	_check_game_end_or_ai_turn()
 
 func _check_game_end_or_ai_turn() -> void:
+	var round_id := _round_serial
 	_update_score()
 	var winner := CheckersRules.check_game_over(grid_data)
 	if winner != 0:
@@ -340,6 +320,8 @@ func _check_game_end_or_ai_turn() -> void:
 		CheckersAI.pensar_em_tarefa.bind(grid_data.clone(), -1, ai_level, saida))
 
 	await get_tree().create_timer(0.6).timeout
+	if not _same_round(round_id):
+		return
 	# A arvore fica guardada antes do laco: quando o jogador sai da cena com a
 	# busca em andamento, `get_tree()` passa a devolver `null` no quadro
 	# seguinte, e `await null.process_frame` estoura. A tarefa nao segura
@@ -350,6 +332,8 @@ func _check_game_end_or_ai_turn() -> void:
 			break
 		await arvore.process_frame
 	WorkerThreadPool.wait_for_task_completion(tarefa)
+	if not _same_round(round_id):
+		return
 
 	if not is_inside_tree() or game_over:
 		return
@@ -361,6 +345,7 @@ func _check_game_end_or_ai_turn() -> void:
 ## sozinha pegando `further[0]`, a primeira da lista, e desmanchava a linha que
 ## a busca tinha calculado.
 func _play_ai_turn(turno: Dictionary) -> void:
+	var round_id := _round_serial
 	if turno.is_empty():
 		_end_game(1)
 		return
@@ -374,6 +359,8 @@ func _play_ai_turn(turno: Dictionary) -> void:
 	for i in range(turno["hops"].size()):
 		if i > 0:
 			await get_tree().create_timer(0.4).timeout
+			if not _same_round(round_id):
+				return
 			if not is_inside_tree():
 				return
 		var hop: Dictionary = turno["hops"][i]

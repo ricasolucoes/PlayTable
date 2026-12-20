@@ -119,6 +119,7 @@ func button(text: String, action: Callable, main: bool = false) -> Button:
 		b.add_theme_stylebox_override("normal", fill)
 		b.add_theme_color_override("font_color", Color("182533"))
 	if action.is_valid():
+		(b as JogosTapButton).tap_group = self
 		SOCIAL_UI.connect_action(b, action)
 	return b
 

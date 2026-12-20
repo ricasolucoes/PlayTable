@@ -274,7 +274,9 @@ func test_afundar_um_navio_inimigo_revela_o_casco_inteiro() -> void:
 			navio["hits"] = int(navio["hits"]) + 1
 	jogo.is_player_turn = true
 	jogo._on_radar_cell_clicked(ultima.x, ultima.y)
-	await wait_process_frames(1)
+	if not Quality3D.reduced_motion():
+		assert_eq(jogo._radar_wrecks.get_child_count(), 0, "o casco fica oculto durante o voo")
+	await wait_until(func(): return jogo._radar_wrecks.get_child_count() > 0, 1.0)
 	assert_true(navio["sunk"], "o navio afundou")
 	assert_gt(jogo._radar_wrecks.get_child_count(), 0, "o casco aparece no mapa de ataque")
 
@@ -407,6 +409,28 @@ func _arrastar(de: Vector2, ate: Vector2) -> void:
 	solta.global_position = ate
 	get_viewport().push_input(solta, true)
 	await wait_physics_frames(1)
+
+
+func test_arrastar_da_ficha_da_frota_ate_a_borda_do_mapa() -> void:
+	var jogo := await _montar(BATALHA_NAVAL)
+	var board: Board3D = jogo.fleet_board
+	var destino := _na_tela(jogo, board.to_global(board.get_cell_position_3d(0, 9)))
+	# O painel do GUT cobre o último botão no canto inferior direito.
+	await _arrastar(jogo._fichas[1].get_global_rect().get_center(), destino)
+	assert_eq(jogo.player_ships.size(), 1)
+	assert_eq(jogo.player_grid.count_matching(1), 4)
+	assert_eq(jogo.player_grid.get_cell(0, 9), 1, "o encouraçado chega a A10")
+
+
+func test_arrastar_a_mira_da_batalha_so_atira_onde_o_dedo_sobe() -> void:
+	var jogo := await _batalha_naval_em_combate()
+	var board: Board3D = jogo.radar_board
+	var de := _na_tela(jogo, board.to_global(board.get_cell_position_3d(1, 4)))
+	var ate := _na_tela(jogo, board.to_global(board.get_cell_position_3d(7, 8)))
+	await _arrastar(de, ate)
+	assert_true(jogo.ai_grid.get_cell(1, 4) in [0, 1])
+	assert_true(jogo.ai_grid.get_cell(7, 8) in [2, 3])
+	assert_eq(jogo._radar_marks.get_child_count(), 1)
 
 
 func test_arrastar_a_esfera_do_resta_um_pelo_viewport_executa_o_salto() -> void:

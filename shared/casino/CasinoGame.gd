@@ -17,6 +17,7 @@ var _cards := false
 var _placements: Array[Dictionary] = []
 var _last := {}
 var _chip := WalletService.MIN_CHIP
+@onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
 var _margin: MarginContainer
 var _chips: GridContainer
 var _layout_row: HBoxContainer
@@ -36,6 +37,7 @@ var _other: Button
 
 
 func _ready() -> void:
+	add_child(_drag)
 	game_id = GameCatalog.id_from_scene_path(scene_file_path)
 	_config = WalletService.game_config(game_id)
 	if not WalletService.can_play() or _config.is_empty():
@@ -158,10 +160,13 @@ func _build_controls(column: VBoxContainer) -> void:
 	strip.follow_focus = true
 	column.add_child(strip)
 	strip.add_child(_chips)
+	_drag.tapped.connect(_choose)
+	_drag.dropped.connect(_drop_chip)
 	for amount: int in Chip.Table.CHIP_COLORS:
 		var chip := Chip.new(amount)
 		chip.custom_minimum_size = Vector2.ONE * UIKit.TOQUE_MIN
 		UI.connect_action(chip, _choose.bind(amount))
+		_drag.bind_source(chip, amount, strip)
 		_chips.add_child(UIKit.rolavel(chip))
 	var actions := UIKit.hbox(8)
 	column.add_child(actions)
@@ -183,6 +188,7 @@ func _build_controls(column: VBoxContainer) -> void:
 
 func _build_primary(actions: HBoxContainer) -> void:
 	_submit = button("Submit", tr(action_key), _play)
+	(_submit as JogosTapButton).tap_group = self
 	var primary := StyleBoxFlat.new()
 	primary.bg_color = UIKit.OURO
 	primary.set_corner_radius_all(UIKit.RADIUS_BUTTON)
@@ -208,6 +214,20 @@ func _valid() -> bool:
 	if locked or not WalletService.can_play() or total < _config.minimum or total > WalletService.balance():
 		return false
 	return not board.has_method("picks") or not _picks().is_empty()
+
+
+func _drop_chip(amount: int, point: Vector2) -> void:
+	if locked or has_node("CasinoPanel") or not WalletService.can_play() or amount > WalletService.balance():
+		return
+	if not board.get_parent().get_global_rect().has_point(point):
+		return
+	if _cards:
+		var key: String = board.bet_at(point)
+		if not key.is_empty() and _stake() + amount <= WalletService.balance():
+			_chip = amount
+			place(key)
+	elif board.get_global_rect().has_point(point):
+		_choose(amount)
 
 
 func _choose(amount: int) -> void:
@@ -327,6 +347,7 @@ func _play() -> void:
 	if not _submit or not _valid() or has_node("CasinoPanel"):
 		return
 	locked = true
+	_drag.cancel()
 	_message.text = tr("CASINO_PROCESSING")
 	_refresh()
 	var receipt := await WalletService.play_round(game_id, bets, _picks())

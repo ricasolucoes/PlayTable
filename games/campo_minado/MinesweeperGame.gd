@@ -201,7 +201,7 @@ func _on_cell_clicked(r: int, c: int) -> void:
 		first_click = false
 		MinesweeperRules.generate_mines(grid_data, r, c, total_minas)
 		game_timer.start()
-		set_status(tr("MINESWEEPER_CLEARED"))
+		set_status(tr("MINESWEEPER_MODE_DIG"))
 		
 	if cell["is_mine"]:
 		_trigger_game_over(r, c)
@@ -323,4 +323,7 @@ func _on_btn_mode_pressed() -> void:
 		btn_mode.self_modulate = Color(0.4, 0.7, 0.95)
 
 func _on_btn_smiley_pressed() -> void:
+	if not game_over and (not first_click or not flags_3d.is_empty()):
+		_confirm_restart(restart_game)
+		return
 	restart_game()

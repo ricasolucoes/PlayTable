@@ -1,44 +1,19 @@
 extends BaseGame
 
-## BattleshipGame: Batalha Naval 3D com os dois mapas na mesa ao mesmo tempo.
-##
-## Antes havia UM tabuleiro e duas abas -- "Radar" e "Frota Aliada" -- que
-## redesenhavam o mesmo tabuleiro com conteudo diferente. Batalha naval e um
-## jogo de comparar dois mapas: escondendo um deles atras de um botao, o jogador
-## nunca via o tiro que levou junto do tiro que deu. Agora os dois mapas ficam
-## na mesa, o de ataque grande em cima e a frota aliada menor embaixo.
-
-## Tamanho da casa em cada mapa. O de ataque recebe o toque, entao precisa de
-## casa grande; o da frota so e consultado -- mas e consultado: e nele que o
-## jogador ve o tiro que levou, e com 0,33 a casa saia com ~33 px e o pino da
-## IA era um ponto. Os dois mapas empilhados sao mais fundos que largos, entao
-## em retrato e a ALTURA que manda no enquadramento: cada decimo que a frota
-## ganha e um decimo que o radar perde. 0,56 e 0,40 e o ponto em que o pino da
-## frota se le sem o radar cair abaixo de ~50 px.
+## Os dois mapas usam a mesma orientação. O radar ganha a maior área
+## de toque na batalha, e só a frota aparece durante a preparação.
+const SeaBoard := preload("res://games/batalha_naval/SeaBoard.gd")
+const NavalHUD := preload("res://games/batalha_naval/NavalHUD.gd")
+const ShipBadge := preload("res://games/batalha_naval/ShipBadge.gd")
+const NavalHull := preload("res://games/batalha_naval/NavalHull.gd")
+const NavalAudio := preload("res://games/batalha_naval/NavalAudio.gd")
+const NavalShot := preload("res://games/batalha_naval/NavalShot.gd")
 const RADAR_CELL := 0.56
 const FLEET_CELL := 0.40
-const GRID := 10
-
-## Folga entre os dois mapas: cabe o rotulo do de baixo.
-const BOARD_GAP := 0.5
-
-## Altura do casco sobre a casa.
-const HULL_HEIGHT := 0.22
-
-## Ate onde a camera pode inclinar no posicionamento. O tabuleiro sozinho e
-## quadrado e a tela e de retrato: sem levantar o teto do tema, sobra um terco
-## da altura util em branco.
-const TETO_POSICIONANDO := 84.0
-
-## Nome do asset gerado de cada classe (`tools/art/batalha_naval.json`): a
-## silhueta vista de cima que se deita sobre o conves do casco procedural.
-const ART_NAVIOS := {
-	"SHIP_CARRIER": "encouracado",
-	"SHIP_BATTLESHIP": "couracado",
-	"SHIP_CRUISER": "cruzador",
-	"SHIP_SUBMARINE": "submarino",
-	"SHIP_DESTROYER": "destroier",
-}
+const GRID := BattleshipRules.GRID_SIZE
+const OFF := Vector2i(-1, -1)
+const HULL_HEIGHT := 0.046
+const TILT := 87.0
 
 var player_grid: Grid2D
 var ai_grid: Grid2D
@@ -62,10 +37,7 @@ var _vertical: bool = false
 ## Preview da casa sob o dedo/ponteiro durante o posicionamento.
 var _preview: Array = []
 
-## O casco fantasma da previa: o navio que vai cair, translucido, no lugar em
-## que vai cair. Antes a previa era so o tom das casas -- verde ou vermelho --,
-## e o jogador so via a FORMA do navio depois de solta-lo.
-var _fantasma: MeshInstance3D
+var _fantasma: NavalHull
 var _fleet_ghost: Node3D
 
 ## O gesto de posicionar, do aperto ao soltar.
@@ -86,16 +58,16 @@ var _pegou_no_aperto := false
 ## nasce onde o dedo ja esta.
 var _ultima_casa := Vector2i(-1, -1)
 
-## Os rotulos dos dois mapas. Guardados porque saem de cena no posicionamento:
-## la a camera desce sobre a frota, e um rotulo de tamanho fixo em unidades de
-## mundo viraria uma faixa atravessada na tela.
-var _caption_radar: Label3D
-var _caption_fleet: Label3D
-
-
-## O retangulo que a camera enquadra. Guardado porque a barra de posicionar
-## some quando a batalha comeca, e a faixa util cresce com ela.
-var _conteudo_da_mesa: Vector2 = Vector2.ZERO
+var _hud := NavalHUD.new()
+var _wide := false
+var _aiming := false
+var _audio := NavalAudio.new()
+var _grab_offset := Vector2i.ZERO
+var _lifted: Dictionary = {}
+var _tray_index := -1
+var _touch_index := -1
+var _dragging_from_tray := false
+var _response: Tween
 
 @onready var setup_bar: VBoxContainer = $SetupBar
 @onready var frota_bar: HBoxContainer = $SetupBar/Frota
@@ -108,7 +80,7 @@ var _conteudo_da_mesa: Vector2 = Vector2.ZERO
 ## na mao e o que falta -- e o tamanho de cada um, em quadradinhos, que e a
 ## informacao que ele realmente usa para escolher onde esconder.
 var _fichas: Array[Button] = []
-var _pips: Array = []                     # indice do navio -> Array[ColorRect]
+var _badges: Array[ShipBadge] = []
 
 ## Degrau de 1 a 10 do DifficultyManager. Vira a chance de a IA largar o mapa
 ## de densidade e sortear casa.
@@ -118,8 +90,8 @@ var ai_level: int = DifficultyManager.DEFAULT_LEVEL
 ## Ela nunca le `player_grid`.
 var ai_memoria: Dictionary = {}
 
-@onready var radar_board: Board3D = $Board3D
-@onready var fleet_board: Board3D = $FleetBoard
+@onready var radar_board: SeaBoard = $Board3D
+@onready var fleet_board: SeaBoard = $FleetBoard
 @onready var game_shell: GameShell = $GameShell
 @onready var level_label: Label = game_shell.level_label
 
@@ -136,12 +108,42 @@ func _ready() -> void:
 	status_label = game_shell.status_label
 	btn_restart = game_shell.btn_restart
 	game_shell.restart_requested.connect(_on_btn_restart_pressed)
-	env_3d.apply_theme(GameTheme3D.steel_blue())
-	ai_level = DifficultyManager.get_level(game_id)
-
+	var sea_theme := GameTheme3D.steel_blue()
+	sea_theme.camera_tilt = TILT
+	sea_theme.camera_max_tilt = TILT
+	sea_theme.glow_strength = 0.14
+	env_3d.apply_theme(sea_theme)
+	env_3d.camera.fov = 20.0
+	env_3d.camera.margin = 1.022
+	env_3d.table_felt.material_override = SeaBoard.flat_material(Color("081e31"))
+	env_3d.table_top.material_override = env_3d.table_felt.material_override
+	# O cartão já oferece reinício. A barra só volta se ele for dispensado.
+	var actions := game_shell.get_node("ActionRail")
+	actions.set_meta("collapse_when_hidden", true)
+	result_panel.dismissed.connect(func() -> void:
+		if game_over:
+			actions.show()
+			_enquadrar_a_fase()
+	)
+	# A primeira medição da barra pode acontecer antes de a janela receber
+	# a largura final. Reabre o espaço do título após o primeiro layout.
+	var row := top_bar.get_node("Linha") as HBoxContainer
+	row.add_theme_constant_override("separation", 8)
+	row.get_node("BtnBack").custom_minimum_size.x = 124.0
+	row.get_node("Placar").add_theme_constant_override("separation", 6)
+	row.get_node("Titulo").show.call_deferred()
+	for button in [row.get_node("BtnBack"), row.get_node("BtnRules")]:
+		NavalHUD.style(button, Color("133650"), Color("32627c"), UIKit.TEXTO)
+	level_label.add_theme_color_override("font_color", Color("9fc2d7"))
+	for label in [level_label, status_label]:
+		label.add_theme_constant_override("outline_size", 0)
+		label.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
 	radar_board.setup_board(GRID, GRID, RADAR_CELL, "ocean_radar")
 	fleet_board.setup_board(GRID, GRID, FLEET_CELL, "ocean_radar")
-	_place_boards()
+	add_child(_hud)
+	add_child(_audio)
+	env_3d.framing_changed.connect(_on_framed)
+	get_viewport().size_changed.connect(_enquadrar_a_fase)
 
 	_radar_marks = _child_root(radar_board, "Marks")
 	_radar_wrecks = _child_root(radar_board, "Wrecks")
@@ -151,97 +153,67 @@ func _ready() -> void:
 
 	_montar_fichas_da_frota()
 
-	# O toque entra pelo proprio tabuleiro: a casa tocada e a casa desenhada.
-	radar_board.cell_clicked.connect(_on_radar_cell_clicked)
+	# Arrastar no radar corrige a mira antes de confirmar o disparo.
+	radar_board.cell_clicked.connect(_begin_aim)
+	radar_board.cell_hovered.connect(_aim)
+	radar_board.cell_released.connect(_release_aim)
+	radar_board.picker.mouse_exited.connect(func() -> void:
+		if not _aiming:
+			_clear_aim()
+	)
 	fleet_board.cell_clicked.connect(_on_fleet_cell_clicked)
-	# No computador o ponteiro passeia antes de clicar, e o navio acompanha; no
-	# telefone o `emulate_mouse_from_touch` faz o dedo arrastando gerar o mesmo
-	# movimento, entao arrastar tambem mostra onde o navio vai cair.
 	fleet_board.cell_hovered.connect(_on_fleet_cell_hovered)
-	# O navio cai onde o dedo SOBE, e nao onde ele desceu: e isso que faz o
-	# arrasto valer alguma coisa aqui.
 	fleet_board.cell_released.connect(_on_fleet_cell_released)
-
+	fleet_board.picker.mouse_exited.connect(func() -> void:
+		if _celula_aperto == OFF and not _dragging_from_tray:
+			_clear_preview()
+	)
+	get_window().focus_exited.connect(_cancel_gesture)
 	_start_new_game()
+	# A preparação já faz parte da partida. BaseGame anuncia cada reinício.
+	begin_match("solo")
 
 
-## Empilha os dois mapas na mesa e enquadra os dois juntos.
-##
-## A camera do PlayTable so precisa saber o retangulo que tem de caber; quando a
-## largura manda -- e em retrato manda sempre -- ela mesma inclina mais para
-## aproveitar a altura que sobraria. E o que faz os dois mapas caberem sem que
-## nenhum deles vire um selo.
-func _place_boards() -> void:
-	var radar_size := radar_board.content_size()
-	var fleet_size := fleet_board.content_size()
-	var total_depth: float = radar_size.y + BOARD_GAP + fleet_size.y
-
-	var z0: float = -total_depth * 0.5
-	radar_board.position = Vector3(0.0, 0.0, z0 + radar_size.y * 0.5)
-	fleet_board.position = Vector3(0.0, 0.0, z0 + radar_size.y + BOARD_GAP + fleet_size.y * 0.5)
-
-	_caption_radar = _board_caption(radar_board, tr("BATTLESHIP_ENEMY_FLEET"),
-		Color(1.0, 0.47, 0.38), radar_size)
-	_caption_fleet = _board_caption(fleet_board, tr("BATTLESHIP_YOUR_FLEET"),
-		Color(0.52, 0.86, 1.0), fleet_size)
-
-	# A HUD ocupa os 230 px de cima; a camera enquadra a faixa que sobra.
-	_conteudo_da_mesa = Vector2(maxf(radar_size.x, fleet_size.x) + 0.45, total_depth + 0.45)
-	_enquadrar_a_fase()
-
-
-## Enquadra o que a fase pede.
-##
-## No posicionamento o mapa de ataque nao serve para nada: ele esta vazio, nao
-## aceita toque e ainda assim ficava com metade da tela enquanto o jogador
-## tentava acertar casas de ~34 px no mapa de baixo -- justo a fase em que a
-## precisao do dedo mais importa. Fora de cena, a frota fica com a tela toda e
-## a casa quase dobra de tamanho. Na batalha os dois voltam, porque ai o jogo e
-## comparar um mapa com o outro.
 func _enquadrar_a_fase() -> void:
-	var posicionando := fase == Fase.POSICIONANDO
-	radar_board.visible = not posicionando
-	if _caption_radar != null:
-		_caption_radar.visible = not posicionando
-	# O rotulo tem tamanho fixo em unidades de mundo: com a camera em cima da
-	# frota ele viraria uma faixa atravessada na tela.
-	if _caption_fleet != null:
-		_caption_fleet.visible = not posicionando
+	var setup := fase == Fase.POSICIONANDO
+	radar_board.visible = not setup
+	_hud.visible = not setup
+	if setup:
+		fleet_board.scale = Vector3.ONE
+		fleet_board.position = Vector3.ZERO
+		fit_table(fleet_board.content_size(), Vector3.ZERO, TILT)
+		return
 
-	if posicionando:
-		# Sem os rotulos na mesa nao ha o que caber em volta do tabuleiro: a
-		# folga cai para o minimo que separa a borda da tela.
-		#
-		# E o tabuleiro sozinho e QUADRADO: num telefone em retrato o quadrado
-		# cabe pela largura e deixa a altura sobrando. A saida e a que a camera
-		# ja preve -- inclinar mais --, so que o teto de 74 graus do tema serve
-		# a uma mesa com pecas de pe. Uma grade de batalha naval aceita quase de
-		# cima, e e olhando de cima que se compara linha com coluna.
-		fit_table(fleet_board.content_size() + Vector2(0.12, 0.12),
-			fleet_board.position, TETO_POSICIONANDO)
-	elif _conteudo_da_mesa != Vector2.ZERO:
-		# Na batalha os dois mapas empilhados ja sao mais fundos que largos: a
-		# profundidade manda, e o teto do tema basta.
-		fit_table(_conteudo_da_mesa)
+	var viewport := get_viewport_rect().size
+	var bands := measure_hud_bands()
+	var available := maxf(viewport.y - bands.x - bands.y, viewport.y * 0.35)
+	_wide = viewport.x > available * 1.06
+	var radar := radar_board.content_size().x
+	var columns := viewport.x / available > 2.0
+	var allied := radar * (0.94 if columns else (0.65 if _wide else 0.56))
+	fleet_board.scale = Vector3.ONE * allied / fleet_board.content_size().x
+	# Converte a altura das legendas em unidades da mesa antes de enquadrar.
+	var header := _hud.caption_height()
+	var area: Vector2
+	if _wide:
+		var width := radar + 0.32 + allied + (radar * 0.57 if columns else 0.0)
+		var gap := header / maxf(1.0, minf(viewport.x / width, (available - header) / radar))
+		area = Vector2(width, radar + gap)
+		radar_board.position = Vector3((radar - area.x) * 0.5, 0, gap * 0.5)
+		fleet_board.position = Vector3(radar + 0.32 + (allied - width) * 0.5, 0, gap + (allied - area.y) * 0.5)
+	else:
+		var gap := header / maxf(1.0, minf(viewport.x / radar, (available - 2 * header) / (radar + allied)))
+		area = Vector2(radar, radar + allied + gap * 2.0)
+		radar_board.position = Vector3(0, 0, -allied * 0.5)
+		fleet_board.position = Vector3((allied - radar) * 0.5, 0, (area.y - allied) * 0.5)
+	fit_table(area, Vector3.ZERO, TILT)
 
 
-func _board_caption(board: Board3D, text: String, color: Color, board_size: Vector2) -> Label3D:
-	var lbl := Label3D.new()
-	lbl.text = text
-	lbl.font_size = 64
-	# O rotulo do mapa menor nao pode encolher junto com o mapa: ele e lido na
-	# mesma tela, a mesma distancia. Por isso o tamanho e fixo em unidades de
-	# mundo, e nao proporcional ao tabuleiro.
-	lbl.pixel_size = 0.0042
-	lbl.modulate = color
-	lbl.outline_size = 12
-	lbl.outline_modulate = Color(0, 0, 0, 0.8)
-	lbl.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	lbl.shaded = false
-	lbl.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	lbl.position = Vector3(0.0, 0.02, -board_size.y * 0.5 - 0.26)
-	board.add_child(lbl)
-	return lbl
+func _on_framed(_area: Vector2) -> void:
+	fleet_board.align_water()
+	if radar_board.visible:
+		radar_board.align_water()
+		_hud.arrange(env_3d.camera, radar_board, fleet_board, _wide)
 
 
 func _child_root(parent: Node3D, name_: String) -> Node3D:
@@ -251,12 +223,18 @@ func _child_root(parent: Node3D, name_: String) -> Node3D:
 	return node
 
 
-## Carimbo da partida corrente. O turno da IA e agendado por `await`, e sem esta
-## marca a jogada de uma partida antiga caia sobre o tabuleiro da nova.
-var _geracao: int = 0
-
 func _start_new_game() -> void:
-	_geracao += 1
+	game_shell.get_node("ActionRail").hide()
+	if _response:
+		_response.kill()
+	_audio.stop()
+	_hud.reset()
+	_aiming = false
+	_vertical = false
+	_end_drag()
+	for board in [fleet_board, radar_board]:
+		board.aim(OFF)
+		board.mark_last(OFF)
 	game_over = false
 	is_player_turn = true
 	btn_restart.hide()
@@ -279,51 +257,16 @@ func _start_new_game() -> void:
 	fase = Fase.POSICIONANDO
 	_navio_atual = 0
 	_preview = []
-	_celula_aperto = Vector2i(-1, -1)
-	_ultima_casa = Vector2i(-1, -1)
-	_pegou_no_aperto = false
+	_ultima_casa = OFF
 	_limpar_fantasma()
 	setup_bar.visible = true
-	_enquadrar_a_fase()
-	_pintar_botao_de_giro()
-	_update_fleet_status_labels()
 	_anunciar_posicionamento()
+	_enquadrar_a_fase()
 
 
 # ---------------------------------------------------------------------------
 # Desenho
 # ---------------------------------------------------------------------------
-
-## Crava o pino na coordenada. Ele cai de cima e assenta com um recuo curto;
-## o de acerto ainda pulsa uma vez.
-func _spawn_peg(board: Board3D, root: Node3D, r: int, c: int, is_hit: bool) -> void:
-	var scale_ref: float = board.cell_size / RADAR_CELL
-	var peg := MeshInstance3D.new()
-	peg.mesh = MeshBuilder3D.create_peg_pin(0.35 * scale_ref, 0.1 * scale_ref)
-	var target := board.get_cell_position_3d(r, c, 0.18 * scale_ref)
-	peg.position = target
-	if is_hit:
-		peg.material_override = MaterialFactory3D.get_glow(Color(1.0, 0.25, 0.1), 2.5)
-	else:
-		peg.material_override = MaterialFactory3D.get_silver()
-	root.add_child(peg)
-
-	var d := Quality3D.duration(Tokens3D.DUR_NORMAL)
-	if d <= 0.0:
-		return
-	peg.position = target + Vector3(0.0, 0.6, 0.0)
-	peg.scale = Vector3(0.6, 0.6, 0.6)
-	var tw := peg.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(peg, "position", target, d) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(peg, "scale", Vector3.ONE, d) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if is_hit:
-		var pulso := Quality3D.duration(Tokens3D.DUR_FAST)
-		tw.chain().tween_property(peg, "scale", Vector3(1.3, 1.3, 1.3), pulso * 0.5)
-		tw.chain().tween_property(peg, "scale", Vector3.ONE, pulso * 0.5)
-
 
 ## Geometria do casco a partir das casas que o navio ocupa.
 ## Devolve `{size, center}` em coordenadas locais do tabuleiro.
@@ -334,20 +277,17 @@ func _hull_geometry(board: Board3D, ship: Dictionary) -> Dictionary:
 	var is_vert: bool = primeira.x != ultima.x
 	var cell := board.cell_size
 	var ao_longo: float = float(cells.size()) * cell * 0.92
-	# A boca do casco: 74% da casa. Abaixo disso o navio vira um risco visto de
-	# cima -- e no posicionamento a camera olha quase de cima --, e acima ele
-	# encosta no navio da fileira vizinha e some a folga que separa um do outro.
-	var atraves: float = cell * 0.74
+	var atraves := cell * 0.8
 	var a := board.get_cell_position_3d(primeira.x, primeira.y, 0.0)
 	var b := board.get_cell_position_3d(ultima.x, ultima.y, 0.0)
 	var center := (a + b) * 0.5
 	var height: float = HULL_HEIGHT * (cell / RADAR_CELL)
-	center.y = Tokens3D.TILE_THICKNESS + height * 0.5
+	center.y = Tokens3D.TILE_THICKNESS + 0.006
 	return {
 		"size": Vector3(atraves if is_vert else ao_longo, height, ao_longo if is_vert else atraves),
 		"center": center,
 		"length": ao_longo,
-		"beam": atraves,
+		"cell": cell,
 		"height": height,
 		# O casco e modelado com a proa em +X; navio vertical no tabuleiro so
 		# precisa girar 90 graus em Y.
@@ -355,172 +295,36 @@ func _hull_geometry(board: Board3D, ship: Dictionary) -> Dictionary:
 	}
 
 
-## O casco em si, ja com a silhueta e a rotacao certas.
-##
-## Os cinco navios eram a MESMA caixa retangular, mudando so o comprimento:
-## porta-avioes e destroier ficavam indistinguiveis, e nada aquilo parecia um
-## navio. Mesma quantidade de geometria, agora com proa afilada e torre.
-func _montar_casco(geo: Dictionary, material: StandardMaterial3D, ship_name: String = "") -> MeshInstance3D:
-	var no := MeshInstance3D.new()
-	no.mesh = MeshBuilder3D.ship_hull(
-		float(geo["length"]), float(geo["beam"]), float(geo["height"]))
-	no.material_override = material
-	no.rotation.y = float(geo["yaw"])
-	_deitar_arte_no_conves(no, geo, ship_name)
-	return no
-
-
-## A arte gerada da classe, deitada sobre o conves. O casco continua sendo a
-## malha -- e ela que da a sombra, a borda e o destroco --; a imagem so entra
-## por cima quando o PNG existe em `shared/assets/batalha_naval/`.
-##
-## O sprite fica no espaco do casco, entao herda o `yaw`: a proa da imagem
-## aponta para +X como a proa da malha, e o navio vertical gira os dois juntos.
-func _deitar_arte_no_conves(casco: MeshInstance3D, geo: Dictionary, ship_name: String) -> void:
-	var chave: String = str(ART_NAVIOS.get(ship_name, ""))
-	if chave == "":
-		return
-	var tex: Texture2D = AssetCatalog.get_game_art("batalha_naval", chave)
-	if tex == null:
-		return
-
-	# So o pedaco desenhado do PNG entra: o gerador entrega o navio centrado num
-	# quadrado com ~74% de transparencia em volta, e escalar pelo QUADRADO fazia
-	# o desenho sair na medida do lado maior.
-	var recorte := _recorte_desenhado(chave, tex)
-	if recorte.size.x <= 0.0 or recorte.size.y <= 0.0:
-		return
-
-	var sprite := Sprite3D.new()
-	sprite.texture = tex
-	sprite.region_enabled = true
-	sprite.region_rect = recorte
-	sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	sprite.shaded = true
-
-	# Tres sprites foram gerados com a proa para cima. Girar no plano local
-	# alinha o comprimento da imagem ao +X do casco, sem alterar a malha.
-	var de_pe := chave in ["couracado", "cruzador", "destroier"]
-	var giro := 90.0 if de_pe else 0.0
-	# Pixels do desenho ao longo do casco e atravessados nele, ja considerando
-	# o giro: o lado longo do desenho e o comprimento do navio.
-	var px_ao_longo: float = recorte.size.y if de_pe else recorte.size.x
-	var px_atraves: float = recorte.size.x if de_pe else recorte.size.y
-
-	sprite.pixel_size = float(geo["length"]) / maxf(px_ao_longo, 1.0)
-	sprite.rotation_degrees = Vector3(-90.0, giro, 0.0)
-	sprite.position = Vector3(0.0, float(geo["height"]) * 0.5 + 0.012, 0.0)
-
-	# O desenho vem numa proporcao de ~3,8:1, sempre a mesma; o casco vai de 3:1
-	# (Destroier, duas casas) a 7,4:1 (Porta-Avioes, cinco). Sem estreitar, o
-	# porta-avioes saia com o DOBRO da boca do casco: ele encobria a fileira
-	# vizinha e mentia sobre a propria pegada -- e a pegada e o jogo inteiro
-	# numa batalha naval. Estreitar so o eixo transversal mantem o comprimento.
-	var boca_desenhada: float = px_atraves * sprite.pixel_size
-	var aperto: float = float(geo["beam"]) * 0.96 / maxf(boca_desenhada, 0.0001)
-	if de_pe:
-		sprite.scale = Vector3(minf(aperto, 1.0), 1.0, 1.0)
-	else:
-		sprite.scale = Vector3(1.0, minf(aperto, 1.0), 1.0)
-
-	casco.add_child(sprite)
-
-
-## Onde o navio esta desenhado dentro do PNG, em pixels.
-##
-## Medido uma vez por arquivo: `get_image()` desce a textura para a CPU, e cada
-## partida monta ate dez cascos com os mesmos cinco PNGs. Ler do arquivo em vez
-## de anotar as medidas a mao e o que faz a arte poder ser regerada sem que
-## ninguem lembre de acertar numeros no codigo.
-static var _recorte_por_arte: Dictionary = {}
-
-static func _recorte_desenhado(chave: String, tex: Texture2D) -> Rect2:
-	if _recorte_por_arte.has(chave):
-		return _recorte_por_arte[chave]
-	var caixa := Rect2(Vector2.ZERO, Vector2(tex.get_width(), tex.get_height()))
-	var img := tex.get_image()
-	if img != null:
-		if img.is_compressed():
-			img.decompress()
-		var usado := img.get_used_rect()
-		if usado.size.x > 0 and usado.size.y > 0:
-			caixa = Rect2(usado.position, usado.size)
-	_recorte_por_arte[chave] = caixa
-	return caixa
-
-
-func _render_player_hull(ship: Dictionary, index: int) -> void:
-	if (ship["cells"] as Array).is_empty():
-		return
-	var geo := _hull_geometry(fleet_board, ship)
-	var hull := _montar_casco(geo, MaterialFactory3D.get_plastic(Color(0.78, 0.81, 0.84), true),
-		str(ship.get("name", "")))
-	hull.position = geo["center"]
+func _render_player_hull(ship: Dictionary, index: int, stagger := false) -> void:
+	var hull := NavalHull.new()
+	hull.configure(_hull_geometry(fleet_board, ship), ship["name"])
 	_fleet_hulls.add_child(hull)
 	_player_hull_nodes[index] = hull
-
-	var d := Quality3D.duration(Tokens3D.DUR_SLOW)
-	if d <= 0.0:
-		return
-	hull.position = geo["center"] - Vector3(0.0, 0.5, 0.0)
-	var tw := hull.create_tween()
-	tw.tween_interval(float(index) * 0.06)
-	tw.tween_property(hull, "position", geo["center"], d) \
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	hull.launch(index * 0.055 if stagger else 0.0)
 
 
-## O navio inimigo afundado aparece inteiro no mapa de ataque.
-##
-## Ate aqui o jogador so ficava com os pinos vermelhos espalhados e nunca via o
-## que tinha derrubado. O casco sobe do fundo no lugar exato das casas, ja em
-## tom de destroco, e estoura em volta.
-func _reveal_enemy_wreck(ship: Dictionary) -> void:
-	if (ship["cells"] as Array).is_empty():
-		return
-	var geo := _hull_geometry(radar_board, ship)
-	var center: Vector3 = geo["center"]
-
-	var wreck := _montar_casco(geo, MaterialFactory3D.get_plastic(Color(0.26, 0.23, 0.21), false),
-		str(ship.get("name", "")))
-
-	wreck.position = center
-	_radar_wrecks.add_child(wreck)
-
-	_explode_around(_radar_wrecks, center, geo["size"])
-
-	var d := Quality3D.duration(Tokens3D.DUR_SLOW)
-	if d <= 0.0:
-		return
-	wreck.position = center - Vector3(0.0, 0.45, 0.0)
-	wreck.create_tween().tween_property(wreck, "position", center, d) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-## O navio aliado afundado queima no lugar onde estava.
-func _burn_player_hull(ship: Dictionary) -> void:
-	var index := player_ships.find(ship)
-	var geo := _hull_geometry(fleet_board, ship)
-	if _player_hull_nodes.has(index):
-		var hull: MeshInstance3D = _player_hull_nodes[index]
-		if is_instance_valid(hull):
-			hull.material_override = MaterialFactory3D.get_plastic(Color(0.28, 0.24, 0.22), false)
-	_explode_around(_fleet_hulls, geo["center"], geo["size"])
-
-
-func _explode_around(parent: Node3D, center: Vector3, size: Vector3) -> void:
-	# Meias-medidas: o estouro parte do contorno do casco, nao de um ponto no
-	# meio dele -- e o que faz o fogo abrir EM VOLTA do navio.
-	Explosion3D.burst(parent, center, size * 0.5)
-	if env_3d:
-		env_3d.focus_on(parent.to_global(center))
+func _sink(board: Board3D, ship: Dictionary) -> void:
+	var geo := _hull_geometry(board, ship)
+	var wreck: NavalHull
+	if board == radar_board:
+		wreck = NavalHull.new()
+		wreck.configure(geo, ship["name"])
+		_radar_wrecks.add_child(wreck)
+	else:
+		wreck = _player_hull_nodes[player_ships.find(ship)]
+	wreck.impact(true)
+	if not Quality3D.reduced_motion():
+		Explosion3D.burst(wreck.get_parent(), geo["center"], geo["size"] * 0.5)
 
 
 func _update_fleet_status_labels() -> void:
+	level_label.text = DifficultyManager.label_for(game_id)
+	if fase == Fase.POSICIONANDO:
+		set_counter("%d/5" % player_ships.size(), "BATTLESHIP_PLACED")
+		return
 	var ai_sunk := BattleshipRules.count_sunk_ships(ai_ships)
 	var player_sunk := BattleshipRules.count_sunk_ships(player_ships)
 	set_duel_score("%d/5" % ai_sunk, "%d/5" % player_sunk, "SCORE_SUNK", "SCORE_LOST")
-	level_label.text = DifficultyManager.label_for(game_id)
 
 
 # ---------------------------------------------------------------------------
@@ -540,7 +344,9 @@ func _casas_da_previa(r: int, c: int) -> Array:
 	if def.is_empty():
 		return []
 	var tamanho := int(def["size"])
-	var ancora := BattleshipRules.anchor_for(r, c, tamanho, _vertical)
+	if not player_grid.is_valid(r, c):
+		return []
+	var ancora := BattleshipRules.anchor_for(r + _grab_offset.x, c + _grab_offset.y, tamanho, _vertical)
 	return BattleshipRules.cells_for(ancora.x, ancora.y, tamanho, _vertical)
 
 
@@ -550,39 +356,37 @@ func _mostrar_previa(r: int, c: int) -> void:
 	var casas := _casas_da_previa(r, c)
 	if casas == _preview:
 		return
-	_preview = casas
 	fleet_board.clear_states()
-	_limpar_fantasma()
 	if casas.is_empty():
+		_clear_preview()
 		return
 	var cabe := BattleshipRules.can_place(player_grid, casas)
 	fleet_board.set_cells_state(casas,
 		Board3D.CellState.VALID if cabe else Board3D.CellState.INVALID)
-	_desenhar_fantasma(casas, cabe)
+	# A malha acompanha o dedo. Só a seleção ou o giro trocam a geometria.
+	if is_instance_valid(_fantasma):
+		_fantasma.position = _hull_geometry(fleet_board, {"cells": casas})["center"]
+		_fantasma.preview_color(cabe)
+	else:
+		_desenhar_fantasma(casas, cabe)
+	_preview = casas
 
 
-## O casco translucido no lugar em que o navio vai cair.
-##
-## O tom da casa diz SE cabe; o fantasma diz O QUE cabe. Sao coisas diferentes:
-## com cinco navios de tamanhos parecidos, ver o contorno da proa no lugar
-## evita o "eu queria o de tres, nao o de quatro" que so aparecia depois de
-## soltar. E o mesmo casco da frota, sem a arte por cima -- silhueta, e nao
-## navio pintado, para ninguem confundir fantasma com navio posto.
+func _clear_preview() -> void:
+	_preview = []
+	_ultima_casa = OFF
+	fleet_board.clear_states()
+	_limpar_fantasma()
+
+
+## Prévia da peça escolhida, com a mesma forma e orientação do navio final.
 func _desenhar_fantasma(casas: Array, cabe: bool) -> void:
 	var def := _def_do_navio_atual()
 	if def.is_empty() or casas.is_empty():
 		return
-	var geo := _hull_geometry(fleet_board, {"cells": casas})
-	var cor := Color(0.45, 0.95, 0.60, 0.42) if cabe else Color(1.0, 0.35, 0.30, 0.42)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = cor
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# Sem isto o fantasma some dentro do tabuleiro em vez de flutuar sobre ele.
-	mat.no_depth_test = true
-	_fantasma = _montar_casco(geo, mat)
-	_fantasma.position = geo["center"]
+	_fantasma = NavalHull.new()
+	_fantasma.configure(_hull_geometry(fleet_board, {"cells": casas}), def["name"], true)
+	_fantasma.preview_color(cabe)
 	_fleet_ghost.add_child(_fantasma)
 
 
@@ -610,9 +414,9 @@ func _posicionar_em(r: int, c: int) -> void:
 
 	var casas := _casas_da_previa(r, c)
 	if not BattleshipRules.can_place(player_grid, casas):
+		_restore_lifted()
 		set_status(tr("BATTLESHIP_PLACE_BLOCKED"))
-		if AudioManager:
-			AudioManager.play_error()
+		AudioManager.play_error()
 		return
 
 	for cell in casas:
@@ -627,16 +431,13 @@ func _posicionar_em(r: int, c: int) -> void:
 	}
 	player_ships.append(navio)
 	_render_player_hull(navio, player_ships.size() - 1)
-	if AudioManager:
-		AudioManager.play_piece_place()
+	_audio.play(NavalAudio.Cue.PLACE)
 
 	# O proximo da mao e sempre o primeiro que FALTA, e nao o seguinte na lista:
 	# depois de recolher o Cruzador e repo-lo, "o seguinte" seria o Submarino,
 	# que ja estava na agua -- e ele acabava posto duas vezes.
 	_navio_atual = _primeiro_faltando()
-	_preview = []
-	fleet_board.clear_states()
-	_limpar_fantasma()
+	_clear_preview()
 	_anunciar_posicionamento()
 
 
@@ -656,16 +457,30 @@ func _recolher_navio(indice: int) -> void:
 		var v: Vector2i = cell
 		player_grid.set_cell(v.x, v.y, 0)
 	player_ships.remove_at(indice)
-	_redesenhar_frota()
-	# O navio recolhido volta para a mao: o proximo a posicionar e ELE, e nao o
-	# primeiro da lista que estiver faltando. Sem isto, recolher o Destroier
-	# punha o Porta-Avioes na mao e o jogador via a previa do navio errado.
-	_navio_atual = _indice_da_definicao(str(navio["name"]))
+	_player_hull_nodes[indice].queue_free()
+	_player_hull_nodes.erase(indice)
+	for i in range(indice, player_ships.size()):
+		_player_hull_nodes[i] = _player_hull_nodes[i + 1]
+		_player_hull_nodes.erase(i + 1)
+	_vertical = navio["cells"][0].x != navio["cells"][1].x
+	_navio_atual = _indice_da_definicao(navio["name"])
 	_repor_previa()
-	if AudioManager:
-		AudioManager.play_click()
-	set_status(tr("BATTLESHIP_PLACE_PICKUP") % tr(str(navio["name"])))
+	play_click()
+	set_status(tr("BATTLESHIP_PLACE_PICKUP") % tr(navio["name"]))
 	_atualizar_botoes_de_posicionar()
+
+
+func _restore_lifted() -> void:
+	if _lifted.is_empty():
+		return
+	for cell in _lifted["cells"]:
+		player_grid.set_cell_pos(cell, 1)
+	player_ships.append(_lifted)
+	_render_player_hull(_lifted, player_ships.size() - 1)
+	_lifted = {}
+	_navio_atual = _primeiro_faltando()
+	_clear_preview()
+	_anunciar_posicionamento()
 
 
 ## O indice em `SHIP_DEFS` do navio com este nome, ou o primeiro que faltar.
@@ -689,71 +504,42 @@ func _redesenhar_frota() -> void:
 		c.queue_free()
 	_player_hull_nodes.clear()
 	for i in range(player_ships.size()):
-		_render_player_hull(player_ships[i], i)
+		_render_player_hull(player_ships[i], i, true)
 
 
-## A barra da frota: uma ficha por navio, com o tamanho dele em quadradinhos.
-##
-## Ate aqui o jogador so sabia da propria frota o que a linha de status dizia,
-## uma frase por vez: "Posicione o Cruzador (3 casas)". Nao dava para saber
-## quantos faltavam, quais ja estavam na agua, nem escolher qual por primeiro
-## -- e corrigir UM navio exigia achar o casco no mapa e adivinhar que tocar
-## nele o devolvia para a mao. A ficha responde as tres perguntas de uma vez e
-## e o atalho para pegar o navio que se quer, sem mexer nos outros.
-##
-## O tamanho vai em quadradinhos e nao em numero porque e assim que o jogador
-## pensa a decisao: ele nao procura "um de quatro", procura onde cabe uma peca
-## deste comprimento.
 func _montar_fichas_da_frota() -> void:
-	for i in range(BattleshipRules.SHIP_DEFS.size()):
-		var def: Dictionary = BattleshipRules.SHIP_DEFS[i]
-		var tamanho := int(def["size"])
-
+	for i in BattleshipRules.SHIP_DEFS.size():
+		var definition: Dictionary = BattleshipRules.SHIP_DEFS[i]
 		var ficha := Button.new()
-		ficha.custom_minimum_size = Vector2(0.0, UIKit.TOQUE_MIN)
+		ficha.custom_minimum_size = Vector2(0.0, UIKit.TOQUE_MIN + 10)
 		ficha.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ficha.tooltip_text = "%s (%d)" % [tr(str(def["name"])), tamanho]
+		ficha.tooltip_text = "%s (%d)" % [tr(definition["name"]), definition["size"]]
+		ficha.accessibility_name = ficha.tooltip_text
+		# Mouse e toque têm o mesmo caminho de arrasto. O sinal nativo
+		# fica reservado para o teclado e a acessibilidade.
+		ficha.button_mask = 0
+		ficha.gui_input.connect(_tray_press.bind(i))
 		ficha.pressed.connect(_on_ficha_pressed.bind(i))
 		frota_bar.add_child(ficha)
-
-		# Os quadradinhos moram DENTRO do botao e nao recebem toque: o alvo do
-		# dedo continua sendo a ficha inteira, do tamanho minimo de toque.
-		var linha := HBoxContainer.new()
-		linha.set_anchors_preset(Control.PRESET_FULL_RECT)
-		linha.alignment = BoxContainer.ALIGNMENT_CENTER
-		linha.add_theme_constant_override("separation", 3)
-		linha.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ficha.add_child(linha)
-
-		var quadrados: Array[ColorRect] = []
-		for _q in range(tamanho):
-			var pip := ColorRect.new()
-			pip.custom_minimum_size = Vector2(13.0, 26.0)
-			pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			linha.add_child(pip)
-			quadrados.append(pip)
-
+		var badge := ShipBadge.new(definition)
+		ficha.add_child(badge)
+		badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_fichas.append(ficha)
-		_pips.append(quadrados)
+		_badges.append(badge)
+	for button in [btn_rotate, btn_random]:
+		NavalHUD.style(button, Color("133650"), Color("32627c"), UIKit.TEXTO)
+	NavalHUD.style(btn_start, Color("ffca63"), Color("ffca63"), Color("112339"))
 
 
-## Pinta as fichas com o estado de cada navio.
 func _atualizar_fichas() -> void:
-	for i in range(_fichas.size()):
-		var nome: String = str(BattleshipRules.SHIP_DEFS[i]["name"])
-		var na_agua := _navio_posto(nome)
-		var na_mao := i == _navio_atual and not na_agua
-		var cor := UIKit.TEXTO_FRACO
-		if na_agua:
-			cor = UIKit.VERDE
-		elif na_mao:
-			cor = UIKit.OURO
-		for pip in _pips[i]:
-			(pip as ColorRect).color = cor
-		# A ficha na mao e a unica em brilho cheio: o jogador acha num relance
-		# qual navio o dedo esta carregando.
-		_fichas[i].modulate = Color(1.0, 1.0, 1.0, 1.0 if na_mao else 0.55)
+	for i in _fichas.size():
+		var placed := _navio_posto(BattleshipRules.SHIP_DEFS[i]["name"])
+		var active := i == _navio_atual and not placed
+		var ink := UIKit.VERDE if placed else UIKit.TEXTO_FRACO
+		_badges[i].paint(UIKit.OURO if active else ink)
+		_badges[i].modulate.a = 0.75 if placed else 1.0
+		NavalHUD.style(_fichas[i], Color("394044") if active else Color("122f47"),
+			UIKit.OURO if active else Color("254d64"), UIKit.TEXTO)
 
 
 func _navio_posto(nome: String) -> bool:
@@ -768,20 +554,55 @@ func _navio_posto(nome: String) -> bool:
 func _on_ficha_pressed(indice: int) -> void:
 	if fase != Fase.POSICIONANDO or game_over:
 		return
-	play_click()
 	var nome: String = str(BattleshipRules.SHIP_DEFS[indice]["name"])
 	for i in range(player_ships.size()):
 		if str(player_ships[i]["name"]) == nome:
 			_recolher_navio(i)
 			return
+	play_click()
 	_navio_atual = indice
 	_repor_previa()
 	_anunciar_posicionamento()
 
 
+## Ao arrastar desde a barra o botão retém o mouse, então o picker não vê
+## o gesto. Projeta o dedo no mesmo plano que a frota usa para posicionar.
+func _tray_press(event: InputEvent, index: int) -> void:
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		_fichas[index].accept_event()
+	elif event is InputEventScreenTouch and event.pressed and _tray_index < 0:
+		_touch_index = event.index
+		_tray_index = index
+		_fichas[index].accept_event()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_tray_index = index
+
+
+func _tray_drag(point: Vector2, release: bool) -> void:
+	var cell := fleet_board.screen_cell(env_3d.camera, point)
+	if cell != OFF and not _dragging_from_tray:
+		_dragging_from_tray = true
+		for ship in player_ships:
+			if ship.name == BattleshipRules.SHIP_DEFS[_tray_index].name:
+				_lifted = ship
+				break
+		_on_ficha_pressed(_tray_index)
+	if _dragging_from_tray:
+		if cell == OFF:
+			_clear_preview()
+			if release:
+				_restore_lifted()
+		elif release:
+			_posicionar_em(cell.x, cell.y)
+		else:
+			_on_fleet_cell_hovered(cell.x, cell.y)
+	if release:
+		_end_drag()
+
+
 ## Redesenha a previa do navio que esta na mao, na casa em que o dedo esta.
 func _repor_previa() -> void:
-	var onde := _celula_da_previa()
+	var onde := _ultima_casa
 	_preview = []
 	fleet_board.clear_states()
 	_limpar_fantasma()
@@ -801,6 +622,8 @@ func _anunciar_posicionamento() -> void:
 func _atualizar_botoes_de_posicionar() -> void:
 	var completa := player_ships.size() >= BattleshipRules.SHIP_DEFS.size()
 	btn_start.disabled = not completa
+	btn_rotate.disabled = completa
+	_update_fleet_status_labels()
 	_pintar_botao_de_giro()
 	_atualizar_fichas()
 
@@ -810,57 +633,42 @@ func _pintar_botao_de_giro() -> void:
 
 
 func _on_btn_rotate_pressed() -> void:
+	if game_over or fase != Fase.POSICIONANDO or _def_do_navio_atual().is_empty():
+		return
 	_vertical = not _vertical
+	_grab_offset = Vector2i.ZERO
 	_pintar_botao_de_giro()
 	play_click()
-	# Girar apagava a previa e deixava o jogador sem saber como o navio ficou:
-	# ele tinha de mover o dedo de novo so para ver o resultado do proprio
-	# botao. Redesenha na mesma casa, ja na nova orientacao.
 	_repor_previa()
 
 
-## A casa em que a previa esta agora -- a do meio do navio --, ou a ultima que
-## o dedo visitou quando nao ha previa. E de onde a previa renasce depois de
-## girar ou de trocar o navio da mao.
-func _celula_da_previa() -> Vector2i:
-	if _preview.is_empty():
-		return _ultima_casa
-	return _preview[_preview.size() / 2]
-
-
 func _on_btn_random_pressed() -> void:
-	play_click()
-	player_grid.fill(0)
+	if game_over or fase != Fase.POSICIONANDO:
+		return
+	_audio.play(NavalAudio.Cue.PLACE)
 	player_ships = BattleshipRules.place_all_ships_random(player_grid)
 	_redesenhar_frota()
 	_navio_atual = _primeiro_faltando()
-	_preview = []
-	fleet_board.clear_states()
-	_limpar_fantasma()
+	_clear_preview()
 	_anunciar_posicionamento()
 
 
-## Fecha o posicionamento e comeca a batalha.
 func _on_btn_start_pressed() -> void:
-	if player_ships.size() < BattleshipRules.SHIP_DEFS.size():
+	if game_over or fase != Fase.POSICIONANDO or player_ships.size() != BattleshipRules.SHIP_DEFS.size():
 		return
-	play_click()
+	_audio.play(NavalAudio.Cue.SONAR)
 	_comecar_batalha()
 
 
 func _comecar_batalha() -> void:
 	fase = Fase.BATALHA
-	_preview = []
-	fleet_board.clear_states()
-	_limpar_fantasma()
+	_clear_preview()
 	setup_bar.visible = false
-	# O mapa de ataque volta a cena e a barra some: a faixa util cresce dos dois
-	# lados, e os dois mapas reenquadram sozinhos.
-	_enquadrar_a_fase()
 	is_player_turn = true
 	_update_fleet_status_labels()
 	set_status(tr("BATTLESHIP_YOUR_TURN"))
-	begin_match("solo")
+	_enquadrar_a_fase()
+	radar_board.sweep()
 
 
 # ---------------------------------------------------------------------------
@@ -870,31 +678,41 @@ func _comecar_batalha() -> void:
 ## O dedo desceu no mapa da frota.
 ##
 ## Aqui o navio nao e posto -- ele e POSTO AO SOLTAR. O aperto so recolhe um
-## navio ja posto (com a mao vazia), para que o mesmo gesto continue arrastando
+## navio ja posto, para que o mesmo gesto continue arrastando
 ## o navio recolhido ate o lugar novo.
 func _on_fleet_cell_clicked(r: int, c: int) -> void:
 	if game_over:
 		return
 	if fase != Fase.POSICIONANDO:
-		set_status(tr("BATTLESHIP_WRONG_BOARD"))
+		if _can_shoot():
+			set_status(tr("BATTLESHIP_WRONG_BOARD"))
 		return
 
 	_celula_aperto = Vector2i(r, c)
 	_ultima_casa = _celula_aperto
 	_pegou_no_aperto = false
 
-	# Com um navio na mao o aperto e sempre uma tentativa de POR, nunca de
-	# tirar: pegar um segundo navio deixaria dois na mao e ninguem saberia qual
-	# esta indo.
 	if _def_do_navio_atual().is_empty():
-		var posto := _navio_em(r, c)
-		if posto >= 0:
-			_recolher_navio(posto)
-			_pegou_no_aperto = true
-		else:
+		_pick_up_hull()
+		if not _pegou_no_aperto:
 			set_status(tr("BATTLESHIP_PLACE_DONE"))
 			return
 	_mostrar_previa(r, c)
+
+
+## Na frota incompleta, o toque parado tenta colocar o próximo navio.
+## Só ao sair da casa original o arrasto passa a mover o casco existente.
+func _pick_up_hull() -> void:
+	if _celula_aperto == OFF or _pegou_no_aperto:
+		return
+	var posto := _navio_em(_celula_aperto.x, _celula_aperto.y)
+	if posto < 0:
+		return
+	_lifted = player_ships[posto]
+	var cells: Array = _lifted["cells"]
+	_grab_offset = cells[(cells.size() - 1) / 2] - _celula_aperto
+	_recolher_navio(posto)
+	_pegou_no_aperto = true
 
 
 ## O dedo subiu no mapa da frota: e aqui que o navio cai.
@@ -908,112 +726,257 @@ func _on_fleet_cell_clicked(r: int, c: int) -> void:
 func _on_fleet_cell_released(r: int, c: int) -> void:
 	if game_over or fase != Fase.POSICIONANDO:
 		return
-	var mesmo_lugar := Vector2i(r, c) == _celula_aperto
-	var so_pegou := _pegou_no_aperto and mesmo_lugar
+	if Vector2i(r, c) != _celula_aperto:
+		_pick_up_hull()
+	if _celula_aperto != OFF and not (_pegou_no_aperto and Vector2i(r, c) == _celula_aperto):
+		_posicionar_em(r, c)
+	elif _celula_aperto == OFF:
+		_clear_preview()
+	_end_drag()
+
+
+func _end_drag() -> void:
+	_touch_index = -1
+	_tray_index = -1
+	_dragging_from_tray = false
 	_pegou_no_aperto = false
-	_celula_aperto = Vector2i(-1, -1)
-	if so_pegou:
-		return
-	_posicionar_em(r, c)
+	_celula_aperto = OFF
+	_grab_offset = Vector2i.ZERO
+	_lifted = {}
 
 
 func _on_fleet_cell_hovered(r: int, c: int) -> void:
 	if fase != Fase.POSICIONANDO or game_over:
 		return
+	if Vector2i(r, c) != _celula_aperto:
+		_pick_up_hull()
 	_ultima_casa = Vector2i(r, c)
 	_mostrar_previa(r, c)
 
 
-func _on_radar_cell_clicked(r: int, c: int) -> void:
-	if game_over:
+## O toque começa depois que os controles da interface tiveram prioridade.
+## O mesmo dedo mantém o navio ou a mira até soltar, inclusive fora do mapa.
+func _unhandled_input(event: InputEvent) -> void:
+	# A GUI já recebeu o mouse emulado. O picker não deve repetir o toque.
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		get_viewport().set_input_as_handled()
 		return
-	if fase == Fase.POSICIONANDO:
-		set_status(tr("BATTLESHIP_PLACE_WAIT"))
+	if not (event is InputEventScreenTouch and event.pressed) or game_over:
 		return
-	if not is_player_turn:
+	if _tray_index >= 0 or _aiming or _celula_aperto != OFF or (rules_panel and rules_panel.is_open()):
 		return
-	var cell_val: int = ai_grid.get_cell(r, c)
-	if cell_val == 2 or cell_val == 3:
-		set_status(tr("BATTLESHIP_ALREADY_SHOT"))
+	var placing := fase == Fase.POSICIONANDO
+	if not placing and not _can_shoot():
 		return
-
-	var is_hit: bool = cell_val == 1
-	ai_grid.set_cell(r, c, 3 if is_hit else 2)
-	_spawn_peg(radar_board, _radar_marks, r, c, is_hit)
-	# O som chega antes de o texto ser lido: acerto estoura, agua chapinha.
-	if AudioManager:
-		if is_hit:
-			AudioManager.play_explosion()
-		else:
-			AudioManager.play_splash()
-
-	if is_hit:
-		var sunk_ship := BattleshipRules.check_ship_sunk(ai_ships, ai_grid, r, c)
-		if sunk_ship.size() > 0:
-			set_status(tr("BATTLESHIP_YOU_SANK") % tr(str(sunk_ship["name"])))
-			_reveal_enemy_wreck(sunk_ship)
-		else:
-			set_status(tr("BATTLESHIP_HIT"))
+	var board := fleet_board if placing else radar_board
+	var cell := board.screen_cell(env_3d.camera, event.position)
+	if cell == OFF:
+		return
+	_touch_index = event.index
+	get_viewport().set_input_as_handled()
+	if placing:
+		_on_fleet_cell_clicked(cell.x, cell.y)
 	else:
-		set_status(tr("BATTLESHIP_MISS"))
+		_begin_aim(cell.x, cell.y)
 
+
+func _move_touch(point: Vector2, release: bool) -> void:
+	if _tray_index >= 0:
+		if release and not _dragging_from_tray and _fichas[_tray_index].get_global_rect().has_point(point):
+			_on_ficha_pressed(_tray_index)
+			_end_drag()
+		else:
+			_tray_drag(point, release)
+		return
+	var board := radar_board if _aiming else fleet_board
+	var cell := board.screen_cell(env_3d.camera, point)
+	if cell == OFF:
+		if release:
+			_cancel_gesture()
+		elif _aiming:
+			_clear_aim()
+		else:
+			_clear_preview()
+	elif _aiming:
+		if release:
+			_release_aim(cell.x, cell.y)
+		else:
+			_aim(cell.x, cell.y)
+	elif release:
+		_on_fleet_cell_released(cell.x, cell.y)
+	else:
+		_on_fleet_cell_hovered(cell.x, cell.y)
+
+
+func _input(event: InputEvent) -> void:
+	if _touch_index >= 0:
+		if event is InputEventMouse or event is InputEventScreenTouch or event is InputEventScreenDrag:
+			get_viewport().set_input_as_handled()
+		if event is InputEventScreenDrag and event.index == _touch_index:
+			_move_touch(event.position, false)
+		elif event is InputEventScreenTouch and event.index == _touch_index and not event.pressed:
+			_touch_index = -1
+			if event.canceled:
+				_cancel_gesture()
+			else:
+				_move_touch(event.position, true)
+		return
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	if event is InputEventMouseMotion:
+		if _tray_index >= 0:
+			_tray_drag(event.position, false)
+		elif _aiming and radar_board.screen_cell(env_3d.camera, event.position) == OFF:
+			_clear_aim()
+		elif _celula_aperto != OFF and fleet_board.screen_cell(env_3d.camera, event.position) == OFF:
+			_clear_preview()
+		return
+	if not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed):
+		return
+	if _tray_index >= 0:
+		_move_touch(event.position, true)
+		return
+	if _aiming and radar_board.screen_cell(env_3d.camera, event.position) == OFF:
+		_cancel_gesture()
+	elif _celula_aperto != OFF and fleet_board.screen_cell(env_3d.camera, event.position) == OFF:
+		_cancel_gesture()
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]:
+		_cancel_gesture()
+
+
+func _cancel_gesture() -> void:
+	_touch_index = -1
+	if _aiming:
+		_aiming = false
+		_clear_aim()
+		set_status(tr("BATTLESHIP_YOUR_TURN"))
+	if _celula_aperto != OFF or _tray_index >= 0:
+		_restore_lifted()
+		_end_drag()
+		_clear_preview()
+
+
+func _can_shoot() -> bool:
+	return fase == Fase.BATALHA and is_player_turn and not game_over
+
+
+func _begin_aim(r: int, c: int) -> void:
+	if _can_shoot():
+		_aiming = true
+		_aim(r, c)
+
+
+func _aim(r: int, c: int) -> void:
+	if not _can_shoot() or not ai_grid.is_valid(r, c):
+		return
+	var cell := Vector2i(r, c)
+	var blocked := int(ai_grid.get_cell_pos(cell)) >= 2
+	radar_board.aim(cell, blocked)
+	if _aiming:
+		set_status(tr("BATTLESHIP_ALREADY_SHOT") if blocked else tr("BATTLESHIP_AIM") % NavalHUD.coordinate(cell))
+
+
+func _clear_aim() -> void:
+	radar_board.aim(OFF)
+
+
+func _release_aim(r: int, c: int) -> void:
+	if not _aiming:
+		return
+	_aiming = false
+	_clear_aim()
+	_on_radar_cell_clicked(r, c)
+
+
+func _on_radar_cell_clicked(r: int, c: int) -> void:
+	if not _can_shoot():
+		return
+	var pos := Vector2i(r, c)
+	var result := BattleshipRules.register_shot(ai_grid, pos, ai_ships)
+	if not result.valid:
+		set_status(tr("BATTLESHIP_ALREADY_SHOT"))
+		AudioManager.play_error()
+		return
+	is_player_turn = false
+	set_status(tr("BATTLESHIP_FIRING") % NavalHUD.coordinate(pos))
+	_fire(pos, result, true)
+
+
+func _fire(pos: Vector2i, result: Dictionary, outgoing: bool) -> void:
+	var board := radar_board if outgoing else fleet_board
+	var other := fleet_board if outgoing else radar_board
+	var shot := NavalShot.new()
+	var marks := _radar_marks if outgoing else _fleet_marks
+	marks.add_child(shot)
+	_audio.play(NavalAudio.Cue.CANNON, not outgoing)
+	# O disparo sai da borda do mapa oposto, nunca da posição de um navio oculto.
+	var source := other.global_position.direction_to(board.global_position)
+	var origin := other.global_position + source * other.content_size().x * other.scale.x * 0.5
+	shot.fire(board, pos, result.is_hit, origin, _impact.bind(pos, result, outgoing))
+
+
+func _impact(pos: Vector2i, result: Dictionary, outgoing: bool) -> void:
+	var board := radar_board if outgoing else fleet_board
+	board.mark_last(pos)
+	board.aim(OFF)
+	var sunk: Dictionary = result.sunk_ship if result.sunk_ship != null else {}
+	var cue := NavalAudio.Cue.HIT if result.is_hit else NavalAudio.Cue.WATER
+	var message: String
+	if not sunk.is_empty():
+		_sink(board, sunk)
+		cue = NavalAudio.Cue.SINK
+		if outgoing:
+			message = tr("BATTLESHIP_YOU_SANK") % tr(sunk.name)
+		else:
+			message = tr("BATTLESHIP_LAST_LOSS" if result.all_sunk else "BATTLESHIP_AI_SANK") % tr(sunk.name)
+	elif outgoing:
+		message = tr("BATTLESHIP_HIT" if result.is_hit else "BATTLESHIP_MISS")
+	else:
+		if result.is_hit:
+			_player_hull_nodes[_navio_em(pos.x, pos.y)].impact(false)
+		message = tr("BATTLESHIP_AI_HIT" if result.is_hit else "BATTLESHIP_AI_MISS")
+	_audio.play(cue, not outgoing)
+	set_status(message)
+	_hud.record(outgoing, pos, result.is_hit, sunk)
 	_update_fleet_status_labels()
 
-	if BattleshipRules.check_all_sunk(ai_ships):
-		_end_game(true)
-		return
-
-	is_player_turn = false
-	var geracao: int = _geracao
-	await get_tree().create_timer(0.6).timeout
-	if geracao != _geracao or game_over or not is_inside_tree():
-		return
-	_play_ai_turn()
+	if result.all_sunk:
+		_response = create_tween()
+		_response.tween_interval(0.65)
+		_response.tween_callback(_end_game.bind(outgoing))
+	elif outgoing:
+		_response = create_tween()
+		_response.tween_interval(0.38 if sunk.is_empty() else 0.85)
+		_response.tween_callback(_play_ai_turn)
+	else:
+		is_player_turn = true
 
 
 func _play_ai_turn() -> void:
-	var ai_target := BattleshipAI.escolher_tiro(ai_memoria, ai_level)
-	if ai_target.x < 0:
+	if is_player_turn or game_over or fase != Fase.BATALHA:
+		return
+	var pos := BattleshipAI.escolher_tiro(ai_memoria, ai_level)
+	if pos == OFF:
 		is_player_turn = true
 		return
-	var r := ai_target.x
-	var c := ai_target.y
+	fleet_board.aim(pos)
+	set_status(tr("BATTLESHIP_INCOMING") % NavalHUD.coordinate(pos))
+	_response = create_tween()
+	_response.tween_interval(0.22)
+	_response.tween_callback(_fire_ai.bind(pos))
 
-	var is_hit: bool = int(player_grid.get_cell(r, c)) == 1
-	player_grid.set_cell(r, c, 3 if is_hit else 2)
-	_spawn_peg(fleet_board, _fleet_marks, r, c, is_hit)
-	if AudioManager:
-		if is_hit:
-			AudioManager.play_explosion()
-		else:
-			AudioManager.play_splash()
 
-	# A IA so fica sabendo o que o tiro revelou -- acerto, erro e, quando
-	# afunda, as casas do navio. E dai que sai o mapa do proximo tiro.
-	var afundadas: Array = []
-	if is_hit:
-		var sunk := BattleshipRules.check_ship_sunk(player_ships, player_grid, r, c)
-		if sunk.size() > 0:
-			afundadas = sunk["cells"]
-			set_status(tr("BATTLESHIP_AI_SANK") % tr(str(sunk["name"])))
-			_burn_player_hull(sunk)
-		else:
-			set_status(tr("BATTLESHIP_AI_HIT"))
-	else:
-		set_status(tr("BATTLESHIP_AI_MISS"))
-	BattleshipAI.registrar(ai_memoria, ai_target, is_hit, afundadas)
-
-	_update_fleet_status_labels()
-
-	if BattleshipRules.check_all_sunk(player_ships):
-		_end_game(false)
-		return
-
-	is_player_turn = true
+func _fire_ai(pos: Vector2i) -> void:
+	var result := BattleshipRules.register_shot(player_grid, pos, player_ships)
+	var sunk: Array = result.sunk_ship.cells if result.sunk_ship != null else []
+	BattleshipAI.registrar(ai_memoria, pos, result.is_hit, sunk)
+	_fire(pos, result, false)
 
 
 func _end_game(is_player_win: bool) -> void:
 	if is_player_win:
-		finish_game(tr("BATTLESHIP_WIN"), true)
-	else:
-		finish_game(tr("BATTLESHIP_LOSE"))
+		AudioManager.play_win()
+	finish_game(tr("BATTLESHIP_WIN" if is_player_win else "BATTLESHIP_LOSE"), is_player_win)

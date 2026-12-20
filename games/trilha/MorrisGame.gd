@@ -303,6 +303,7 @@ func _sincronizar_pecas() -> void:
 
 func _repor(indice: int, pos: Vector3) -> void:
 	var t: Token3D = pecas[indice]
+	t.cancel_vanish()
 	t.show()
 	t.scale = Vector3.ONE
 	t.set_lift(0.0, 0.0)
@@ -328,6 +329,14 @@ func carregar_posicao(cells_hex: String, mao_branca: int, mao_preta: int, vez: i
 
 
 func _on_modo_trocado(novo_vs_ai: bool) -> void:
+	if not game_over and not ultimo_lance.is_empty():
+		top_bar.oferecer_modo(vs_ai)
+		_confirm_restart(_change_mode.bind(novo_vs_ai))
+		return
+	_change_mode(novo_vs_ai)
+
+
+func _change_mode(novo_vs_ai: bool) -> void:
 	vs_ai = novo_vs_ai
 	restart_game()
 

@@ -290,6 +290,7 @@ func _update_ui() -> void:
 ## lado, alias -- nada garantia que a IA estivesse buscando sobre o jogo que a
 ## cena de fato jogava.
 func _on_player_pit_clicked(pit_idx: int) -> void:
+	var round_id := _round_serial
 	if game_over or not is_player_turn or pits[pit_idx] == 0: return
 	# A cova tem de ser de quem joga agora. Contra a maquina isso quer dizer as
 	# seis de baixo; na mesa compartilhada, as do lado da vez.
@@ -320,6 +321,8 @@ func _on_player_pit_clicked(pit_idx: int) -> void:
 	set_status(tr("AI_TURN_SHORT"))
 	_update_ui()
 	await get_tree().create_timer(0.7).timeout
+	if not _same_round(round_id):
+		return
 	_play_ai_turn()
 
 
@@ -344,6 +347,7 @@ func _semear(cova: int, lado: int) -> Dictionary:
 
 ## Pensa fora da linha principal, durante a pausa de encenacao que ja existia.
 func _play_ai_turn() -> void:
+	var round_id := _round_serial
 	var plano := MancalaAI.achatar(pits)
 	var saida: Array = []
 	var tarefa := WorkerThreadPool.add_task(
@@ -358,6 +362,8 @@ func _play_ai_turn() -> void:
 			break
 		await arvore.process_frame
 	WorkerThreadPool.wait_for_task_completion(tarefa)
+	if not _same_round(round_id):
+		return
 	if not is_inside_tree() or game_over:
 		return
 
@@ -375,6 +381,8 @@ func _play_ai_turn() -> void:
 	if ganhou["extra"]:
 		set_status(tr("MANCALA_AI_FREE_TURN"))
 		await get_tree().create_timer(0.7).timeout
+		if not _same_round(round_id):
+			return
 		_play_ai_turn()
 		return
 		
