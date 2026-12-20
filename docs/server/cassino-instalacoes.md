@@ -16,7 +16,7 @@ Ao abrir o cassino com o aviso aceito, o aplicativo envia a atividade registrada
 
 O servidor recalcula os valores com os motores correspondentes, confere o resumo final com centésimos e só então ativa o perfil. Uma interrupção durante o envio permite retomar da revisão já gravada. Repetir a solicitação de ativação de um perfil existente devolve seu estado atual. Uma divergência mantém a carteira original e impede a ativação de um saldo parcial.
 
-Depois da ativação, o servidor aceita novas recompensas de clássicos em ordem e controla as movimentações do simulador. As mesas da Roleta Americana e de Dragão x Tigre usam o relógio compartilhado. A distribuição dos versos de Dragão x Tigre acontece entre os segundos 14 e 16. No segundo 17, o servidor encerra as edições e registra o par. O cliente vira as cartas no lugar e apresenta o resultado no segundo 20.
+Depois da ativação, o servidor aceita novas recompensas de clássicos em ordem e controla as movimentações do simulador. As mesas da Roleta Americana e de Dragão x Tigre usam o relógio compartilhado. Na mesa online de Dragão x Tigre, as cartas chegam com o verso para cima entre os segundos 12 e 14. Elas ficam três segundos em repouso com as apostas abertas. No segundo 17, o servidor encerra as edições e registra o par. O cliente vira as cartas no lugar e apresenta o resultado no segundo 20.
 
 ## Operação e limites
 

@@ -4,8 +4,7 @@ extends "res://shared/casino/CasinoGame.gd"
 ## Em rede, até os espectadores recebem o par sorteado pelo servidor.
 const Roulette := preload("res://games/roleta_americana/RouletteGame.gd")
 const CUTOFF := Roulette.CUTOFF
-const DEAL_START := CUTOFF - 3000
-const DEAL_END := CUTOFF - 1000
+const DEAL_DURATION := 2000
 const REVEAL := Roulette.LAND
 const CYCLE := Roulette.CYCLE
 enum Phase { SYNC, OPEN, CLOSED, RESULT }
@@ -153,10 +152,12 @@ func _process(_delta: float) -> void:
 
 
 func _tick(ms: int) -> void:
-	# Distribui só os versos. Mesmo sem o resultado da rede, as duas cartas
-	# já devem estar na mesa quando a rodada fechar.
-	if phase == Phase.OPEN and ms >= DEAL_START:
-		var travel := minf(1.0, inverse_lerp(DEAL_START, DEAL_END, ms)) if _motion else 1.0
+	# Na mesa online, deixar os versos em repouso por mais que a janela
+	# de atualização do relógio (2,4 s), inclusive em aparelhos lentos.
+	var landing := CUTOFF - (3000 if _network else 1000)
+	var start := landing - DEAL_DURATION
+	if phase == Phase.OPEN and ms >= start:
+		var travel := minf(1.0, inverse_lerp(start, landing, ms)) if _motion else 1.0
 		board.render_deal({}, 0.0, travel)
 	if phase == Phase.OPEN and ms >= CUTOFF:
 		phase = Phase.CLOSED

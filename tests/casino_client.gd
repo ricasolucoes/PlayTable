@@ -59,7 +59,16 @@ func run() -> void:
 	var folder := OS.get_environment("PLAYTABLE_SCREENSHOTS")
 	var seen := {}
 	var closed := false
+	var backs_open := false
 	while game.phase != game.Phase.RESULT:
+		if dragon and game.phase == game.Phase.OPEN:
+			var elapsed: int = Time.get_ticks_msec() - game._origin
+			var stage = game.board.get_node("Hands")
+			if stage._revealed != 0 or not game._deal.is_empty():
+				quit(11)
+				return
+			if elapsed >= 14000 and elapsed < 16000 and stage._travel == 1.0 and not game.locked:
+				backs_open = true
 		if dragon and game.phase == game.Phase.CLOSED and not closed:
 			closed = true
 			game.clear()
@@ -87,7 +96,7 @@ func run() -> void:
 		var cents := 900 if side == "tie" else 200
 		if deal.winner != side:
 			cents = 50 if deal.winner == "tie" else 0
-		if not closed or deal != wallet.network.room.deal or deal != game._deal \
+		if not backs_open or not closed or deal != wallet.network.room.deal or deal != game._deal \
 				or history[0].payout * 100 + history[0].get("fraction_after", 0) != cents:
 			quit(6)
 			return
