@@ -712,6 +712,7 @@ impl Casino {
             })
             .collect();
         json!({"at":now,"usage":self.floor.usage,"live":live,"online":self.floor.seats.len(),
+            "bluff":self.bluff.metrics(),
             "visitors":self.floor.usage.visitors.len(),"profiles":profiles,"unlocked":unlocked,
             "accepted":accepted,"players":players,"earned":earned,"spent":spent,"paid":paid,"balance":balance,
             "participations":bets,"wins":wins,"draws":draws,"losses":bets-wins-draws,

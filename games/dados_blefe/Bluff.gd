@@ -4,6 +4,10 @@ const CUP := preload("res://games/dados_blefe/Cup.gd")
 var _online := false
 var _playing := false
 var _pending := false
+var _committed := false
+var _missing := false
+var _saved_status := ""
+var _replay_until := 0
 var _poll_at := 0
 var _due := 0
 var _bot_at := 0
@@ -32,6 +36,7 @@ func _start() -> void:
 	_network = WalletService.network
 	if _network:
 		_network.bluff_changed.connect(_received)
+		_network.bluff_retrying.connect(_offline)
 		_network.connection_lost.connect(_offline)
 	_menu()
 
@@ -79,32 +84,74 @@ func _join() -> void:
 
 
 func _send(action: String) -> void:
+	# A pessoa ainda pode jogar durante uma consulta. Uma vez enviado,
+	# o lance só é liberado pela resposta dele próprio.
+	if _committed or _replay_until > 0 or (_missing and action != "watch"):
+		return
+	_committed = action != "watch"
 	_pending = true
 	_network.bluff(action, state.get("id", 0), state.get("version", 0))
 
 
 func _received(view: Dictionary) -> void:
-	if view.has("error"):
-		if _online:
-			_online = false
-			_menu()
-			body.add_child(label(local_text("Mesa indisponível no momento.", "Table unavailable.", "Mesa no disponible."), 27))
-		return
 	if not _online:
-		if not view.is_empty():
-			_network.bluff("leave", view.id)
+		return
+	if view.has("error"):
+		_online = false
+		_menu()
+		body.add_child(label(local_text("Mesa indisponível no momento.", "Table unavailable.", "Mesa no disponible."), 27))
 		return
 	_pending = false
-	_poll_at = Time.get_ticks_msec() + 450
-	if view.is_empty():
+	_committed = false
+	var now := Time.get_ticks_msec()
+	_poll_at = now + 450
+	if view.is_empty() or view.get("id") != state.get("id", view.get("id")):
+		# Uma resposta vazia não deve abandonar o assento nem procurar
+		# outra sala. Confirme a ausência com o último id e versão.
+		if state.has("id") and not _missing:
+			_missing = true
+			_offline()
+			return
+		_online = false
 		_menu()
+		body.add_child(label(local_text("Mesa encerrada. Escolha outra mesa para jogar.",
+			"Table closed. Choose another table to play.", "Mesa cerrada. Elige otra mesa para jugar."), 27))
 		return
-	_due = Time.get_ticks_msec() + int(view.ms)
-	if state.get("version", -1) == view.version and state.get("id", 0) == view.id:
+	_missing = false
+	if not _saved_status.is_empty():
+		_status.text = _saved_status
+		_saved_status = ""
+	var previous: int = state.get("version", -1)
+	if view.version < previous:
 		return
+	_due = now + int(view.ms)
+	if view.version == previous:
+		return
+	var replay: Dictionary = view.get("replay", {})
+	if not replay.is_empty() and replay.version > previous and replay.id == view.id \
+			and replay.round < view.round and view.result == null:
+		view = view.duplicate()
+		view.erase("replay")
+		if view.turn != view.me or view.ms > 4000:
+			_display(replay)
+			# Guarde já a versão atual para uma saída ou retomada imediata.
+			# O replay só ocupa a tela, sem novos comandos nem consultas.
+			state = view
+			_replay_until = now + 1500
+			_clock.text = local_text("Reprise", "Replay", "Repetición")
+		else:
+			_display(view)
+			_status.text += "\n" + _name_of(replay.result[0]) + local_text(
+				" perdeu um dado", " lost a die", " perdió un dado")
+		return
+	_display(view)
+
+
+func _display(view: Dictionary) -> void:
 	var fresh: bool = state.get("round", 0) != view.get("round", 0)
 	state = view
 	if not state.has("hands"):
+		_playing = false
 		_waiting()
 	elif fresh or not _playing:
 		_playing = true
@@ -115,8 +162,9 @@ func _received(view: Dictionary) -> void:
 
 func _offline() -> void:
 	if _online and is_instance_valid(_status):
+		if _saved_status.is_empty():
+			_saved_status = _status.text
 		_status.text = local_text("Reconectando…", "Reconnecting…", "Reconectando…")
-		state.erase("version")
 
 
 func _leave() -> void:
@@ -124,6 +172,10 @@ func _leave() -> void:
 		_network.bluff("leave", state.get("id", 0))
 	_online = false
 	_pending = false
+	_committed = false
+	_replay_until = 0
+	_missing = false
+	_saved_status = ""
 
 
 func _exit_tree() -> void:
@@ -151,6 +203,11 @@ func _waiting() -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	if _replay_until > 0:
+		if now < _replay_until:
+			return
+		_replay_until = 0
+		_table()
 	if _online and not _pending and now >= _poll_at and not state.get("over", false):
 		_send("watch")
 	if not _playing:
