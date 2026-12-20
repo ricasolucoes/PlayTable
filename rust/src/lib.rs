@@ -5,6 +5,7 @@ pub mod economy;
 mod engines;
 pub mod ledger;
 pub mod roulette;
+pub mod social;
 
 use economy::{Error, Wallet};
 
