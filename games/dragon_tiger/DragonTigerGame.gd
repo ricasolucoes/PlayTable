@@ -32,6 +32,10 @@ func _ready() -> void:
 	if not board:
 		set_process(false)
 		return
+	# O texto do resultado pode quebrar em duas linhas. Reservar esse espaço
+	# antes da distribuição mantém o tamanho da mesa durante a virada.
+	_message.custom_minimum_size.y = _message.get_line_height() * 2 + _message.get_theme_constant("line_spacing")
+	_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var past := WalletService.recent(game_id)
 	if not past.is_empty():
 		_last = past.front()
@@ -104,14 +108,13 @@ func _refresh() -> void:
 	var first := 1 if _network and not _deal.is_empty() and phase != Phase.RESULT else 0
 	for winner: String in _winners.slice(first, first + 4):
 		recent.append(tr("CARD_" + winner.to_upper()))
-	_recent.visible = not recent.is_empty()
-	_recent.text = tr("CASINO_RECENT") % "   ·   ".join(recent)
+	# O primeiro resultado ocupa a linha já reservada para o histórico.
+	_recent.text = tr("CASINO_RECENT") % ("—" if recent.is_empty() else "   ·   ".join(recent))
 	_caption(maxi(0, Time.get_ticks_msec() - _origin))
 
 
 func _caption(ms: int) -> void:
-	# Conservar o trilho vazio evita deslocar as cartas no No más.
-	_deadline.visible = phase == Phase.OPEN or phase == Phase.CLOSED
+	# Manter o trilho também durante a reconexão e a exibição do resultado.
 	if phase == Phase.OPEN:
 		_deadline.value = CUTOFF - ms if _motion else CUTOFF - (ms / 1000) * 1000
 	else:

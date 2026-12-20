@@ -60,6 +60,7 @@ func run() -> void:
 	var seen := {}
 	var closed := false
 	var backs_open := false
+	var landing := Rect2()
 	while game.phase != game.Phase.RESULT:
 		if dragon and game.phase == game.Phase.OPEN:
 			var elapsed: int = Time.get_ticks_msec() - game._origin
@@ -69,6 +70,7 @@ func run() -> void:
 				return
 			if elapsed >= 14000 and elapsed < 16000 and stage._travel == 1.0 and not game.locked:
 				backs_open = true
+				landing = stage.get_global_rect()
 		if dragon and game.phase == game.Phase.CLOSED and not closed:
 			closed = true
 			game.clear()
@@ -92,6 +94,12 @@ func run() -> void:
 		quit(4)
 		return
 	if dragon:
+		# Deixar os contêineres reposicionarem o histórico e o texto final.
+		for i in 4:
+			await process_frame
+		if game.board.get_node("Hands").get_global_rect() != landing:
+			quit(12)
+			return
 		var deal: Dictionary = history[0].result
 		var cents := 900 if side == "tie" else 200
 		if deal.winner != side:
