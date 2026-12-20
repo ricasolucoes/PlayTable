@@ -17,6 +17,7 @@ var chips := 100
 var current_bet := STEP
 var game_phase := "bet"
 var _hand_key := ""
+var _repeat_locked := false
 var _picker := DragPicker3D.new()
 var holdem: Holdem
 
@@ -33,6 +34,7 @@ func _ready() -> void:
 	env_3d = $TabletopEnvironment3D
 	status_label = hud.status
 	hud.style_chrome(top_bar)
+	hud.sheet.visibility_changed.connect(_sync_reward_visibility)
 	top_bar.game_title = tr("HE_VIDEO")
 	UI.connect_action(hud.table_button, _show_holdem)
 	hud.stake_selected.connect(_set_bet)
@@ -70,6 +72,12 @@ func _ready() -> void:
 	_picker.drag_ended.connect(_hold_range)
 	fit_table(HAND_SIZE, _card_slot(2), 77)
 	_reset_to_bet_phase()
+
+
+func _sync_reward_visibility() -> void:
+	var toast := $RewardToast as RewardToast
+	toast.visible = not hud.sheet.visible
+	toast.process_mode = PROCESS_MODE_DISABLED if hud.sheet.visible else PROCESS_MODE_INHERIT
 
 
 func _card_slot(i: int) -> Vector3:
@@ -131,7 +139,9 @@ func _update_controls() -> void:
 	btn_bet_minus.disabled = not can_bet or current_bet <= STEP
 	btn_bet_plus.disabled = not can_bet or current_bet >= chips
 	hud.hold.visible = choosing
-	btn_action.disabled = busy
+	btn_action.disabled = busy or _repeat_locked
+	# JogosTapButton decide no fim do gesto. Ignore também o início durante a trava.
+	btn_action.mouse_filter = Control.MOUSE_FILTER_IGNORE if btn_action.disabled else Control.MOUSE_FILTER_PASS
 	hud.prizes.disabled = busy
 	hud.table_button.visible = not choosing and not busy
 	match game_phase:
@@ -142,7 +152,9 @@ func _update_controls() -> void:
 			hud.hold.text = tr("POKER_RELEASE" if count == 0 else "POKER_HOLD_ALL")
 			btn_action.text = tr("POKER_BTN_DRAW") % count if count > 0 else tr("POKER_CONFIRM")
 		"result":
-			btn_action.text = tr("POKER_REFILL" if chips < STEP else "POKER_BTN_NEW_ROUND")
+			btn_action.text = tr("POKER_REFILL")
+			if chips >= STEP:
+				btn_action.text = "%s · %d" % [tr("POKER_BTN_NEW_ROUND"), current_bet]
 		_:
 			btn_action.text = tr("POKER_DEALING")
 
@@ -289,11 +301,19 @@ func _evaluate_poker_hand(result: Dictionary) -> void:
 		set_status(tr("POKER_RETURN_BET"))
 		AudioManager.play_chip_drop()
 	else:
-		set_status(tr("POKER_NO_WIN"))
+		set_status("%s · %s %d" % [tr("POKER_NO_WIN"), tr("SCORE_BET"), current_bet])
 		AudioManager.play_lose()
 	# A próxima aposta nunca pode exceder o saldo depois de uma perda.
 	if chips >= STEP:
 		current_bet = mini(current_bet, chips)
+		_repeat_locked = true
+		get_tree().create_timer(0.35, false, false, true).timeout.connect(_unlock_repeat)
+
+
+func _unlock_repeat() -> void:
+	_repeat_locked = false
+	if hud.visible:
+		_update_controls()
 
 
 func _set_bet(amount: int) -> void:

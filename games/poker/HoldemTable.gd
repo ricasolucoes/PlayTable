@@ -140,12 +140,7 @@ func _play(move: String) -> void:
 
 
 func _after_action(i: int) -> void:
-	if game.seats[i].action in ["HE_CHECKED", "HE_FOLDED"]:
-		AudioManager.play_click()
-	else:
-		felt.send_chips(i)
-		AudioManager.play_chip_drop()
-	# Depois da última aposta ainda mostramos a jogada antes de limpar a rua.
+	felt.show_action(i)
 	_next()
 
 
@@ -154,7 +149,7 @@ func _next() -> void:
 	_countdown = 0.44 if game.actor < 0 else 0.71
 	if game.seats[0].folded:
 		_countdown *= 0.4
-	_countdown = Quality3D.duration(_countdown)
+	_countdown = maxf(Quality3D.duration(_countdown), felt.turn_started())
 	_sync()
 
 
@@ -179,6 +174,7 @@ func _process(delta: float) -> void:
 
 
 func _finish() -> void:
+	felt.show_result()
 	var hero := game.seats[0]
 	var won := hero.stack > _initial
 	var hand := Rules.Rank.name_key(hero.score) if hero.score >= 0 else ""
