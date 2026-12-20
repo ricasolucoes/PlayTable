@@ -93,9 +93,6 @@ func refresh() -> void:
 	_undo.disabled = _host.locked or _host.bets.is_empty()
 	_clear.disabled = _undo.disabled
 	_repeat.disabled = _host.locked or not _host.can_repeat()
-	if _baccarat:
-		var incomplete: bool = int(_host.bets.get("banker", 0)) % _config.banker_unit != 0
-		_note.add_theme_color_override("font_color", UIKit.OURO if incomplete else UIKit.TEXTO)
 	for id: String in _positions:
 		var b: Button = _positions[id]
 		b.disabled = _host.locked
@@ -123,6 +120,14 @@ func present(receipt: Dictionary, motion: bool) -> void:
 	await _stage.present(receipt.result, motion)
 	_winner = receipt.result.winner
 	refresh()
+
+
+func render_deal(result: Dictionary, progress: float) -> void:
+	var winner: String = result.winner if progress >= 1.0 and not result.is_empty() else ""
+	_stage.render_deal(result, progress)
+	if _winner != winner:
+		_winner = winner
+		refresh()
 
 
 func rules() -> Array[String]:

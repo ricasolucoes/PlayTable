@@ -15,6 +15,7 @@ const ZERO_EDGES := {
 	"0-00-1-2-3": Vector2(0, 3),
 }
 const CHIP_COLORS := {
+	1: Color("#246A87"), 5: Color("#A44230"),
 	10: Color("#80AB34"), 50: Color("#8846BD"), 100: Color("#E85D21"),
 	500: Color("#C43E84"), 1000: Color("#277ACA"), 2000: Color("#DCA900"),
 	5000: Color("#C62828"), 10000: Color("#119D97"),

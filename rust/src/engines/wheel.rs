@@ -32,10 +32,7 @@ impl Engine for Wheel {
     }
 
     fn validate(bets: &Bets, picks: &[u8]) -> Result<()> {
-        if bets.len() != 1
-            || !picks.is_empty()
-            || !bets.get("stake").is_some_and(|n| n.is_multiple_of(2))
-        {
+        if bets.len() != 1 || !picks.is_empty() || !bets.contains_key("stake") {
             return Err(Error::Invalid);
         }
         Ok(())
@@ -45,9 +42,23 @@ impl Engine for Wheel {
         Ok(Stop::at(random_index(SEGMENTS.len())?))
     }
 
-    fn payout(bets: &Bets, outcome: &Stop) -> u64 {
-        bets["stake"] / 2 * u64::from(outcome.half_units)
+    fn payout_cents(bets: &Bets, outcome: &Stop) -> u64 {
+        bets["stake"] * u64::from(outcome.half_units) * 50
     }
+}
+
+pub(super) fn odds(stake: u64) -> super::odds::Section {
+    let bets = Bets::from([("stake".into(), stake)]);
+    let mut section = super::odds::Section::new("wheel", stake);
+    let mut groups = std::collections::BTreeMap::new();
+    for i in 0..SEGMENTS.len() {
+        let paid = Wheel::payout_cents(&bets, &Stop::at(i));
+        *groups.entry(paid).or_insert(0) += 1;
+    }
+    for (paid, count) in groups.into_iter().rev() {
+        section.add("", count, paid);
+    }
+    section
 }
 
 #[cfg(test)]
@@ -56,18 +67,18 @@ mod tests {
 
     #[test]
     fn twelve_equiprobable_sectors_with_exact_half_returns() {
-        let bets = Bets::from([("stake".into(), 10)]);
+        let bets = Bets::from([("stake".into(), 1)]);
         let mut payouts = Vec::new();
         for i in 0..SEGMENTS.len() {
             let stop = Stop::at(i);
             let config = Wheel::config();
             assert_eq!(config["segments"][stop.segment], stop.half_units);
             assert!(u64::from(stop.half_units) <= Wheel::MAX_RETURN * 2);
-            payouts.push(Wheel::payout(&bets, &stop));
+            payouts.push(Wheel::payout_cents(&bets, &stop));
         }
         payouts.sort_unstable();
-        assert_eq!(payouts, [0, 0, 0, 0, 0, 5, 5, 10, 10, 20, 20, 40]);
-        assert_eq!(payouts.iter().sum::<u64>(), 110); // 11/12 de retorno teórico.
+        assert_eq!(payouts, [0, 0, 0, 0, 0, 50, 50, 100, 100, 200, 200, 400]);
+        assert_eq!(payouts.iter().sum::<u64>(), 1100); // 11/12 de retorno teórico.
     }
 
     #[test]
@@ -76,7 +87,8 @@ mod tests {
         assert_eq!(Wheel::validate(&bets, &[]), Ok(()));
         assert_eq!(Wheel::validate(&bets, &[7]), Err(Error::Invalid));
         bets.insert("stake".into(), 11);
-        assert_eq!(Wheel::validate(&bets, &[]), Err(Error::Invalid));
+        assert_eq!(Wheel::validate(&bets, &[]), Ok(()));
+        assert_eq!(Wheel::payout_cents(&bets, &Stop::at(3)), 550);
         bets.insert("segment".into(), 7);
         assert_eq!(Wheel::validate(&bets, &[]), Err(Error::Invalid));
     }

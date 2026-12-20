@@ -1,7 +1,7 @@
 extends SceneTree
 
 ## Cliente de run_casino_rounds.py. A carteira recebe apenas fatos de partidas
-## encerradas na cena clássica e joga as cinco modalidades pela mesma conexão.
+## encerradas na cena clássica e joga as quatro modalidades individuais.
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -36,11 +36,10 @@ func _run() -> void:
 	print("KENO ", JSON.stringify(wallet.game_config("keno")))
 	var receipts := []
 	for play in [
-		["keno", {"stake": 10}, [1, 42, 80]],
-		["baccarat", {"banker": 20}, []],
-		["caca_niqueis", {"stake": 10}, []],
-		["roda_da_fortuna", {"stake": 10}, []],
-		["dragon_tiger", {"dragon": 10}, []],
+		["keno", {"stake": 1}, [1, 42, 80]],
+		["baccarat", {"banker": 1}, []],
+		["caca_niqueis", {"stake": 1}, []],
+		["roda_da_fortuna", {"stake": 1}, []],
 	]:
 		var before: int = wallet.balance()
 		var receipt: Dictionary = await wallet.play_round(play[0], play[1], play[2])

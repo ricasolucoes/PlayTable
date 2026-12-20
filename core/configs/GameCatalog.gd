@@ -90,7 +90,7 @@ static func get_casino_games() -> Array[GameDefinition]:
 		GameDefinition.create("GAME_FORTUNE", "✧", "res://games/roda_da_fortuna/FortuneGame.tscn", &"casino", "GAME_DESC_FORTUNE")
 			.tagged("GENRE_CASINO", SOLO),
 		GameDefinition.create("GAME_DRAGON_TIGER", "♦", "res://games/dragon_tiger/DragonTigerGame.tscn", &"casino", "GAME_DESC_DRAGON_TIGER")
-			.tagged("GENRE_CASINO", SOLO),
+			.tagged("GENRE_CASINO", SOLO | GameDefinition.Mode.TABLE),
 	]
 
 

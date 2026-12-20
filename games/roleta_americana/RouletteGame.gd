@@ -190,7 +190,8 @@ func _layout() -> void:
 	var side := clampf(w * 0.145, 182, 304) if wide else 0.0
 	var rail := clampf(w * 0.217, 252, 532) if wide else 0.0
 	var game_width := w - side - rail - (40.0 if wide else 0.0)
-	var chip_size := clampf(floorf((game_width - 56) / 8), 92, 152)
+	var count := _chips.get_child_count()
+	var chip_size := clampf(floorf((game_width - 8 * (count - 1)) / count), 92, 152)
 	var strip_h := chip_size + 20
 	for chip in _chips.get_children():
 		chip.custom_minimum_size = Vector2.ONE * chip_size
@@ -330,8 +331,8 @@ func _refresh() -> void:
 	_motion = WalletService.animations_enabled()
 	if not busy and remaining < _selected:
 		_selected = WalletService.MIN_CHIP
-	_balance.text = "PT  " + WalletService.format_coins(balance)
-	_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_coins(balance)
+	_balance.text = "PT  " + WalletService.format_balance()
+	_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_balance()
 	table.set_state(bets, _pocket if phase == Phase.RESULT else "", busy)
 	for chip in _chips.get_children():
 		chip.update_state(_selected, 0 if busy else remaining)

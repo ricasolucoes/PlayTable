@@ -30,33 +30,70 @@ func run() -> void:
 		await process_frame
 	current_scene = null
 	scene.free()
-	var game = load("res://games/roleta_americana/RouletteGame.tscn").instantiate()
+	var id := OS.get_environment("PLAYTABLE_TEST_GAME")
+	var dragon := id == "dragon_tiger"
+	var game = load(GameCatalog.find_by_id(id).scene_path).instantiate()
 	root.add_child(game)
 	current_scene = game
 	while wallet.network.room.is_empty():
 		await process_frame
 	if game._room_id != 1:
-		wallet.network.join(1)
-	while game._room_id != 1 or game._seats != 6:
+		wallet.network.join(1, id)
+	while game._room_id != 1 or [1, 6] not in wallet.network.room.tables:
 		await process_frame
-	game.place("00")
+	var side := OS.get_environment("PLAYTABLE_TEST_SIDE") if dragon else "00"
+	var stake := 1 if dragon else 10
+	if not dragon:
+		game._choose(stake)
+	game.place(side)
 	while wallet.network.pending:
 		await process_frame
-	if wallet.network.room.bets != {"00":10} or wallet.balance() != 12:
+	if wallet.network.room.bets != {side: stake} or wallet.balance() != 12 \
+			or (dragon and wallet.network.room.deal != null):
 		quit(3)
 		return
 	var folder := OS.get_environment("PLAYTABLE_SCREENSHOTS")
 	var seen := {}
+	var closed := false
 	while game.phase != game.Phase.RESULT:
+		if dragon and game.phase == game.Phase.CLOSED and not closed:
+			closed = true
+			game.clear()
+			game.place("tiger" if side == "dragon" else "dragon")
+			if not game.locked or game.bets != {side: stake} or game._message.text != tr("ROULETTE_CLOSED"):
+				quit(5)
+				return
 		if not folder.is_empty() and not seen.has(game.phase):
-			var label: String = ["sync", "aberta", "em-jogo", "no-mas", "resultado"][game.phase]
+			var label: String = id + "-" + game.Phase.keys()[game.phase].to_lower()
 			seen[game.phase] = true
 			await RenderingServer.frame_post_draw
 			root.get_texture().get_image().save_png(folder.path_join(label + ".png"))
 		await process_frame
 	var history: Array = wallet.history()
-	if history.size() != 1 or history[0].pocket != game._pocket or wallet.balance() != 2 + history[0].payout:
+	if history.size() != 1 or history[0].game != id or history[0].bets != {side: stake} \
+			or wallet.balance() != 12 - stake + history[0].payout:
 		quit(4)
 		return
-	print("RECEIPT ", history[0].table_round, " ", history[0].pocket)
+	if dragon:
+		var deal: Dictionary = history[0].result
+		var cents := 900 if side == "tie" else 200
+		if deal.winner != side:
+			cents = 50 if deal.winner == "tie" else 0
+		if not closed or deal != wallet.network.room.deal or deal != game._deal \
+				or history[0].payout * 100 + history[0].get("fraction_after", 0) != cents:
+			quit(6)
+			return
+		print("RECEIPT ", history[0].table_round, " ", JSON.stringify(deal))
+		var round_id: int = game._round
+		while game._round == round_id:
+			await process_frame
+		if game.phase != game.Phase.OPEN or game.locked or not game.bets.is_empty() \
+				or wallet.network.room.deal != null or wallet.history() != history:
+			quit(8)
+			return
+	else:
+		if history[0].pocket != game._pocket:
+			quit(7)
+			return
+		print("RECEIPT ", history[0].table_round, " ", history[0].pocket)
 	quit(0)

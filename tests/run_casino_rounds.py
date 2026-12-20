@@ -1,4 +1,4 @@
-"""Reconcile five authenticated Godot rounds after restarting the Rust server."""
+"""Reconcile one-coin plays in the four individual games after a restart."""
 import hashlib
 import json
 import os
@@ -80,7 +80,7 @@ def drop_first_receipt(url, token):
         finally:
             server.shutdown()
             thread.join(timeout=3)
-    assert len(attempts) == 6 and attempts[0] == attempts[1]
+    assert len(attempts) == 5 and attempts[0] == attempts[1]
 
 
 @contextmanager
@@ -135,11 +135,12 @@ def run():
             receipts = json.loads(next(line[7:] for line in client.stdout.splitlines() if line.startswith("ROUNDS ")))
         with serving(path, token) as (url, replay):
             assert replay["history"] == receipts
-            assert len({r["request_id"] for r in receipts}) == 5
+            assert len({r["request_id"] for r in receipts}) == 4
             status = replay["status"]
-            assert status["rounds"] == 5 and status["matches"] == 15
-            assert status["earned"] == status["spent"] == 60
-            assert status["paid"] == status["balance"] == sum(r["payout"] for r in receipts)
+            assert status["rounds"] == 4 and status["matches"] == 15
+            assert status["earned"] == 60 and status["spent"] == 4
+            assert status["paid"] == sum(r["payout"] for r in receipts)
+            assert status["balance"] == 56 + status["paid"]
             first = receipts[-1]
             assert first["game"] == "keno" and first["paytable_version"] == 2
             result = first["result"]
@@ -147,13 +148,26 @@ def run():
             assert set(result["drawn"]) <= set(range(1, 81))
             hits = len(set(first["picks"]).intersection(result["drawn"]))
             assert result["hits"] == hits
-            assert first["payout"] == result["multiplier_tenths"] == (0, 0, 32, 365)[hits]
+            assert result["multiplier_tenths"] == (0, 0, 32, 365)[hits]
+            wheel, slots, baccarat, keno = receipts
+            returns = [
+                keno["result"]["multiplier_tenths"] * 10,
+                {"player": 0, "tie": 100, "banker": 195}[baccarat["result"]["winner"]],
+                slots["result"]["multiplier"] * 100,
+                wheel["result"]["half_units"] * 50,
+            ]
+            fraction = 0
+            for ticket, cents in zip(reversed(receipts), returns):
+                assert ticket["stake"] == 1 and ticket.get("fraction_before", 0) == fraction
+                whole, fraction = divmod(fraction + cents, 100)
+                assert ticket["payout"] == whole and ticket.get("fraction_after", 0) == fraction
+            assert status.get("fraction", 0) == fraction
             fields = ("game", "request_id", "bets", "picks", "rules_version", "paytable_version")
             play = {field: first[field] for field in fields}
             play["revision"] = first["id"] - 1
             retry = sync(url, token, action="play", play=play)
             assert retry["receipt"] == first and retry["status"] == status
-            print("5/5 authenticated games, wallet reconciled after dropped response and restart")
+            print("4/4 individual games at 1 PT, wallet reconciled after dropped response and restart")
 
 
 if __name__ == "__main__":

@@ -45,7 +45,7 @@ func _ready() -> void:
 	_margin = MarginContainer.new()
 	_chips = GridContainer.new()
 	_chips.mouse_filter = MOUSE_FILTER_PASS
-	_chips.columns = 8
+	_chips.columns = Chip.Table.CHIP_COLORS.size()
 	_chips.size_flags_horizontal = SIZE_SHRINK_CENTER
 	if not _cards:
 		bets["stake"] = _chip
@@ -113,8 +113,9 @@ func _layout() -> void:
 	if wide == _wide:
 		return
 	_wide = wide
-	_chips.columns = 4 if wide else 8
-	_tray.custom_minimum_size.x = 436 if wide else 0
+	var count := _chips.get_child_count()
+	_chips.columns = ceili(count / 2.0) if wide else count
+	_tray.custom_minimum_size.x = 480 if wide else 0
 	_tray.reparent(_layout_row if wide else _column, false)
 	var target := _tray if wide else _column
 	_info.reparent(target, false)
@@ -175,6 +176,12 @@ func _build_controls(column: VBoxContainer) -> void:
 	actions.add_child(UIKit.expandir(_total))
 	if not _cards:
 		actions.add_child(_plus)
+	_build_primary(actions)
+	_other = button("OtherGames", tr("CASINO_EXIT"), SceneManager.goto_scene.bind("res://core/telas/MainMenu.tscn"))
+	actions.add_child(UIKit.expandir(_other))
+
+
+func _build_primary(actions: HBoxContainer) -> void:
 	_submit = button("Submit", tr(action_key), _play)
 	var primary := StyleBoxFlat.new()
 	primary.bg_color = UIKit.OURO
@@ -183,8 +190,6 @@ func _build_controls(column: VBoxContainer) -> void:
 	_submit.add_theme_color_override("font_color", Color("#2b210a"))
 	_submit.add_theme_color_override("font_hover_color", UIKit.OURO)
 	actions.add_child(UIKit.expandir(_submit))
-	_other = button("OtherGames", tr("CASINO_EXIT"), SceneManager.goto_scene.bind("res://core/telas/MainMenu.tscn"))
-	actions.add_child(UIKit.expandir(_other))
 
 
 func _stake() -> int:
@@ -201,8 +206,6 @@ func _picks() -> Array:
 func _valid() -> bool:
 	var total := _stake()
 	if locked or not WalletService.can_play() or total < _config.minimum or total > WalletService.balance():
-		return false
-	if _config.has("banker_unit") and int(bets.get("banker", 0)) % _config.banker_unit != 0:
 		return false
 	return not board.has_method("picks") or not _picks().is_empty()
 
@@ -226,8 +229,12 @@ func _adjust(direction: int) -> void:
 		selection_changed()
 
 
+func _can_edit() -> bool:
+	return not locked
+
+
 func place(key: String) -> void:
-	if locked or _stake() + _chip > WalletService.balance():
+	if not _can_edit() or _stake() + _chip > WalletService.balance():
 		return
 	_placements.append(bets.duplicate())
 	bets[key] = bets.get(key, 0) + _chip
@@ -235,20 +242,20 @@ func place(key: String) -> void:
 
 
 func undo() -> void:
-	if not locked and not _placements.is_empty():
+	if _can_edit() and not _placements.is_empty():
 		bets = _placements.pop_back()
 		selection_changed()
 
 
 func clear() -> void:
-	if not locked:
+	if _can_edit():
 		bets = {}
 		_placements.clear()
 		selection_changed()
 
 
 func can_repeat() -> bool:
-	return not locked and bets.is_empty() and not _last.is_empty() and _last.stake <= WalletService.balance()
+	return _can_edit() and bets.is_empty() and not _last.is_empty() and _last.stake <= WalletService.balance()
 
 
 func repeat() -> void:
@@ -290,8 +297,8 @@ func _refresh() -> void:
 	var total := _stake()
 	var healthy := WalletService.is_healthy()
 	var empty: bool = healthy and balance < _config.minimum and not locked
-	_balance.text = "PT   " + WalletService.format_coins(balance)
-	_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_coins(balance)
+	_balance.text = "PT   " + WalletService.format_balance()
+	_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_balance()
 	if not healthy:
 		_balance.text = tr("CASINO_UNAVAILABLE")
 		_balance.accessibility_name = _balance.text
@@ -299,8 +306,9 @@ func _refresh() -> void:
 	_balance.disabled = not healthy
 	_total.text = "PT  " + WalletService.format_coins(total)
 	_total.accessibility_name = tr("ROULETTE_TOTAL") % WalletService.format_coins(total)
-	_submit.disabled = not _valid()
-	_submit.visible = not empty
+	if _submit:
+		_submit.disabled = not _valid()
+		_submit.visible = not empty
 	_other.visible = empty
 	_chips.get_parent().visible = not empty and healthy
 	_message.visible = not _message.text.is_empty()
@@ -316,7 +324,7 @@ func _refresh() -> void:
 
 
 func _play() -> void:
-	if not _valid() or has_node("CasinoPanel"):
+	if not _submit or not _valid() or has_node("CasinoPanel"):
 		return
 	locked = true
 	_message.text = tr("CASINO_PROCESSING")
@@ -333,8 +341,7 @@ func _play() -> void:
 		if not is_inside_tree():
 			return
 		_last = receipt
-		var net := ("+" if receipt.net > 0 else "") + WalletService.format_coins(receipt.net)
-		_message.text = tr("CASINO_RESULT") % [UI.summary(receipt), WalletService.format_coins(receipt.payout), net]
+		_message.text = UI.round_result(receipt)
 		if _cards:
 			_placements.clear()
 			bets = {}

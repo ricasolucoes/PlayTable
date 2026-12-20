@@ -68,11 +68,12 @@ func _pick(id: String) -> void:
 func test_touch_edit_confirm_repeat_and_recover_round() -> void:
 	var original := WalletService.balance()
 	assert_true(_game.find_child("Chip500", true, false).disabled)
+	assert_true(_game.find_child("Chip1", true, false).selected)
 	await _pick("00")
 	await _pick("00")
-	assert_eq(_game.bets, {"00":20})
+	assert_eq(_game.bets, {"00":2})
 	await _button("Undo")
-	assert_eq(_game.bets, {"00":10})
+	assert_eq(_game.bets, {"00":1})
 	await _button("Clear")
 	assert_eq(_game.total, 0)
 	await _button("Chip50")
@@ -125,7 +126,7 @@ func test_real_animation_blocks_changes_after_no_more_bets_and_survives_exit() -
 	_game.place("black")
 	_game.clear()
 	_game.undo()
-	assert_eq(_game.bets, {"red":10})
+	assert_eq(_game.bets, {"red":1})
 	assert_eq(WalletService.statistics().rounds, 1)
 	var result: Dictionary = WalletService.history().front()
 	_game.free()
@@ -154,7 +155,7 @@ func test_keyboard_and_large_targets_for_small_intersections() -> void:
 	await _button("Bets")
 	await _button("Type9")
 	await _button("Position1-2-4-5")
-	assert_eq(_game.bets, {"1-2-4-5":10})
+	assert_eq(_game.bets, {"1-2-4-5":1})
 	assert_false(_game.has_node("CasinoPanel"))
 	_game.table.grab_focus()
 	for key in [KEY_RIGHT, KEY_ENTER]:
@@ -163,12 +164,12 @@ func test_keyboard_and_large_targets_for_small_intersections() -> void:
 		event.pressed = true
 		_viewport.push_input(event)
 		await wait_process_frames(1)
-	assert_eq(_game.total, 20)
+	assert_eq(_game.total, 2)
 	assert_ne(_game.table.accessibility_name, "")
 	await _button("Settings")
 	assert_true(_game.has_node("CasinoPanel"))
 	await _button("ClosePanel")
-	assert_eq(_game.total, 20)
+	assert_eq(_game.total, 2)
 
 
 func test_all_touch_areas_and_controls_survive_resize() -> void:
@@ -228,7 +229,7 @@ func test_rotor_and_ball_move_in_opposite_directions_until_cutoff() -> void:
 func test_invalid_stakes_unknown_combination_and_wrong_revision() -> void:
 	var rev := WalletService.revision()
 	for bad in [{"00":-10}, {"1":0}, {"1":10.5}, {"1":true}, {"red":"10"}, {0:10},
-			{"1-5":10}, {"1":11}, {"0":1000}, {"1":10, "red":1000}]:
+			{"1-5":10}, {"1":0.5}, {"0":1000}, {"1":10, "red":1000}]:
 		assert_eq(WalletService.spin(bad, rev), {})
 	assert_eq(WalletService.spin({"1":10}, rev + 1), {})
 	assert_eq(WalletService.revision(), rev)

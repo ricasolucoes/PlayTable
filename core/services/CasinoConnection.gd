@@ -7,6 +7,9 @@ signal connection_lost
 signal page_loaded(offset: int)
 signal room_changed
 signal round_done(receipt: Dictionary)
+const ROULETTE := "roleta_americana"
+var _game := ROULETTE
+var _departure := {}
 var _play := {}
 var room := {}
 var status := {}
@@ -46,17 +49,31 @@ func start(backend: RefCounted, url: String) -> void:
 	_http.request_completed.connect(_completed)
 
 
-func join(table: int = 0) -> void:
+func join(table: int = 0, game: String = ROULETTE) -> void:
+	_game = game
 	watching = true
+	pending = false
+	_edits.clear()
 	_command = {"action":"join", "table":table}
 	_next = 0
 
 
 func leave() -> void:
 	watching = false
+	pending = false
 	_edits.clear()
-	_command = {"action":"leave", "table":room.get("id", 0)}
+	_command = {}
+	_queue_departure()
 	_next = 0
+
+
+func _queue_departure() -> void:
+	# Uma mudança rápida de jogo não pode sobrescrever a saída da mesa
+	# anterior e deixar a seleção ainda ativa até o fechamento.
+	if not room.is_empty():
+		_departure = {"action":"leave", "table":room.id}
+		if room.get("game", ROULETTE) != ROULETTE:
+			_departure.game = room.game
 
 
 func select(bets: Dictionary) -> void:
@@ -87,7 +104,10 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if _url.is_empty() or not _request.is_empty() or now < _next:
 		return
-	if not _command.is_empty():
+	if not _departure.is_empty():
+		_request = _departure
+		_departure = {}
+	elif not _command.is_empty():
 		_request = _command
 		_command = {}
 	elif not _play.is_empty():
@@ -98,6 +118,8 @@ func _process(_delta: float) -> void:
 		_edits = {}
 	else:
 		_request = {"action":"watch" if watching else "state"}
+	if _game != ROULETTE and _request.action in ["join", "watch", "set"]:
+		_request.game = _game
 	if _notice:
 		_request.notice = _notice
 	if not status.is_empty():
@@ -167,10 +189,11 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 	if data.has("room"):
 		room = data.room
 		received_at = now - mini(350, (now - _sent) >> 1)
-		if not watching:
-			_command = {"action":"leave", "table":room.id}
-		else:
-			if _edits.get("round", room.round) != room.round or not room.pocket.is_empty():
+		if not watching or room.get("game", ROULETTE) != _game:
+			_queue_departure()
+		elif _command.is_empty() and _departure.is_empty():
+			if _edits.get("round", room.round) != room.round or _edits.get("table", room.id) != room.id \
+					or not room.pocket.is_empty() or room.get("deal") != null:
 				_edits.clear()
 			pending = not _edits.is_empty()
 			room_changed.emit()
@@ -181,6 +204,6 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 		round_done.emit(data.receipt)
 	_request = {}
 	_next = now + (450 if watching else 4000)
-	if _notice or _page or not _command.is_empty() or not _edits.is_empty() or not _play.is_empty() \
+	if _notice or _page or not _departure.is_empty() or not _command.is_empty() or not _edits.is_empty() or not _play.is_empty() \
 			or status.matches > old_matches or not pages.has(0):
 		_next = now + 60

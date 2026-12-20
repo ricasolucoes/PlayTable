@@ -20,7 +20,7 @@ mod tests;
 
 pub const UNLOCK_AT: u64 = 10;
 pub const NOTICE: u32 = 1;
-pub(crate) const MIN_CHIP: u64 = 10;
+pub(crate) const MIN_CHIP: u64 = 1;
 // A ponte JSON do Godot lê números como doubles. Todos os valores no intervalo
 // são inteiros exatos, e o serviço calcula exclusivamente com u64.
 const MAX: u64 = (1 << 53) - 1;
@@ -62,6 +62,8 @@ pub struct Match {
 }
 
 pub type Bets = BTreeMap<String, u64>;
+pub use engines::DragonCards;
+pub const DRAGON_TIGER: &str = "dragon_tiger";
 
 #[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
@@ -129,8 +131,20 @@ pub struct Round {
     pub pocket: String,
     pub color: String,
     pub stake: u64,
+    // payout e net continuam medindo moedas inteiras liberadas. A diferença
+    // entre as frações inclui também a parte do prêmio menor que uma moeda.
     pub payout: u64,
     pub balance: u64,
+    #[serde(default)]
+    pub fraction_before: u8,
+    #[serde(default)]
+    pub fraction_after: u8,
+}
+
+impl Round {
+    pub fn net_cents(&self) -> i64 {
+        self.net * 100 + i64::from(self.fraction_after) - i64::from(self.fraction_before)
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -141,6 +155,10 @@ pub struct Transaction {
     source: String,
     before: u64,
     after: u64,
+    #[serde(default)]
+    fraction_before: u8,
+    #[serde(default)]
+    fraction_after: u8,
     details: BTreeMap<String, u64>,
 }
 
@@ -160,6 +178,8 @@ struct Event {
 pub struct Status {
     pub matches: u64,
     pub balance: u64,
+    /// Centésimos acumulados de prêmios. Só moedas inteiras podem ser apostadas.
+    pub fraction: u8,
     pub revision: u64,
     pub unlocked_at: Option<u64>,
     pub accepted_at: Option<u64>,
@@ -231,7 +251,12 @@ impl State {
             self.rounds.push(round);
         }
         for tx in event.transactions {
-            if tx.before != s.balance || tx.after > MAX || tx.id != s.entries + 1 {
+            if tx.before != s.balance
+                || tx.fraction_before != s.fraction
+                || tx.fraction_after >= 100
+                || tx.after > MAX
+                || tx.id != s.entries + 1
+            {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             if tx.kind.ends_with("_reward") {
@@ -248,6 +273,7 @@ impl State {
                 }
             }
             s.balance = tx.after;
+            s.fraction = tx.fraction_after;
             if s.balance >= UNLOCK_AT && s.unlocked_at.is_none() {
                 s.unlocked_at = Some(event.timestamp);
             }
@@ -402,11 +428,19 @@ impl Wallet {
         }
     }
 
-    fn post(&self, event: &mut Event, kind: &str, source: &str, amount: u64) -> Result<()> {
-        let before = event
+    fn post<'a>(
+        &self,
+        event: &'a mut Event,
+        kind: &str,
+        source: &str,
+        amount: u64,
+    ) -> Result<&'a mut Transaction> {
+        let (before, fraction) = event
             .transactions
             .last()
-            .map_or(self.status().balance, |t| t.after);
+            .map_or((self.status().balance, self.status().fraction), |t| {
+                (t.after, t.fraction_after)
+            });
         let after = if kind == "casino_debit" {
             before.checked_sub(amount).ok_or(Error::Insufficient)?
         } else {
@@ -422,9 +456,14 @@ impl Wallet {
             source: source.into(),
             before,
             after,
+            fraction_before: fraction,
+            fraction_after: fraction,
             details: BTreeMap::new(),
         });
-        Ok(())
+        Ok(event
+            .transactions
+            .last_mut()
+            .expect("transaction just added"))
     }
 
     fn commit(&mut self, event: Event) -> Result<()> {
@@ -541,8 +580,8 @@ impl Wallet {
             ),
             ("points".into(), points / REWARDS.points_per_coin),
         ]);
-        self.post(&mut e, "game_reward", &game, parts.values().sum())?;
-        e.transactions[0].details = parts;
+        let reward = parts.values().sum();
+        self.post(&mut e, "game_reward", &game, reward)?.details = parts;
         for (ids, kind, amount) in [
             (
                 result.achievements,
@@ -597,12 +636,31 @@ impl Wallet {
     fn roulette_result(p: &Play, pocket: &str) -> Result<(Value, u64)> {
         let (_, payout) =
             roulette::settle(&p.bets, pocket, p.bets.values().sum()).ok_or(Error::Invalid)?;
-        Ok((json!(pocket), payout))
+        Ok((json!(pocket), payout * 100))
     }
 
     pub fn close_table(&mut self, bets: Bets, key: String, pocket: &str) -> Result<Round> {
         let p = Play::roulette(self.status().revision, bets, format!("table:{key}"));
         self.settle(p, Some(key), |_, p| Self::roulette_result(p, pocket))
+    }
+
+    pub fn close_dragon_table(
+        &mut self,
+        bets: Bets,
+        key: String,
+        cards: DragonCards,
+    ) -> Result<Round> {
+        let game = engines::find(DRAGON_TIGER).ok_or(Error::Invalid)?;
+        let p = Play {
+            game: DRAGON_TIGER.into(),
+            revision: self.status().revision,
+            request_id: format!("table:{key}"),
+            bets,
+            picks: vec![],
+            rules_version: game.rules,
+            paytable_version: game.paytable,
+        };
+        self.settle(p, Some(key), |_, p| Ok(cards.settle(&p.bets)))
     }
 
     pub fn play(&mut self, p: Play) -> Result<Round> {
@@ -663,12 +721,18 @@ impl Wallet {
         {
             return Err(Error::Rate);
         }
-        let (result, payout) = run(game, &p)?;
+        // O teto de validate_play mantém o retorno <= MAX, inclusive ao
+        // completar uma moeda. Em centésimos, MAX * 100 ainda cabe em u64.
+        let (result, payout_cents) = run(game, &p)?;
+        let accumulated = payout_cents + u64::from(s.fraction);
+        let payout = accumulated / 100;
+        let fraction_after = (accumulated % 100) as u8;
         let pocket = result.as_str().unwrap_or_default().to_owned();
         let reference = format!("{}:{}", p.game, e.id);
         self.post(&mut e, "casino_debit", &reference, stake)?;
-        if payout > 0 {
-            self.post(&mut e, "casino_payout", &reference, payout)?;
+        if payout_cents > 0 {
+            self.post(&mut e, "casino_payout", &reference, payout)?
+                .fraction_after = fraction_after;
         }
         let round = Round {
             game: p.game,
@@ -690,6 +754,8 @@ impl Wallet {
             payout,
             net: payout as i64 - stake as i64,
             balance: s.balance - stake + payout,
+            fraction_before: s.fraction,
+            fraction_after,
         };
         e.round = Some(round.clone());
         self.commit(e)?;
@@ -700,6 +766,14 @@ impl Wallet {
         self.validate_play(engines::find(ROULETTE).ok_or(Error::Invalid)?, bets, &[])
     }
 
+    pub fn validate_dragon(&self, bets: &Bets) -> Result<u64> {
+        self.validate_play(
+            engines::find(DRAGON_TIGER).ok_or(Error::Invalid)?,
+            bets,
+            &[],
+        )
+    }
+
     fn validate_play(&self, game: &engines::Game, bets: &Bets, picks: &[u8]) -> Result<u64> {
         if bets.is_empty() {
             return Err(Error::Invalid);
@@ -708,7 +782,7 @@ impl Wallet {
         let balance = self.status().balance;
         let mut stake = 0;
         for &amount in bets.values() {
-            if amount == 0 || !amount.is_multiple_of(MIN_CHIP) {
+            if amount < MIN_CHIP {
                 return Err(Error::Invalid);
             }
             if amount > balance - stake {

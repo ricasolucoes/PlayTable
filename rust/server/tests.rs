@@ -1,4 +1,4 @@
-use super::{CUTOFF, CYCLE, Casino, Command, Event};
+use super::{CUTOFF, CYCLE, Casino, Command, DragonCards, Event, TableGame};
 use crate::{Arc, Mutex, Value, env, fs, hash, secret};
 use playtable_casino::economy::{Bets, Match, Wallet};
 use std::path::PathBuf;
@@ -295,4 +295,162 @@ fn recovery_after_first_wallet_was_paid_reuses_the_committed_draw() {
         assert_eq!(report["spent"], 20);
         assert_eq!(report["paid"], 720);
     }
+}
+
+fn dragon(command: Command) -> Command {
+    Command {
+        game: TableGame::DragonTiger,
+        ..command
+    }
+}
+
+#[test]
+fn dragon_tiger_isolated_tables_close_together_and_clear_next_round() {
+    let root = Arena::new();
+    let mut c = root.open();
+    for user in ["1", "2", "3", "4"] {
+        root.fund(&mut c, user);
+    }
+    for user in ["1", "2", "3"] {
+        c.request(user, dragon(action("join", 0)), 0).unwrap();
+    }
+    // Jogos distintos não podem compartilhar uma mesa, nem mesmo com um
+    // usuário que conhece o identificador de uma sala aberta.
+    assert!(c.request("4", action("join", 1), 0).is_err());
+    let roulette = c.request("4", action("join", 0), 0).unwrap();
+    assert_eq!(roulette["room"]["tables"], serde_json::json!([[2, 1]]));
+    assert!(c.request("1", action("watch", 0), 1000).is_err());
+    c.request("1", action("leave", 1), 2000).unwrap();
+    assert_eq!(c.metrics(2000)["live"][0]["seats"], 3);
+    for user in ["1", "2", "3", "4"] {
+        let cmd = action("watch", 0);
+        c.request(user, if user == "4" { cmd } else { dragon(cmd) }, 9000)
+            .unwrap();
+    }
+    assert!(c.request("1", bet("dragon"), 10000).is_err());
+    assert!(c.request("1", dragon(bet("red")), 10000).is_err());
+    let mut chips = dragon(bet("dragon"));
+    chips.bets.insert("dragon".into(), 1);
+    let open = c.request("1", chips, CUTOFF - 1).unwrap();
+    assert_eq!(open["room"]["tables"], serde_json::json!([[1, 3]]));
+    assert_eq!(open["room"]["game"], "dragon_tiger");
+    assert!(open["room"]["deal"].is_null());
+    assert_eq!(open["status"]["balance"], 100);
+    assert!(c.request("1", action("join", 0), CUTOFF - 1).is_err());
+    assert!(c.request("1", ticket(42), CUTOFF - 1).is_err());
+    c.request("2", dragon(bet("tiger")), CUTOFF - 1).unwrap();
+    assert!(c.request("1", dragon(bet("tie")), CUTOFF).is_err());
+    let state = c.request("1", dragon(action("watch", 1)), CUTOFF).unwrap();
+    let deal = &state["room"]["deal"];
+    assert_eq!(deal["left"].as_array().unwrap().len(), 1);
+    assert_eq!(deal["right"].as_array().unwrap().len(), 1);
+    assert_eq!(state["room"]["pocket"], "");
+    assert_eq!(state["room"]["recent"][0], deal["winner"]);
+    assert_eq!(state["history"][0]["result"], *deal);
+    assert_eq!(state["history"][0]["table_round"], "1:0");
+    assert_eq!(state["status"]["spent"], 1);
+    drop(c);
+    let mut c = root.open();
+    for user in ["1", "2", "3"] {
+        let state = c
+            .request(user, dragon(action("watch", 1)), CUTOFF + 1)
+            .unwrap();
+        assert_eq!(state["room"]["deal"], *deal);
+        if user == "3" {
+            assert_eq!(state["status"]["spent"], 0);
+            assert_eq!(state["status"]["rounds"], 0);
+        } else {
+            assert_eq!(state["history"][0]["result"], *deal);
+            assert_eq!(state["status"]["rounds"], 1);
+        }
+    }
+    assert!(c.request("1", dragon(bet("dragon")), CYCLE).is_err());
+    let next = c.request("1", dragon(action("watch", 1)), CYCLE).unwrap();
+    assert_eq!(next["room"]["round"], CYCLE);
+    assert!(next["room"]["deal"].is_null());
+    assert_eq!(next["room"]["bets"], serde_json::json!({}));
+    assert_eq!(next["status"]["rounds"], 1);
+    let metrics = c.metrics(CYCLE);
+    assert_eq!(metrics["simulations"]["dragon_tiger"][1], 11);
+    assert_eq!(
+        metrics["usage"]["dragon_tiger"][deal["winner"].as_str().unwrap()],
+        1
+    );
+    assert_eq!(metrics["usage"]["colors"].as_object().unwrap().len(), 1);
+}
+
+#[test]
+fn dragon_tiger_retry_after_partial_payment_uses_saved_cards_and_receipt() {
+    let root = Arena::new();
+    let mut c = root.open();
+    for user in ["1", "2"] {
+        root.fund(&mut c, user);
+        c.request(user, dragon(action("join", 1)), 0).unwrap();
+        c.request(user, dragon(bet("dragon")), 100).unwrap();
+    }
+    let cards = DragonCards::draw().unwrap();
+    c.save(Event::Deal { table: 1, cards }).unwrap();
+    c.wallets
+        .get_mut("1")
+        .unwrap()
+        .close_dragon_table(bet("dragon").bets, "1:0".into(), cards)
+        .unwrap();
+    drop(c);
+    for _ in 0..2 {
+        let mut recovered = root.open();
+        for user in ["1", "2"] {
+            let state = recovered
+                .request(user, dragon(action("watch", 1)), CUTOFF)
+                .unwrap();
+            assert_eq!(state["status"]["rounds"], 1);
+            assert_eq!(state["room"]["deal"], cards.result());
+            assert_eq!(state["history"][0]["result"], cards.result());
+            assert_eq!(state["history"][0]["request_id"], "table:1:0");
+        }
+        assert_eq!(recovered.metrics(CUTOFF)["spent"], 20);
+    }
+}
+
+#[test]
+fn dragon_tiger_cannot_be_dealt_on_demand_or_by_client() {
+    let root = Arena::new();
+    let mut c = root.open();
+    root.fund(&mut c, "1");
+    assert!(
+        serde_json::from_str::<Command>(r#"{"action":"set","game":"dragon_tiger","deal":{}}"#)
+            .is_err()
+    );
+    assert!(serde_json::from_str::<Command>(r#"{"action":"join","game":"keno"}"#).is_err());
+    let mut request = ticket(9);
+    let play = request.play.as_mut().unwrap();
+    play.game = "dragon_tiger".into();
+    play.bets = bet("tiger").bets;
+    play.picks.clear();
+    play.paytable_version = 1;
+    let old_play = play.clone();
+    assert!(c.request("1", request, 0).is_err());
+    assert_eq!(c.metrics(0)["spent"], 0);
+    // O cliente antigo ainda pode recuperar um recibo emitido antes da atualização.
+    let old = c
+        .wallets
+        .get_mut("1")
+        .unwrap()
+        .play(old_play.clone())
+        .unwrap();
+    let replay = Command {
+        play: Some(old_play),
+        ..action("play", 0)
+    };
+    assert_eq!(
+        c.request("1", replay, 100).unwrap()["receipt"],
+        serde_json::json!(old)
+    );
+    assert_eq!(c.metrics(100)["spent"], 10);
+    let legacy =
+        serde_json::from_str::<Event>(r#"{"Join":{"user":"1","table":1,"at":0}}"#).unwrap();
+    c.save(legacy).unwrap();
+    assert_eq!(
+        c.request("1", action("watch", 1), 100).unwrap()["room"]["game"],
+        "roleta_americana"
+    );
 }

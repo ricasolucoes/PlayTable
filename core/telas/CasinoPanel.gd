@@ -2,17 +2,18 @@ extends CanvasLayer
 
 ## Painel compartilhado. Apenas a página visível possui nós de histórico.
 const UI := preload("res://core/telas/CasinoUI.gd")
+const Odds := preload("res://shared/casino/CasinoOdds.gd")
 const PAGE := 20
 const TITLES := {"transactions": "WALLET_LEDGER", "rounds": "WALLET_ROUNDS",
 	"settings": "CASINO_SETTINGS_LABEL", "bets": "ROULETTE_BETS", "rules": "ROULETTE_RULES",
 	"tables": "ROULETTE_ROOMS"}
-const TYPES := {36: "STRAIGHT", 18: "SPLIT", 12: "STREET", 9: "CORNER",
-	6: "LINE", 7: "BASKET", 3: "GROUP", 2: "EVEN_MONEY"}
+const TYPES := Odds.ROULETTE_TYPES
 var _body: VBoxContainer
 var _margin: MarginContainer
 var _scroll: ScrollContainer
 var _title: Label
 var _close: Button
+var _help_tabs: HBoxContainer
 var _previous: Control
 var _offset := 0
 var _mode: String
@@ -46,6 +47,8 @@ func open(mode: String) -> void:
 	_close = _button("ClosePanel", tr("FILTER_CLOSE"), dismiss)
 	_close.custom_minimum_size.x = 142
 	header.add_child(_close)
+	_help_tabs = UIKit.hbox()
+	col.add_child(_help_tabs)
 	_scroll = UIKit.rolagem()
 	_scroll.follow_focus = true
 	col.add_child(_scroll)
@@ -99,26 +102,111 @@ func _show(mode: String, offset: int = 0) -> void:
 		_body.remove_child(item)
 		item.queue_free()
 	_title.text = tr(TITLES[mode])
+	_help_tabs.visible = mode == "rules"
 	_scroll.scroll_vertical = 0
 	match mode:
 		"transactions", "rounds": _history()
 		"settings": _settings()
-		"rules":
-			if get_parent().has_method("rules"):
-				var id: String = get_parent().game_id
-				var config := WalletService.game_config(id)
-				_title.text = GameCatalog.bar_title(id)
-				_body.add_child(UIKit.paragrafo(tr("CASINO_VERSIONS") % [config.rules_version, config.paytable_version]))
-				for paragraph: String in get_parent().rules():
-					_body.add_child(UIKit.paragrafo(paragraph, 27, UIKit.TEXTO))
-				return
-			_body.add_child(UIKit.paragrafo(tr("WALLET_RULES_MORE"), 27, UIKit.TEXTO))
-			_body.add_child(UIKit.paragrafo(tr("WALLET_RULES")))
-			for k in TYPES:
-				_body.add_child(UIKit.linha_valor(tr("ROULETTE_" + TYPES[k]), "%d:1" % (k - 1)))
-			_body.add_child(UIKit.paragrafo(tr("ROULETTE_KEYS")))
+		"rules": _help()
 		"bets": _bets()
 		"tables": _tables()
+
+
+func _help() -> void:
+	var game := get_parent()
+	var id := GameCatalog.id_from_scene_path(game.scene_file_path)
+	_title.text = GameCatalog.bar_title(id)
+	var chances := UIKit.vbox(16)
+	var rules := UIKit.vbox(16)
+	_body.add_child(chances)
+	_body.add_child(rules)
+	rules.hide()
+	var tabs := ButtonGroup.new()
+	for page in [chances, rules]:
+		var first: bool = page == chances
+		var tab := UIKit.chip(tr("CASINO_ODDS_TITLE" if first else "CASINO_HOW_TO"))
+		tab.name = "Chances" if first else "HowTo"
+		tab.toggle_mode = true
+		tab.button_group = tabs
+		tab.button_pressed = first
+		tab.add_theme_color_override("font_pressed_color", UIKit.OURO)
+		_help_tabs.add_child(UIKit.expandir(tab))
+		UI.connect_action(tab, func() -> void:
+			tab.button_pressed = true
+			chances.visible = first
+			rules.visible = not first
+			_scroll.scroll_vertical = 0)
+
+	# A mesa continua rodando por trás da ajuda. Os exemplos refletem a
+	# seleção no instante em que o painel foi aberto.
+	var bets: Dictionary = game.bets.duplicate()
+	var stake: int = bets.values().front() if bets.size() == 1 else 1
+	chances.add_child(UIKit.paragrafo(Odds.intro(stake)))
+	var sections := Odds.sections(id, stake, bets)
+	var preferred := ""
+	if id == "keno":
+		preferred = str(game.board.picks().size())
+	elif bets.size() == 1:
+		preferred = bets.keys().front()
+		if id == "roleta_americana":
+			preferred = str(WalletService.bet_options()[preferred])
+	for i in sections.size():
+		if sections[i].id == preferred:
+			sections.push_front(sections.pop_at(i))
+			break
+	for i in sections.size():
+		_odds_section(chances, sections[i], i, id == "keno")
+	chances.add_child(UIKit.paragrafo(tr("CASINO_PAST")))
+
+	var config := WalletService.game_config(id)
+	if game.has_method("rules"):
+		for paragraph: String in game.rules():
+			rules.add_child(UIKit.paragrafo(paragraph, 27, UIKit.TEXTO))
+	else:
+		for key in ["WALLET_RULES_MORE", "WALLET_RULES", "ROULETTE_KEYS"]:
+			rules.add_child(UIKit.paragrafo(tr(key), 27, UIKit.TEXTO))
+	rules.add_child(UIKit.paragrafo(tr("CASINO_VERSIONS") % [config.rules_version, config.paytable_version]))
+
+
+func _odds_section(parent: VBoxContainer, section: Dictionary, index: int, collapsible: bool) -> void:
+	var card := UIKit.cartao(false)
+	card.name = "Odds%d" % index
+	parent.add_child(card)
+	var column := UIKit.vbox(10)
+	card.add_child(column)
+	var details := UIKit.vbox(8)
+	if collapsible:
+		var toggle := UIKit.chip("")
+		toggle.name = "Expand%d" % index
+		var update := func(expanded: bool) -> void:
+			details.visible = expanded
+			toggle.text = ("−  " if expanded else "+  ") + section.title
+		update.call(index == 0)
+		UI.connect_action(toggle, func() -> void: update.call(not details.visible))
+		column.add_child(toggle)
+	else:
+		column.add_child(UIKit.paragrafo(section.title, 30, UIKit.OURO))
+	var summary := UIKit.hbox(8)
+	summary.name = "Summary"
+	column.add_child(summary)
+	var keys := ["CASINO_ODDS_WIN", "CASINO_ODDS_LOSS", "CASINO_ODDS_EVEN"]
+	for i in keys.size():
+		var metric := UIKit.vbox(0)
+		summary.add_child(UIKit.expandir(metric))
+		var label := UIKit.paragrafo(tr(keys[i]), 25)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		metric.add_child(label)
+		var value := UIKit.paragrafo(section.metrics[i], 31, UIKit.TEXTO)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		metric.add_child(value)
+	var average := UIKit.paragrafo(section.average, 26, UIKit.TEXTO)
+	average.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(average)
+	column.add_child(HSeparator.new())
+	details.name = "Details"
+	column.add_child(details)
+	for line: String in section.details:
+		details.add_child(UIKit.paragrafo(line, 26))
 
 
 var _choices := []
@@ -132,14 +220,18 @@ func _refresh_tables() -> void:
 
 func _can_switch() -> bool:
 	var net := WalletService.network
-	return not net.pending and (net.room.bets.is_empty() or not net.room.pocket.is_empty())
+	return not net.pending and (net.room.bets.is_empty() or not net.room.pocket.is_empty() \
+		or net.room.get("deal") != null)
 
 
 func _tables() -> void:
+	var dragon := GameCatalog.id_from_scene_path(get_parent().scene_file_path) == "dragon_tiger"
+	if dragon:
+		_title.text = tr("DRAGON_TABLES")
 	var net := WalletService.network
 	if net == null:
 		_body.add_child(UIKit.paragrafo(tr("WALLET_LOCAL")))
-		_body.add_child(UIKit.paragrafo(tr("WALLET_RULES_MORE")))
+		_body.add_child(UIKit.paragrafo(tr("DRAGON_TABLE_RULE" if dragon else "WALLET_RULES_MORE")))
 		return
 	_body.add_child(UIKit.paragrafo(tr("ROULETTE_CAPACITY")))
 	_choices = net.room.get("tables", [])
@@ -155,7 +247,7 @@ func _tables() -> void:
 func _join(id: int) -> void:
 	dismiss()
 	get_parent()._lost()
-	WalletService.network.join(id)
+	WalletService.network.join(id, GameCatalog.id_from_scene_path(get_parent().scene_file_path))
 
 
 func _page_arrived(offset: int) -> void:
@@ -233,8 +325,8 @@ func _settings() -> void:
 func _wallet_description() -> String:
 	if not WalletService.network:
 		return tr("WALLET_LOCAL")
-	var roulette := GameCatalog.id_from_scene_path(get_parent().scene_file_path) == "roleta_americana"
-	return tr("WALLET_SHARED" if roulette else "CASINO_SERVER")
+	var id := GameCatalog.id_from_scene_path(get_parent().scene_file_path)
+	return tr("WALLET_SHARED" if id in ["roleta_americana", "dragon_tiger"] else "CASINO_SERVER")
 
 
 func _review() -> void:
@@ -257,42 +349,51 @@ func _history() -> void:
 		return
 	var rounds := _mode == "rounds"
 	var stats := WalletService.statistics()
+	var fraction: int = stats.get("fraction", 0)
 	var entries := WalletService.history(_offset) if rounds else WalletService.transactions(_offset)
 	var total: int = stats.rounds if rounds else stats.entries
 	if rounds:
 		_body.add_child(UIKit.paragrafo(tr("CASINO_PAST")))
 		_body.add_child(UIKit.linha_valor(tr("WALLET_ROUNDS_COUNT"), WalletService.format_coins(stats.rounds)))
 		_body.add_child(UIKit.linha_valor(tr("WALLET_STAKED"), WalletService.format_coins(stats.spent)))
-		_body.add_child(UIKit.linha_valor(tr("WALLET_PAID"), WalletService.format_coins(stats.paid)))
-		_body.add_child(UIKit.linha_valor(tr("WALLET_NET"), WalletService.format_coins(stats.paid - stats.spent)))
+		_body.add_child(UIKit.linha_valor(tr("WALLET_PAID"), WalletService.format_cents(stats.paid * 100 + fraction)))
+		_body.add_child(UIKit.linha_valor(tr("WALLET_NET"), WalletService.format_cents((stats.paid - stats.spent) * 100 + fraction)))
 	else:
-		_body.add_child(UIKit.linha_valor(tr("CASINO_COINS"), WalletService.format_coins(stats.balance)))
+		_body.add_child(UIKit.linha_valor(tr("CASINO_COINS"), WalletService.format_balance()))
+		if fraction:
+			_body.add_child(UIKit.paragrafo(tr("CASINO_FRACTION") % [
+				WalletService.format_coins(stats.balance), WalletService.format_cents(fraction),
+				WalletService.format_cents(100 - fraction)]))
 		_body.add_child(UIKit.paragrafo(_wallet_description()))
 	if entries.is_empty():
 		_body.add_child(UIKit.paragrafo(tr("WALLET_NO_ROUNDS" if rounds else "WALLET_NO_ENTRIES")))
 	for entry in entries:
-		var delta: int = entry.payout - entry.stake if rounds else entry.after - entry.before
+		var delta: int
 		var caption: String
 		var detail: String
 		if rounds:
+			var payout := UI.payout_cents(entry)
+			delta = payout - entry.stake * 100
 			caption = "%s · %s" % [GameCatalog.bar_title(entry.game), UI.summary(entry)]
 			detail = tr("WALLET_RESULT") % [WalletService.format_coins(entry.stake),
-				WalletService.format_coins(entry.payout), WalletService.format_coins(entry.balance)]
+				WalletService.format_cents(payout), WalletService.format_cents(entry.balance * 100 + entry.get("fraction_after", 0))]
 			var selection := UI.selection(entry)
 			if not selection.is_empty():
 				detail += "\n" + selection
 			detail += "\n" + tr("CASINO_VERSIONS") % [entry.rules_version, entry.paytable_version]
 		else:
 			caption = _source(entry)
-			detail = tr("WALLET_BALANCE_CHANGE") % [WalletService.format_coins(entry.before),
-				WalletService.format_coins(entry.after)]
+			var before: int = entry.before * 100 + entry.get("fraction_before", 0)
+			var after: int = entry.after * 100 + entry.get("fraction_after", 0)
+			delta = after - before
+			detail = tr("WALLET_BALANCE_CHANGE") % [WalletService.format_cents(before), WalletService.format_cents(after)]
 		var card := UIKit.cartao(false)
 		var column := UIKit.vbox(6)
 		_body.add_child(card)
 		card.add_child(column)
 		var line := UIKit.hbox()
 		line.add_child(UIKit.paragrafo(caption, 27, UIKit.TEXTO))
-		line.add_child(UIKit.rotulo(("+" if delta > 0 else "") + WalletService.format_coins(delta),
+		line.add_child(UIKit.rotulo(("+" if delta > 0 else "") + WalletService.format_cents(delta),
 			27, UIKit.VERDE if delta > 0 else UIKit.OURO))
 		column.add_child(line)
 		column.add_child(UIKit.paragrafo(detail))

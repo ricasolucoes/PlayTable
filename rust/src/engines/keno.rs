@@ -3,7 +3,7 @@ use super::{Bets, Engine, Error, Result, Value, json, random_index};
 
 const BALLS: usize = 80;
 const DRAW: usize = 20;
-// Décimos de retorno bruto. A carteira só aceita múltiplos de dez moedas.
+// Décimos de retorno bruto, convertidos em centésimos na liquidação.
 const TENTHS: [&[u64]; 10] = [
     &[0, 38],
     &[0, 0, 158],
@@ -71,9 +71,34 @@ impl Engine for Keno {
         Ok(score(picks, drawn))
     }
 
-    fn payout(bets: &Bets, outcome: &Outcome) -> u64 {
-        bets["stake"] / 10 * outcome.multiplier_tenths
+    fn payout_cents(bets: &Bets, outcome: &Outcome) -> u64 {
+        bets["stake"] * outcome.multiplier_tenths * 10
     }
+}
+
+fn choose(n: u64, k: u64) -> u64 {
+    (1..=k).fold(1, |v, i| v * (n + 1 - i) / i)
+}
+
+pub(super) fn odds(stake: u64) -> Vec<super::odds::Section> {
+    let bets = Bets::from([("stake".into(), stake)]);
+    let mut sections = Vec::new();
+    for n in 1..=TENTHS.len() {
+        let mut section = super::odds::Section::new(n, stake);
+        // Fixamos o sorteio e contamos os bilhetes com k acertos.
+        for k in (0..=n).rev() {
+            let count =
+                choose(DRAW as u64, k as u64) * choose((BALLS - DRAW) as u64, (n - k) as u64);
+            let outcome = Outcome {
+                drawn: [0; DRAW],
+                hits: k,
+                multiplier_tenths: TENTHS[n - 1][k],
+            };
+            section.add(k, count, Keno::payout_cents(&bets, &outcome));
+        }
+        sections.push(section);
+    }
+    sections
 }
 
 #[cfg(test)]
@@ -111,10 +136,6 @@ mod tests {
         assert_eq!(Keno::validate(&invalid, &[1]), Err(Error::Invalid));
     }
 
-    fn choose(n: u64, k: u64) -> u64 {
-        (1..=k).fold(1, |v, i| v * (n + 1 - i) / i)
-    }
-
     #[test]
     fn all_65_outcomes_and_exact_hypergeometric_returns() {
         let expected_totals: [u64; 10] = [
@@ -130,7 +151,7 @@ mod tests {
             15641675005784,
         ];
         assert_eq!(Keno::PAYTABLE, 2);
-        assert_eq!(crate::economy::MIN_CHIP, 10);
+        assert_eq!(crate::economy::MIN_CHIP, 1);
         let config = Keno::config();
         let mut cases = 0;
         for (index, total) in expected_totals.into_iter().enumerate() {
@@ -148,10 +169,10 @@ mod tests {
                 assert!(factor >= previous);
                 previous = factor;
                 assert_eq!(config["multipliers_tenths"][index][k as usize], factor);
-                for stake in [10, 20, 30, 100, 1_000_000] {
+                for stake in [1, 7, 10, 20, 30, 100, 1_000_000] {
                     let bets = Bets::from([("stake".into(), stake)]);
                     Keno::validate(&bets, &picks).unwrap();
-                    assert_eq!(Keno::payout(&bets, &result) * 10, stake * factor);
+                    assert_eq!(Keno::payout_cents(&bets, &result), stake * factor * 10);
                 }
                 let count = choose(20, k) * choose(60, n - k);
                 tickets += count;

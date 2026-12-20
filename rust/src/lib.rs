@@ -79,8 +79,26 @@ impl PlayTableWallet {
     }
 
     #[func]
+    fn spectator_deal(&self) -> GString {
+        match economy::DragonCards::draw() {
+            Ok(cards) => json(cards.result()),
+            Err(_) => "{}".into(),
+        }
+    }
+
+    #[func]
     fn confirm_notice(&mut self) -> bool {
         self.inner.as_mut().is_some_and(|w| w.accept().is_ok())
+    }
+
+    #[func]
+    fn odds(&self, game: GString, stake: i64, selection: GString) -> GString {
+        let bets = serde_json::from_str(&selection.to_string()).unwrap_or_default();
+        json(engines::odds::sections(
+            &game.to_string(),
+            stake.try_into().unwrap_or_default(),
+            &bets,
+        ))
     }
 
     #[func]

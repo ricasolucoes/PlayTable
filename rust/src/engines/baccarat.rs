@@ -1,11 +1,10 @@
 use super::deck::{self, Card, Deal, Shoe};
-use super::{Bets, Engine, Error, Result, Value, json};
+use super::{Bets, Engine, Result, Value, json};
 
 pub(super) struct Baccarat;
 
 const SIDES: [&str; 2] = ["player", "banker"];
 const DECKS: u8 = 8;
-const BANKER_UNIT: u64 = 20;
 
 fn value(card: Card) -> u8 {
     if card.rank < 10 { card.rank } else { 0 }
@@ -52,20 +51,13 @@ impl Engine for Baccarat {
     type Output = Deal;
 
     fn config() -> Value {
-        json!({"decks": DECKS, "banker_unit": BANKER_UNIT, "returns_percent": {
+        json!({"decks": DECKS, "returns_percent": {
             "player": 200, "banker": 195, "tie": 900
         }, "refund_percent": 100})
     }
 
     fn validate(bets: &Bets, picks: &[u8]) -> Result<()> {
-        deck::validate(bets, picks, SIDES)?;
-        if bets
-            .get("banker")
-            .is_some_and(|n| !n.is_multiple_of(BANKER_UNIT))
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+        deck::validate(bets, picks, SIDES)
     }
 
     fn generate(_: &[u8]) -> Result<Deal> {
@@ -73,15 +65,27 @@ impl Engine for Baccarat {
         deal(|| shoe.draw())
     }
 
-    fn payout(bets: &Bets, outcome: &Deal) -> u64 {
+    fn payout_cents(bets: &Bets, outcome: &Deal) -> u64 {
         let amount = |id: &str| bets.get(id).copied().unwrap_or_default();
         match outcome.winner {
-            "player" => amount("player") * 2,
-            "banker" => amount("banker") / BANKER_UNIT * 39,
-            "tie" => amount("tie") * 9 + amount("player") + amount("banker"),
+            "player" => amount("player") * 200,
+            "banker" => amount("banker") * 195,
+            "tie" => (amount("tie") * 9 + amount("player") + amount("banker")) * 100,
             _ => unreachable!(),
         }
     }
+}
+
+// Jogador, Banqueiro, Empate. O teste abaixo enumera a sapata completa
+// para que abrir a ajuda no telefone não exija um milhão de distribuições.
+const DEAL_COUNTS: [u64; 3] = [
+    2_230_518_282_592_256,
+    2_292_252_566_437_888,
+    475_627_426_473_216,
+];
+
+pub(super) fn odds(stake: u64, selection: Option<&Bets>) -> Vec<super::odds::Section> {
+    super::odds::cards::<Baccarat>(stake, selection, SIDES, DEAL_COUNTS)
 }
 
 #[cfg(test)]
@@ -90,6 +94,30 @@ mod tests {
 
     fn card(rank: u8) -> Card {
         Card { rank, suit: 'S' }
+    }
+
+    #[test]
+    fn odds_count_every_six_card_sequence_without_replacement() {
+        let mut counts = [0_u64; 3];
+        for mut index in 0..1_000_000 {
+            // Se a mesa parar antes da sexta carta, todas as continuações
+            // possíveis continuam contando para aquele mesmo resultado.
+            let mut remaining = [4 * u64::from(DECKS); 10];
+            remaining[0] *= 4;
+            let mut weight = 1;
+            let cards: [Card; 6] = std::array::from_fn(|_| {
+                let point = index % 10;
+                index /= 10;
+                weight *= remaining[point];
+                remaining[point] -= 1;
+                card(if point == 0 { 10 } else { point as u8 })
+            });
+            let mut cards = cards.into_iter();
+            let outcome = deal(|| Ok(cards.next().unwrap())).unwrap();
+            let side = SIDES.iter().position(|s| *s == outcome.winner).unwrap_or(2);
+            counts[side] += weight;
+        }
+        assert_eq!(counts, DEAL_COUNTS);
     }
 
     #[test]
@@ -160,7 +188,7 @@ mod tests {
                         ("tie", 300)
                     };
                     assert_eq!(result.winner, winner);
-                    assert_eq!(Baccarat::payout(&bets, &result), paid);
+                    assert_eq!(Baccarat::payout_cents(&bets, &result), paid * 100);
                 }
             }
         }
@@ -169,17 +197,13 @@ mod tests {
     #[test]
     fn exact_commission_and_valid_positions() {
         let banker_win = Deal::new(vec![], vec![], 1, 9, SIDES);
-        for amount in (10..=10_000).step_by(10) {
+        for amount in 1..=10_000 {
             let bets = Bets::from([("banker".into(), amount)]);
-            if amount % 20 == 0 {
-                Baccarat::validate(&bets, &[]).unwrap();
-                assert_eq!(Baccarat::payout(&bets, &banker_win) * 100, amount * 195);
-            } else {
-                assert_eq!(Baccarat::validate(&bets, &[]), Err(Error::Invalid));
-            }
+            Baccarat::validate(&bets, &[]).unwrap();
+            assert_eq!(Baccarat::payout_cents(&bets, &banker_win), amount * 195);
         }
         let bets = Bets::from([("player".into(), 10)]);
-        assert_eq!(Baccarat::payout(&bets, &banker_win), 0);
+        assert_eq!(Baccarat::payout_cents(&bets, &banker_win), 0);
         assert!(Baccarat::validate(&bets, &[1]).is_err());
         assert!(Baccarat::validate(&Bets::from([("tiger".into(), 10)]), &[]).is_err());
     }

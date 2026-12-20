@@ -1,7 +1,7 @@
 //! Sequenciador único. Registra o sorteio ANTES de liquidar cada carteira.
 //! Se cair entre duas carteiras, reexecuta a mesma chave até registrar Done.
 use playtable_casino::{
-    economy::{Bets, NOTICE, Play, Proof, Wallet, random_pocket},
+    economy::{Bets, DRAGON_TIGER, DragonCards, NOTICE, Play, Proof, Wallet, random_pocket},
     ledger::Journal,
     roulette,
 };
@@ -26,11 +26,23 @@ const CAPACITY: usize = 6;
 type Id = String;
 type Result<T> = std::result::Result<T, &'static str>;
 
+// Tanto os comandos antigos quanto o diário anterior à segunda modalidade
+// identificavam implicitamente a roleta.
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Serialize)]
+pub enum TableGame {
+    #[default]
+    #[serde(rename = "roleta_americana")]
+    Roulette,
+    #[serde(rename = "dragon_tiger")]
+    DragonTiger,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Command {
     pub play: Option<Play>,
     pub action: String,
+    pub game: TableGame,
     pub table: u64,
     pub round: u64,
     pub edit: u64,
@@ -43,12 +55,41 @@ pub struct Command {
 
 #[derive(Serialize, Deserialize)]
 enum Event {
-    Join { user: Id, table: u64, at: u64 },
-    Leave { user: Id, at: u64, expired: bool },
-    Select { user: Id, bets: Bets },
-    Draw { table: u64, pocket: String },
-    Done { table: u64 },
-    Start { table: u64, at: u64 },
+    Join {
+        user: Id,
+        table: u64,
+        at: u64,
+        #[serde(default)]
+        game: TableGame,
+    },
+    Leave {
+        user: Id,
+        at: u64,
+        expired: bool,
+    },
+    Select {
+        user: Id,
+        bets: Bets,
+    },
+    Draw {
+        table: u64,
+        pocket: String,
+    },
+    Deal {
+        table: u64,
+        cards: DragonCards,
+    },
+    Done {
+        table: u64,
+    },
+    Start {
+        table: u64,
+        at: u64,
+    },
+}
+enum Outcome {
+    Pocket(String),
+    Cards(DragonCards),
 }
 #[derive(Default)]
 struct Seat {
@@ -60,8 +101,9 @@ struct Seat {
 }
 #[derive(Default)]
 struct Table {
+    game: TableGame,
     start: u64,
-    pocket: Option<String>,
+    outcome: Option<Outcome>,
     done: bool,
     recent: VecDeque<String>,
 }
@@ -78,6 +120,7 @@ struct Usage {
     empty_rounds: u64,
     outcomes: BTreeMap<String, u64>,
     colors: BTreeMap<String, u64>,
+    dragon_tiger: BTreeMap<String, u64>,
     daily: BTreeMap<u64, [u64; 3]>,
     hourly: BTreeMap<u64, u64>,
     by_table: BTreeMap<u64, [u64; 3]>,
@@ -98,9 +141,15 @@ impl Floor {
     fn apply(&mut self, event: Event) {
         let stats = &mut self.usage;
         match event {
-            Event::Join { user, table, at } => {
+            Event::Join {
+                user,
+                table,
+                at,
+                game,
+            } => {
                 self.next = self.next.max(table);
                 self.tables.entry(table).or_insert_with(|| Table {
+                    game,
                     start: at,
                     ..Default::default()
                 });
@@ -138,13 +187,27 @@ impl Floor {
                 s.bets = bets;
             }
             Event::Draw { table, pocket } => {
-                self.tables.get_mut(&table).unwrap().pocket = Some(pocket)
+                self.tables.get_mut(&table).unwrap().outcome = Some(Outcome::Pocket(pocket))
+            }
+            Event::Deal { table, cards } => {
+                self.tables.get_mut(&table).unwrap().outcome = Some(Outcome::Cards(cards))
             }
             Event::Done { table } => {
                 let t = self.tables.get_mut(&table).unwrap();
                 t.done = true;
-                let n = t.pocket.clone().unwrap();
-                t.recent.push_front(n.clone());
+                let result = match t.outcome.as_ref().unwrap() {
+                    Outcome::Pocket(n) => {
+                        *stats.colors.entry(roulette::color(n).into()).or_default() += 1;
+                        *stats.outcomes.entry(n.clone()).or_default() += 1;
+                        n.clone()
+                    }
+                    Outcome::Cards(cards) => {
+                        let winner = cards.winner().to_owned();
+                        *stats.dragon_tiger.entry(winner.clone()).or_default() += 1;
+                        winner
+                    }
+                };
+                t.recent.push_front(result);
                 t.recent.truncate(20);
                 let count = self
                     .seats
@@ -153,8 +216,6 @@ impl Floor {
                     .count() as u64;
                 stats.rounds += 1;
                 stats.empty_rounds += u64::from(count == 0);
-                *stats.colors.entry(roulette::color(&n).into()).or_default() += 1;
-                *stats.outcomes.entry(n).or_default() += 1;
                 let day = stats
                     .daily
                     .entry((t.start + CUTOFF) / 86_400_000)
@@ -167,7 +228,7 @@ impl Floor {
             }
             Event::Start { table, at } => {
                 let t = self.tables.get_mut(&table).unwrap();
-                t.pocket = None;
+                t.outcome = None;
                 t.done = false;
                 t.start = at;
                 for s in self.seats.values_mut().filter(|s| s.table == table) {
@@ -179,11 +240,12 @@ impl Floor {
     }
     // A próxima mesa fica disponível ao atingir quatro. As vagas cinco e seis
     // continuam selecionáveis na lista, sem mover ninguém automaticamente.
-    fn available(&self) -> Vec<(u64, usize)> {
+    fn available(&self, game: TableGame) -> Vec<(u64, usize)> {
         let mut rows: Vec<_> = self
             .tables
-            .keys()
-            .map(|&id| (id, self.occupied(id)))
+            .iter()
+            .filter(|(_, t)| t.game == game)
+            .map(|(&id, _)| (id, self.occupied(id)))
             .collect();
         if rows.iter().all(|(_, n)| *n > CAPACITY / 2) {
             rows.push((self.next + 1, 0));
@@ -254,20 +316,29 @@ impl Casino {
             let start = self.floor.tables[&id].start;
             let ms = now.saturating_sub(start);
             if ms >= CUTOFF && !self.floor.tables[&id].done {
-                if self.floor.tables[&id].pocket.is_none() {
-                    self.save(Event::Draw {
-                        table: id,
-                        pocket: random_pocket().map_err(|_| "random")?.into(),
-                    })?;
+                if self.floor.tables[&id].outcome.is_none() {
+                    let draw = match self.floor.tables[&id].game {
+                        TableGame::Roulette => Event::Draw {
+                            table: id,
+                            pocket: random_pocket().map_err(|_| "random")?.into(),
+                        },
+                        TableGame::DragonTiger => Event::Deal {
+                            table: id,
+                            cards: DragonCards::draw().map_err(|_| "random")?,
+                        },
+                    };
+                    self.save(draw)?;
                 }
-                let pocket = self.floor.tables[&id].pocket.as_deref().unwrap();
+                let outcome = self.floor.tables[&id].outcome.as_ref().unwrap();
                 for (user, s) in &self.floor.seats {
                     if s.table == id && !s.bets.is_empty() {
-                        self.wallets
-                            .get_mut(user)
-                            .ok_or("missing_profile")?
-                            .close_table(s.bets.clone(), format!("{id}:{start}"), pocket)
-                            .map_err(|_| "settlement")?;
+                        let wallet = self.wallets.get_mut(user).ok_or("missing_profile")?;
+                        let key = format!("{id}:{start}");
+                        match outcome {
+                            Outcome::Pocket(n) => wallet.close_table(s.bets.clone(), key, n),
+                            Outcome::Cards(c) => wallet.close_dragon_table(s.bets.clone(), key, *c),
+                        }
+                        .map_err(|_| "settlement")?;
                     }
                 }
                 self.save(Event::Done { table: id })?;
@@ -298,17 +369,17 @@ impl Casino {
         }
         Ok(())
     }
-    fn join(&mut self, user: &str, table: u64, now: u64) -> Result<()> {
+    fn join(&mut self, user: &str, game: TableGame, table: u64, now: u64) -> Result<()> {
         let current = self.floor.seats.get(user);
         if let Some(s) = current {
-            if table == 0 || s.table == table {
+            if self.floor.tables[&s.table].game == game && (table == 0 || s.table == table) {
                 return Ok(());
             }
             if !s.bets.is_empty() && !self.floor.tables[&s.table].done {
                 return Err("pending");
             }
         }
-        let choices = self.floor.available();
+        let choices = self.floor.available(game);
         let target = choices
             .into_iter()
             .find(|&(id, n)| {
@@ -328,6 +399,7 @@ impl Casino {
             })?;
         }
         self.save(Event::Join {
+            game,
             user: user.into(),
             table: target,
             at: now,
@@ -357,16 +429,21 @@ impl Casino {
             "state" => {}
             "play" => {
                 let play = cmd.play.ok_or("invalid")?;
-                // A roleta mantém as fichas comprometidas até fechar ou retirar.
-                // Outra sessão não pode consumir o saldo prometido à mesa.
-                if !w.has_receipt(&play.request_id)
-                    && self
+                // Desde a introdução da mesa compartilhada, só um recibo legado
+                // pode ser consultado por play em Dragão x Tigre.
+                if !w.has_receipt(&play.request_id) {
+                    if play.game == DRAGON_TIGER {
+                        return Err("invalid");
+                    }
+                    // Outra sessão não pode consumir o saldo prometido à mesa.
+                    if self
                         .floor
                         .seats
                         .get(user)
                         .is_some_and(|s| !s.bets.is_empty() && !self.floor.tables[&s.table].done)
-                {
-                    return Err("pending");
+                    {
+                        return Err("pending");
+                    }
                 }
                 receipt = Some(w.play(play).map_err(|e| match e {
                     playtable_casino::economy::Error::Storage => "storage",
@@ -374,15 +451,18 @@ impl Casino {
                     _ => "invalid",
                 })?);
             }
-            "join" => self.join(user, cmd.table, now)?,
-            "watch" => {
-                if !self.floor.seats.contains_key(user) {
-                    self.join(user, 0, now)?;
-                }
-            }
+            "join" => self.join(user, cmd.game, cmd.table, now)?,
+            "watch" => match self.floor.seats.get(user) {
+                // Uma consulta atrasada da sessão anterior não muda o jogo
+                // da sessão ativa. A troca requer um ingresso explícito.
+                Some(s) if self.floor.tables[&s.table].game != cmd.game => return Err("absent"),
+                Some(_) => {}
+                None => self.join(user, cmd.game, 0, now)?,
+            },
             "leave" => {
                 if let Some(s) = self.floor.seats.get(user)
                     && s.table == cmd.table
+                    && self.floor.tables[&s.table].game == cmd.game
                 {
                     self.save(Event::Leave {
                         user: user.into(),
@@ -395,8 +475,9 @@ impl Casino {
                 let s = self.floor.seats.get(user).ok_or("absent")?;
                 let t = &self.floor.tables[&s.table];
                 if s.table != cmd.table
+                    || t.game != cmd.game
                     || t.start != cmd.round
-                    || t.pocket.is_some()
+                    || t.outcome.is_some()
                     || now >= t.start + CUTOFF
                 {
                     return Err("closed");
@@ -406,7 +487,11 @@ impl Casino {
                         return Err("stale");
                     }
                     if !cmd.bets.is_empty() {
-                        w.validate(&cmd.bets).map_err(|_| "invalid")?;
+                        match t.game {
+                            TableGame::Roulette => w.validate(&cmd.bets),
+                            TableGame::DragonTiger => w.validate_dragon(&cmd.bets),
+                        }
+                        .map_err(|_| "invalid")?;
                     }
                     self.save(Event::Select {
                         user: user.into(),
@@ -433,9 +518,14 @@ impl Casino {
             let s = self.floor.seats.get_mut(user).ok_or("absent")?;
             s.seen = now;
             let t = &self.floor.tables[&s.table];
-            response["room"] = json!({"id":s.table,"round":t.start,"ms":now.saturating_sub(t.start),
-                "edit":s.edit,"bets":s.bets,"pocket":t.pocket.as_deref().unwrap_or_default(),
-                "recent":t.recent, "tables":self.floor.available()});
+            let (pocket, deal) = match &t.outcome {
+                None => ("", Value::Null),
+                Some(Outcome::Pocket(n)) => (n.as_str(), Value::Null),
+                Some(Outcome::Cards(c)) => ("", c.result()),
+            };
+            response["room"] = json!({"id":s.table,"game":t.game,"round":t.start,"ms":now.saturating_sub(t.start),
+                "edit":s.edit,"bets":s.bets,"pocket":pocket,"deal":deal,
+                "recent":t.recent, "tables":self.floor.available(t.game)});
         }
         Ok(response)
     }
@@ -472,8 +562,8 @@ impl Casino {
             }
             w.aggregate_rewards(&mut rewards);
             for r in w.rounds() {
-                wins += u64::from(r.payout > r.stake);
-                draws += u64::from(r.payout == r.stake);
+                wins += u64::from(r.net_cents() > 0);
+                draws += u64::from(r.net_cents() == 0);
                 let totals = simulations.entry(&r.game).or_default();
                 totals[0] += 1;
                 totals[1] += r.stake;
@@ -497,7 +587,7 @@ impl Casino {
             .tables
             .iter()
             .map(|(&id, t)| {
-                json!({"id":id,"seats":self.floor.occupied(id),
+                json!({"id":id,"game":t.game,"seats":self.floor.occupied(id),
             "ms":now.saturating_sub(t.start),"closed":t.done})
             })
             .collect();

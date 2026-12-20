@@ -1,4 +1,4 @@
-"""Six real Godot processes, six installations, one authoritative server."""
+"""Six real Godot processes at each shared table on a loopback server."""
 import hashlib
 import json
 import os
@@ -21,6 +21,11 @@ def run():
     subprocess.run(["cargo", "build", "--manifest-path", "rust/Cargo.toml", "--locked",
                     "--features", "server", "--bin", "casino-server"], check=True)
     subprocess.run(["scripts/build_casino.sh"], check=True)
+    for game in ("roleta_americana", "dragon_tiger"):
+        run_table(godot, game)
+
+
+def run_table(godot, game):
     clients = []
     devices = {secrets.token_hex(32): secrets.token_hex(32) for _ in range(6)}
     admin = secrets.token_hex(32)
@@ -60,7 +65,8 @@ def run():
                 home = str(path / str(i))
                 Path(home).mkdir()
                 env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, XDG_DATA_HOME=home,
-                           PLAYTABLE_TOKEN=token, PLAYTABLE_DEVICE_KEY=key, PLAYTABLE_CASINO_URL=url)
+                           PLAYTABLE_TOKEN=token, PLAYTABLE_DEVICE_KEY=key, PLAYTABLE_CASINO_URL=url,
+                           PLAYTABLE_TEST_GAME=game, PLAYTABLE_TEST_SIDE=("dragon", "tie", "tiger")[i % 3])
                 display = ["--headless"]
                 if i == 0 and env.get("PLAYTABLE_SCREENSHOTS"):
                     display = ["--audio-driver", "Dummy", "--resolution", "720x1280"]
@@ -86,9 +92,15 @@ def run():
             data = metrics(admin)
             assert data["usage"]["peak"] == data["participations"] == data["accepted"] == 6
             assert data["games"]["jogo_da_velha"][:2] == [18, 18]
-            assert data["earned"] == 72 and data["spent"] == 60
-            assert data["balance"] == 12 + data["paid"]
-            if os.environ.get("PLAYTABLE_GESTAO_DIR"):
+            stake = 6 if game == "dragon_tiger" else 60
+            assert data["earned"] == 72 and data["spent"] == stake
+            assert data["balance"] == 72 - stake + data["paid"]
+            assert data["simulations"][game] == [6, stake, data["paid"]]
+            if game == "dragon_tiger":
+                deal = json.loads(receipts[0].split(" ", 2)[2])
+                assert data["usage"]["dragon_tiger"] == {deal["winner"]: 1}
+                assert not data["usage"]["outcomes"]
+            elif os.environ.get("PLAYTABLE_GESTAO_DIR"):
                 views = path / "views"
                 views.mkdir()
                 test_env = dict(os.environ, APP_ENV="testing", SESSION_DRIVER="array",
@@ -98,7 +110,7 @@ def run():
                 subprocess.run(["vendor/bin/phpunit", "--do-not-cache-result",
                                 "tests/Feature/PlayTableCasinoTest.php"], check=True,
                                cwd=os.environ["PLAYTABLE_GESTAO_DIR"], env=test_env)
-            print("6/6 clients", receipts[0], "18 wins, ledger and dashboard reconciled")
+            print(game, "6/6 clients", receipts[0], "18 wins, ledger and metrics reconciled")
         finally:
             for child in [*clients, server]:
                 if child.poll() is None:

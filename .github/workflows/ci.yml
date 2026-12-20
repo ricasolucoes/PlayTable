@@ -88,10 +88,10 @@ jobs:
           mkdir -p .gut_report
           tests/run_gut.sh -gjunit_xml_file=res://.gut_report/results.xml
 
-      - name: Conferir seis clientes, carteira e estatísticas da mesa
+      - name: Conferir seis clientes por mesa na Roleta e em Dragão x Tigre
         run: python3 tests/run_casino_network.py
 
-      - name: Reconciliar as cinco modalidades após reinício do servidor
+      - name: Reconciliar os quatro jogos individuais após reinício do servidor
         run: python3 tests/run_casino_rounds.py
 
       - name: Publicar o relatorio JUnit

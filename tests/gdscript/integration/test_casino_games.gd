@@ -69,7 +69,7 @@ func _mount(id: String) -> void:
 	_game = (load(path) as PackedScene).instantiate()
 	_viewport.add_child(_game)
 	await wait_process_frames(4)
-	if not id.is_empty():
+	if not id.is_empty() and id != "roleta_americana":
 		assert_eq(_game.game_id, id)
 		assert_not_null(_game.board)
 		assert_false(_game.locked)
@@ -107,11 +107,27 @@ func _tap(id: String) -> void:
 func _confirm(expected: int) -> Dictionary:
 	var rev := WalletService.revision()
 	var before := WalletService.balance()
-	assert_false(_button("Submit").disabled)
-	await _tap("Submit")
-	if _game.locked:
-		await wait_until(func(): return not _game.locked, 5.0)
-	assert_false(_game.locked)
+	if _game.game_id == "dragon_tiger":
+		assert_null(_game.find_child("Submit", true, false))
+		_game.set_process(false)
+		var selection: Dictionary = _game.bets.duplicate()
+		_game._tick(16999)
+		assert_false(_game.locked)
+		assert_eq(WalletService.revision(), rev)
+		_game._tick(17000)
+		assert_true(_game.locked)
+		assert_string_contains(_game._message.text, tr("ROULETTE_CLOSED"))
+		_game.clear()
+		_game.place("dragon")
+		assert_eq(_game.bets, selection)
+		_game._tick(20000)
+		assert_eq(_game.phase, _game.Phase.RESULT)
+	else:
+		assert_false(_button("Submit").disabled)
+		await _tap("Submit")
+		if _game.locked:
+			await wait_until(func(): return not _game.locked, 5.0)
+		assert_false(_game.locked)
 	assert_eq(WalletService.revision(), rev + 1)
 	var history := WalletService.history()
 	assert_false(history.is_empty())
@@ -162,8 +178,10 @@ func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
 	var requests := {}
 	for id in GAMES:
 		await _mount(id)
+		assert_eq(WalletService.game_config(id).minimum, 1)
 		await _tap("Chip10")
-		var expected := 10
+		await _tap("Chip1")
+		var expected := 1
 		match id:
 			"keno":
 				assert_true(_button("Submit").disabled)
@@ -171,23 +189,24 @@ func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
 				await _tap("Number80")
 			"baccarat":
 				await _tap("Bet_banker")
-				assert_true(_button("Submit").disabled)
-				await _tap("Bet_banker")
+				assert_false(_button("Submit").disabled)
 				await _tap("Bet_player")
 				await _tap("Bet_tie")
 				await _tap("Undo")
-				assert_eq(_game.bets, {"banker": 20, "player": 10})
-				expected = 30
+				assert_eq(_game.bets, {"banker": 1, "player": 1})
+				await _tap("Undo")
+				assert_eq(_game.bets, {"banker": 1})
 			"dragon_tiger":
 				await _tap("Bet_dragon")
 				await _tap("Clear")
 				assert_true(_game.bets.is_empty())
 				await _tap("Bet_tiger")
 				await _tap("Bet_tie")
-				expected = 20
+				expected = 2
 			"caca_niqueis":
+				assert_true(_button("Minus").disabled)
 				await _tap("Plus")
-				assert_eq(_game.bets.stake, 20)
+				assert_eq(_game.bets.stake, 2)
 				await _tap("Minus")
 		assert_eq(WalletService.balance(), initial + net)
 		var receipt := await _confirm(expected)
@@ -210,7 +229,8 @@ func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
 				assert_eq(result.hits, hits)
 				assert_eq(receipt.paytable_version, 2)
 				assert_eq(result.multiplier_tenths, 158 if hits == 2 else 0)
-				assert_eq(receipt.payout, result.multiplier_tenths)
+				assert_eq(receipt.payout * 100 + receipt.fraction_after - receipt.fraction_before,
+					result.multiplier_tenths * 10)
 			"baccarat", "dragon_tiger":
 				var sides := ["player", "banker"] if id == "baccarat" else ["dragon", "tiger"]
 				for side in 2:
@@ -219,6 +239,10 @@ func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
 						var face: Node = _game.board.find_child("%s%d" % [sides[side], i + 1], true, false)
 						assert_true(face.revealed)
 						assert_eq(face.card, cards[i])
+				if id == "dragon_tiger":
+					_game._tick(24000)
+					assert_false(_game.locked)
+					assert_true(_game.bets.is_empty())
 				await _tap("Repeat")
 				assert_eq(_game.bets, receipt.bets)
 				assert_eq(WalletService.balance(), receipt.balance)
@@ -231,6 +255,21 @@ func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
 	assert_true(WalletService.use_profile(_profile))
 	assert_eq(WalletService.history(), receipts)
 	assert_eq(WalletService.balance(), initial + net)
+
+
+func test_fractional_returns_and_losses_are_shown_even_when_a_coin_is_completed() -> void:
+	var ui := preload("res://core/telas/CasinoUI.gd")
+	var receipt := {"game": "baccarat", "stake": 1, "payout": 2, "fraction_before": 50,
+		"fraction_after": 45, "result": {"winner": "banker", "left_score": 0, "right_score": 9}}
+	assert_eq(ui.payout_cents(receipt), 195)
+	assert_eq(ui.payout_cents({"payout": 38}), 3800)
+	for locale in ["pt_BR", "en", "es"]:
+		TranslationServer.set_locale(locale)
+		var text := ui.round_result(receipt)
+		assert_string_contains(text, "1.95 PT" if locale == "en" else "1,95 PT")
+		assert_string_contains(text, "+0.95 PT" if locale == "en" else "+0,95 PT")
+		assert_eq(WalletService.format_cents(-50), "−0.50" if locale == "en" else "−0,50")
+	TranslationServer.set_locale(_locale)
 
 
 func test_keno_localized_rules_and_historical_receipts() -> void:
@@ -282,7 +321,7 @@ func test_invalid_rounds_keep_the_entire_wallet_unchanged() -> void:
 		["keno", {"stake": 10}, [1, 1]],
 		["keno", {"stake": 10}, [1.5]],
 		["keno", {"stake": 10}, [81]],
-		["baccarat", {"banker": 10}, []],
+		["baccarat", {"banker": 0}, []],
 		["baccarat", {"player": 10, "winner": 10}, []],
 		["dragon_tiger", {"tiger": -10}, []],
 		["dragon_tiger", {"dragon": 10, "tiger": 100000}, []],
@@ -316,6 +355,64 @@ func test_all_125_reel_positions_and_12_pointer_landings_match_receipts() -> voi
 		assert_eq(_game.board.pointer_segment(), i)
 		assert_almost_eq(sin(rotor.rotation + i * TAU / 12), 0.0, 0.00001)
 	assert_true(WalletService.history().is_empty(), "a apresentação nunca liquida uma rodada")
+
+
+func test_dragon_spectator_sees_cards_without_spending_or_repeating() -> void:
+	await _mount("dragon_tiger")
+	_game.set_process(false)
+	var before := WalletService.statistics()
+	_game._tick(17000)
+	assert_true(_game.locked)
+	_game._tick(20000)
+	assert_eq(_game._deal.left.size(), 1)
+	assert_eq(_game._deal.right.size(), 1)
+	assert_true(_game.board.find_child("dragon1", true, false).revealed)
+	assert_true(_game.board.find_child("tiger1", true, false).revealed)
+	_game._tick(24000)
+	assert_true(_game._deal.is_empty())
+	assert_true(_button("Repeat").disabled)
+	assert_eq(WalletService.statistics(), before)
+
+
+func test_odds_and_rules_are_reachable_from_every_question_mark() -> void:
+	var revision := WalletService.revision()
+	for id in GAMES + ["roleta_americana"]:
+		await _mount(id)
+		if id == "keno":
+			await _tap("Number1")
+			await _tap("Number2")
+		elif id == "baccarat":
+			await _tap("Bet_banker")
+		elif id == "roleta_americana":
+			_game.place("red")
+		for locale in ["pt_BR", "en", "es"]:
+			TranslationServer.set_locale(locale)
+			await _tap("Help")
+			var panel := _game.get_node("CasinoPanel") as CanvasLayer
+			assert_eq(_button("Chances").text, tr("CASINO_ODDS_TITLE"))
+			assert_ne(_button("Chances").text, "CASINO_ODDS_TITLE")
+			var summaries := panel.find_children("Summary", "HBoxContainer", true, false)
+			assert_gt(summaries.size(), 0, id)
+			for summary: HBoxContainer in summaries:
+				assert_true(summary.is_visible_in_tree())
+				assert_eq(summary.get_child_count(), 3)
+				for metric in summary.get_children():
+					assert_false(metric.get_child(0).text.begins_with("CASINO_"))
+					assert_true(metric.get_child(1).text.ends_with("%"))
+			if id == "keno":
+				assert_eq(summaries.size(), 10)
+				assert_string_contains(_button("Expand0").text, "2")
+				await _tap("Expand0")
+				assert_false(panel.find_child("Details", true, false).is_visible_in_tree())
+			elif id in ["baccarat", "roleta_americana"]:
+				var first: Label = summaries.front().get_parent().get_child(0)
+				assert_eq(first.text, tr("CARD_BANKER" if id == "baccarat" else "ROULETTE_EVEN_MONEY"))
+			await _tap("HowTo")
+			assert_false(summaries.front().is_visible_in_tree())
+			await _tap("Chances")
+			assert_true(summaries.front().is_visible_in_tree())
+			await _tap("ClosePanel")
+	assert_eq(WalletService.revision(), revision)
 
 
 func test_help_history_keyboard_and_touch_targets_after_resize() -> void:

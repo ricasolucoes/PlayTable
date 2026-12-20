@@ -88,9 +88,30 @@ impl Engine for Slots {
         CLASSIC.draw()
     }
 
-    fn payout(bets: &Bets, outcome: &Spin) -> u64 {
-        bets["stake"] * outcome.multiplier
+    fn payout_cents(bets: &Bets, outcome: &Spin) -> u64 {
+        bets["stake"] * outcome.multiplier * 100
     }
+}
+
+pub(super) fn odds(stake: u64) -> super::odds::Section {
+    let bets = Bets::from([("stake".into(), stake)]);
+    let mut section = super::odds::Section::new("line", stake);
+    let mut groups = std::collections::BTreeMap::new();
+    let size = CLASSIC.symbols.len();
+    for i in 0..size.pow(3) {
+        let spin = CLASSIC.spin([i / (size * size), (i / size) % size, i % size]);
+        let label = match spin.multiplier {
+            0 => "other",
+            m if m == CLASSIC.pair => "pair",
+            _ => spin.symbols[0],
+        };
+        let paid = Slots::payout_cents(&bets, &spin);
+        *groups.entry((paid, label)).or_insert(0) += 1;
+    }
+    for ((paid, label), count) in groups.into_iter().rev() {
+        section.add(label, count, paid);
+    }
+    section
 }
 
 #[cfg(test)]
@@ -112,7 +133,7 @@ mod tests {
                         (true, false) => 2,
                         _ => 0,
                     };
-                    assert_eq!(Slots::payout(&bets, &spin), expected * 10);
+                    assert_eq!(Slots::payout_cents(&bets, &spin), expected * 1_000);
                     assert!(spin.multiplier <= Slots::MAX_RETURN);
                     pairs += usize::from(expected == 2);
                     total += spin.multiplier;

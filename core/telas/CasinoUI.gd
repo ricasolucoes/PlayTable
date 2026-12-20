@@ -36,6 +36,17 @@ static func summary(entry: Dictionary) -> String:
 	return entry.game
 
 
+static func payout_cents(entry: Dictionary) -> int:
+	return entry.payout * 100 + entry.get("fraction_after", 0) - entry.get("fraction_before", 0)
+
+
+static func round_result(entry: Dictionary) -> String:
+	var payout := payout_cents(entry)
+	var net: int = payout - entry.stake * 100
+	return TranslationServer.translate("CASINO_RESULT") % [summary(entry), WalletService.format_cents(payout),
+		("+" if net > 0 else "") + WalletService.format_cents(net)]
+
+
 static func selection(entry: Dictionary) -> String:
 	if entry.game == "keno":
 		return "%s  →  %s" % [str(entry.picks), str(entry.result.drawn)]
@@ -97,7 +108,7 @@ static func coin_icon() -> Label:
 
 
 static func balance(host: Node, compact: bool = false) -> Button:
-	var value := WalletService.format_coins(WalletService.balance())
+	var value := WalletService.format_balance()
 	var button := UIKit.botao("")
 	button.name = "BtnSaldo"
 	button.tooltip_text = host.tr("CASINO_COINS_HINT")

@@ -113,7 +113,7 @@ func _on_coins_earned(amount: int, unlocked_now: bool) -> void:
 		# Uma sequência de conquistas na mesma partida não pode apagar o desbloqueio.
 		_push("🎰", tr("CASINO_UNLOCKED"), earned, true)
 	else:
-		_push("🪙", earned, tr("CASINO_BALANCE") % WalletService.format_coins(WalletService.balance()))
+		_push("🪙", earned, tr("CASINO_BALANCE") % WalletService.format_balance())
 
 
 func _on_xp_gained(amount: int, _source: String) -> void:

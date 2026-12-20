@@ -7,7 +7,7 @@ signal coins_earned(amount: int, unlocked_now: bool)
 signal settings_changed
 
 const UNLOCK_AT := 10
-const MIN_CHIP := 10
+const MIN_CHIP := 1
 const EXTENSION := "res://casino_native/casino.gdextension"
 const Connection := preload("res://core/services/CasinoConnection.gd")
 const SETTINGS_SECTION := "Casino"
@@ -235,16 +235,23 @@ func bet_options() -> Dictionary:
 	return _config.get("bets", {}).duplicate()
 
 
+func odds(game: String, stake: int, bets: Dictionary) -> Array:
+	if not is_available():
+		return []
+	return _decode(_backend.odds(game, stake, JSON.stringify(bets)))
+
+
 func game_config(game: String) -> Dictionary:
 	return _config.get("games", {}).get(game, {}).duplicate(true)
 
 
 func play_round(game: String, bets: Dictionary, picks: Array = []) -> Dictionary:
 	var config := game_config(game)
-	if _busy or not can_play() or config.is_empty() or game == "roleta_americana":
+	if _busy or not can_play() or config.is_empty() or game == "roleta_americana" \
+			or (network and game == "dragon_tiger"):
 		return {"error": "Locked"}
 	for key in bets:
-		if not key is String or not bets[key] is int or bets[key] < MIN_CHIP or bets[key] % MIN_CHIP:
+		if not key is String or not bets[key] is int or bets[key] < MIN_CHIP:
 			return {"error": "Invalid"}
 	for pick in picks:
 		if not pick is int:
@@ -274,7 +281,7 @@ func spin(bets: Dictionary, expected_revision: int) -> Dictionary:
 		return {}
 	for id in bets:
 		if not id is String or not _config.bets.has(id) or not bets[id] is int \
-				or bets[id] < MIN_CHIP or bets[id] % MIN_CHIP != 0:
+				or bets[id] < MIN_CHIP:
 			return {}
 	_busy = true
 	var receipt: Dictionary = _decode(_backend.spin(JSON.stringify(bets), expected_revision))
@@ -306,6 +313,10 @@ func spectator_pocket() -> String:
 	return _backend.draw_empty() if can_play() and not network else ""
 
 
+func spectator_deal() -> Dictionary:
+	return _decode(_backend.spectator_deal()) if can_play() and not network else {}
+
+
 func format_coins(value: int) -> String:
 	var sep := "," if TranslationServer.get_locale().begins_with("en") else "."
 	var digits := str(absi(value))
@@ -314,6 +325,20 @@ func format_coins(value: int) -> String:
 		digits = digits.insert(i, sep)
 		i -= 3
 	return ("−" if value < 0 else "") + digits
+
+
+func format_cents(value: int) -> String:
+	var fraction := absi(value) % 100
+	@warning_ignore("integer_division")
+	var whole := format_coins(absi(value) / 100)
+	if fraction:
+		var sep := "." if TranslationServer.get_locale().begins_with("en") else ","
+		whole += sep + "%02d" % fraction
+	return ("−" if value < 0 else "") + whole
+
+
+func format_balance() -> String:
+	return format_cents(balance() * 100 + int(_status.get("fraction", 0)))
 
 
 func preference(key: String) -> Variant:

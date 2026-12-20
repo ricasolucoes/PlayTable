@@ -104,9 +104,12 @@ func _draw() -> void:
 				Vector2.ONE * diameter), false)
 
 
-func present(result: Dictionary, motion: bool) -> void:
+func _prepare(result: Dictionary) -> void:
 	_deal = result
 	_revealed = 0
+	if result.is_empty():
+		_duration = 0.0
+		return
 	var total: int = result.left.size() + result.right.size()
 	_duration = 0.26 * (total - 1) + 0.48 if _baccarat else 0.86
 	for side in 2:
@@ -116,6 +119,18 @@ func present(result: Dictionary, motion: bool) -> void:
 			face.card = cards[i]
 			face.revealed = false
 			face.queue_redraw()
+
+
+## A mesa contínua usa o tempo da rodada. Quem entra durante a distribuição
+## vê o mesmo ponto da virada e não inicia uma animação independente.
+func render_deal(result: Dictionary, progress: float) -> void:
+	if _deal != result:
+		_prepare(result)
+	_set_time(progress * _duration)
+
+
+func present(result: Dictionary, motion: bool) -> void:
+	_prepare(result)
 	if motion:
 		_set_time(0.0)
 		var tween := create_tween()

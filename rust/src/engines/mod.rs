@@ -5,8 +5,10 @@ mod baccarat;
 mod deck;
 mod dragon_tiger;
 mod keno;
+pub(crate) mod odds;
 mod slots;
 mod wheel;
+pub use dragon_tiger::DragonCards;
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -19,7 +21,8 @@ trait Engine {
     fn config() -> Value;
     fn validate(bets: &Bets, picks: &[u8]) -> Result<()>;
     fn generate(picks: &[u8]) -> Result<Self::Output>;
-    fn payout(bets: &Bets, outcome: &Self::Output) -> u64;
+    /// Retorno bruto em centésimos de moeda virtual, sem arredondamento.
+    fn payout_cents(bets: &Bets, outcome: &Self::Output) -> u64;
 }
 
 // A amostragem por rejeição evita favorecer índices baixos.
@@ -59,7 +62,7 @@ const fn game<E: Engine>() -> Game {
         validate: E::validate,
         run: |bets, picks| {
             let result = E::generate(picks)?;
-            Ok((json!(result), E::payout(bets, &result)))
+            Ok((json!(result), E::payout_cents(bets, &result)))
         },
     }
 }
@@ -84,10 +87,11 @@ impl Engine for Roulette {
     fn generate(_: &[u8]) -> Result<Self::Output> {
         crate::economy::random_pocket()
     }
-    fn payout(bets: &Bets, pocket: &Self::Output) -> u64 {
+    fn payout_cents(bets: &Bets, pocket: &Self::Output) -> u64 {
         crate::roulette::settle(bets, pocket, bets.values().sum())
             .expect("validated roulette")
             .1
+            * 100
     }
 }
 

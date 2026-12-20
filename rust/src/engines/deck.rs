@@ -3,7 +3,7 @@
 use super::{Bets, Error, Result, random_index};
 use serde::Serialize;
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize, serde::Deserialize)]
 pub(super) struct Card {
     pub rank: u8,
     pub suit: char,

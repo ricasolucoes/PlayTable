@@ -43,6 +43,71 @@ fn request(w: &Wallet, game: &str, position: &str, amount: u64) -> Play {
 }
 
 #[test]
+fn single_coin_tickets_in_all_six_games() {
+    let config = engines::configs();
+    for (game, position) in [
+        (ROULETTE, "00"),
+        ("keno", "stake"),
+        ("baccarat", "banker"),
+        ("caca_niqueis", "stake"),
+        ("roda_da_fortuna", "stake"),
+        ("dragon_tiger", "dragon"),
+    ] {
+        assert_eq!(config[game]["minimum"], 1);
+        let profile = Profile::new();
+        let mut w = unlock(&profile);
+        let r = if game == ROULETTE {
+            let r = w.close_table(bet("00", 1), "1:24000".into(), "00").unwrap();
+            assert_eq!(r.payout, 36);
+            r
+        } else {
+            w.play(request(&w, game, position, 1)).unwrap()
+        };
+        assert_eq!(r.stake, 1);
+        assert_eq!(w.status().spent, 1);
+        assert_eq!(w.status().balance, 9 + r.payout);
+        assert_eq!(w.status().fraction, r.fraction_after);
+    }
+}
+
+#[test]
+fn fractions_survive_replay_and_restart_and_cross_game_boundaries() {
+    let p = Profile::new();
+    let mut w = unlock(&p);
+    let ticket = request(&w, "roda_da_fortuna", "stake", 1);
+    let r = w
+        .settle(ticket.clone(), None, |_, _| {
+            Ok((json!({"half_units": 1}), 50))
+        })
+        .unwrap();
+    assert_eq!((r.payout, r.net_cents(), r.balance), (0, -50, 9));
+    let tx = w.transactions(0)[0];
+    assert_eq!((tx.before, tx.after), (9, 9));
+    assert_eq!((tx.fraction_before, tx.fraction_after), (0, 50));
+    assert_eq!(
+        w.spin(bet("red", 10), r.id).unwrap_err(),
+        Error::Insufficient
+    );
+    drop(w);
+    let mut w = p.open();
+    assert_eq!(json!(w.play(ticket).unwrap()), json!(r));
+    assert_eq!((w.status().balance, w.status().fraction), (9, 50));
+    earn(&mut w, done());
+    assert_eq!((w.status().balance, w.status().fraction), (10, 50));
+    let r = w
+        .settle(request(&w, "baccarat", "banker", 1), None, |_, _| {
+            Ok((json!({"winner": "banker"}), 195))
+        })
+        .unwrap();
+    assert_eq!((r.payout, r.net_cents(), r.balance), (2, 95, 11));
+    assert_eq!((r.fraction_before, r.fraction_after), (50, 45));
+    drop(w);
+    let w = p.open();
+    assert_eq!((w.status().balance, w.status().fraction), (11, 45));
+    assert_eq!((w.status().spent, w.status().paid), (2, 2));
+}
+
+#[test]
 fn one_wallet_six_games_and_replay_after_restart() {
     let p = Profile::new();
     let mut w = unlock(&p);
@@ -215,15 +280,19 @@ fn no_debit_on_wrong_version_invalid_stake_or_unaccepted_notice() {
             paytable_version: 1,
             ..request(&w, "keno", "stake", 10)
         },
-        request(&w, "keno", "stake", 9),
         request(&w, "keno", "stake", 0),
-        request(&w, "baccarat", "banker", 10),
-        request(&w, "caca_niqueis", "stake", u64::MAX),
-        request(&w, "roda_da_fortuna", "stake", 8),
-        request(&w, "dragon_tiger", "tie", 5),
+        request(&w, "baccarat", "banker", 0),
+        request(&w, "caca_niqueis", "stake", 0),
+        request(&w, "roda_da_fortuna", "stake", 0),
+        request(&w, "dragon_tiger", "tie", 0),
     ] {
         assert_eq!(w.play(invalid).unwrap_err(), Error::Invalid);
     }
+    assert_eq!(
+        w.play(request(&w, "caca_niqueis", "stake", u64::MAX))
+            .unwrap_err(),
+        Error::Insufficient
+    );
     let both = Play {
         bets: Bets::from([("tiger".into(), 10), ("dragon".into(), 10)]),
         ..request(&w, "dragon_tiger", "tiger", 10)

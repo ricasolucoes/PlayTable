@@ -2,7 +2,7 @@
 
 O jogador escolhe de 1 a 10 números distintos entre 1 e 80. A seleção aleatória pode ser editada. Uma ficha cobre todo o cartão. O motor sorteia 20 bolas sem reposição e a interface revela a sequência registrada no recibo.
 
-A versão 2 da tabela conserva as regras da versão 1, as faixas de acertos premiadas e o prêmio máximo de 5.000×. O retorno inclui a ficha. Por exemplo, marcar um número e acertá-lo paga 38 moedas para uma ficha de 10, com ganho líquido de 28. O motor, as regras e os recibos usam décimos inteiros. Como as fichas são múltiplos de 10, todos os pagamentos são exatos. O histórico conserva os valores antigos.
+A versão 2 da tabela conserva as regras da versão 1, as faixas de acertos premiadas e o prêmio máximo de 5.000×. O retorno inclui a ficha. Por exemplo, marcar um número e acertá-lo paga 3,80 PT para uma ficha de 1 PT, com ganho líquido de 2,80 PT. A tabela usa décimos inteiros e a carteira guarda os centésimos de cada prêmio até completar uma moeda. O histórico conserva os valores antigos.
 
 ## Pagamentos e retorno teórico
 
@@ -33,7 +33,7 @@ Fixando o cartão, obtemos o mesmo resultado ao contar os sorteios. Para cada n�
 
 Com três números, há 11.400 cartões com dois acertos e 1.140 com três. Mantendo somente essas faixas premiadas, a soma ponderada em décimos é múltipla de 1.140. O alvo é 780.520 e o múltiplo mais próximo é 780.900. Isso explica o maior desvio da tabela, de 0,046252 ponto percentual ou menos. O retorno teórico não garante o resultado de uma sessão.
 
-O [teste Rust](../rust/src/engines/keno.rs) confere as 65 classes com cinco valores de ficha. O [teste de integração](../tests/run_casino_rounds.py) recalcula as probabilidades a partir da configuração recebida pelo Godot e confere a tabela acima. Ambos exigem desvio de no máximo 0,05 ponto percentual em cada linha.
+O [teste Rust](../rust/src/engines/keno.rs) confere as 65 classes com sete valores de ficha, incluindo 1 PT. O [teste de integração](../tests/run_casino_rounds.py) recalcula as probabilidades a partir da configuração recebida pelo Godot e confere a tabela acima. Ambos exigem desvio de no máximo 0,05 ponto percentual em cada linha.
 
 ```sh
 cargo test --manifest-path rust/Cargo.toml --locked engines::keno
