@@ -151,10 +151,16 @@ func test_hanoi_demo_interrompida_nao_entrega_vitoria() -> void:
 	await wait_seconds(0.6)
 	game._on_difficulty_selected(game.disk_count)
 	assert_eq(game.move_count, 1)
+	var manual: Array = game.pegs.duplicate(true)
 	game._on_btn_auto_solve_pressed()
 	assert_eq(game.move_count, 1)
-	assert_true(game._restart_dialog.visible)
-	game._restart_dialog.get_cancel_button().pressed.emit()
+	assert_true(game.is_auto_solving)
+	game._on_btn_auto_solve_pressed()
+	await wait_seconds(0.4)
+	assert_false(game.is_auto_solving)
+	assert_eq(game.pegs, manual)
+	assert_eq(game.move_count, 1)
+	assert_false(game._result_reported)
 	game._used_auto_solver = true
 	game._handle_game_won()
 	assert_false(game._result_reported)
@@ -187,7 +193,7 @@ func test_dois_naturais_no_blackjack_empatam() -> void:
 		hand.add(Card.new(13, Card.Suit.HEARTS))
 	game._check_naturals()
 	assert_true(game.game_over)
-	assert_eq(game.status_label.text, tr("BLACKJACK_PUSH"))
+	assert_eq(game.status_label.text, tr("BLACKJACK_MSG_PUSH"))
 	assert_eq(game.last_difficulty.get("delta"), 0)
 
 
@@ -219,6 +225,27 @@ func test_toque_cancelado_e_toque_duplo_na_mesma_posicao() -> void:
 			viewport.push_input(event, true)
 		button.hide()
 		assert_eq(hits[0], [0, 1, 1, 2][index])
+
+
+func test_pausa_ou_perda_de_foco_descarta_pressed_nativo() -> void:
+	var button := JogosTapButton.new()
+	button.size = Vector2(180, 100)
+	viewport.add_child(button)
+	var hits := [0]
+	preload("res://core/telas/CasinoUI.gd").connect_action(button, func(): hits[0] += 1)
+	for notice in [Node.NOTIFICATION_APPLICATION_FOCUS_OUT, Node.NOTIFICATION_APPLICATION_PAUSED,
+			Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT, 0]:
+		for down in [true, false]:
+			var event := InputEventScreenTouch.new()
+			event.position = Vector2(60, 40)
+			event.pressed = down
+			viewport.push_input(event, true)
+			if down and notice != 0:
+				button.notification(notice)
+			await wait_process_frames(1)
+		assert_eq(hits[0], 0 if notice != 0 else 1)
+	button.pressed.emit()
+	assert_eq(hits[0], 2, "ativação sem ponteiro continua disponível")
 
 
 func test_velha_casas_e_pecas_alinhadas_com_o_tabuleiro() -> void:
@@ -257,8 +284,9 @@ func test_resta_um_toque_na_esfera_e_instrucao_apos_salto() -> void:
 	var top := marble.global_position + Vector3.UP * marble.token_radius * 1.72
 	assert_eq(game.picker.target_at(game.env_3d.camera.unproject_position(top)), cell)
 	game._on_furo_tocado(cell)
-	game._on_furo_tocado(Vector2i(3, 3))
 	assert_eq(game.status_label.text, tr("PEG_DRAG_HINT"))
+	game._on_furo_tocado(Vector2i(3, 3))
+	assert_eq(game.status_label.text, tr("PEG_START"))
 
 
 func test_roleta_borda_da_ficha_nao_aciona_aposta_vizinha() -> void:

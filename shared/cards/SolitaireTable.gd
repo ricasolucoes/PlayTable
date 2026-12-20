@@ -195,6 +195,8 @@ func _on_plane(point: Vector2, height: float) -> Vector3:
 
 
 func target_at(point: Vector2) -> Variant:
+	if is_inside_tree() and not get_viewport_rect().has_point(point):
+		return null
 	var nearest: Variant = null
 	var distance := 24.0
 	for id in _areas:

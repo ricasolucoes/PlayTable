@@ -80,6 +80,9 @@ func _setup_picker() -> void:
 	picker.drag_ended.connect(_on_peca_solta)
 
 func _start_new_game() -> void:
+	picker.cancel_drag()
+	_drag_piece = null
+	_drag_from = Vector2i(-1, -1)
 	game_over = false
 	is_player_turn = true
 	_lado_local = 1
@@ -125,7 +128,7 @@ func _update_level_label() -> void:
 func _sync_pieces_3d() -> void:
 	for p in pieces_root.get_children(): p.queue_free()
 	pieces_3d.clear()
-	board_3d.clear_states()
+	_clear_marks()
 
 	for r in range(CheckersRules.ROWS):
 		for c in range(CheckersRules.COLS):
@@ -177,51 +180,79 @@ func _on_cell_clicked(r: int, c: int) -> void:
 		
 	var val: int = grid_data.get_cell(r, c)
 	if val != 0 and signi(val) == _lado(): # Peça de quem joga agora
-		# Captura e obrigatoria -- e sempre foi, em `get_all_valid_moves`. Só a
-		# tela nao cobrava: dava para deixar a captura de lado e passear com
-		# outra peca enquanto a IA, que joga pelas regras, era obrigada a comer.
-		# Era metade do motivo de ganhar das Damas sem pensar.
-		if not _piece_is_playable(clicked_pos):
-			set_status(tr("CHECKERS_MUST_CAPTURE"))
-			_highlight_forced_captures()
-			return
-		selected_pos = clicked_pos
-		valid_moves = CheckersRules.get_valid_moves_for_piece(grid_data, selected_pos)
-		
-		_show_selection(clicked_pos)
+		_try_select(clicked_pos)
 	else:
-		# Tocar fora das proprias pecas desfaz a selecao.
 		_clear_selection()
-		selected_pos = Vector2i(-1, -1)
-		valid_moves.clear()
-
-## As pecas que o jogador pode mover agora. Havendo captura em qualquer peca,
-## so as que capturam entram na lista.
-func _playable_origins() -> Array[Vector2i]:
-	var origens: Array[Vector2i] = []
-	for m in CheckersRules.get_all_valid_moves(grid_data, _lado()):
-		if not origens.has(m["from"]):
-			origens.append(m["from"])
-	return origens
 
 
-func _piece_is_playable(pos: Vector2i) -> bool:
-	return _playable_origins().has(pos)
+func _try_select(origin: Vector2i) -> bool:
+	var moves := CheckersRules.get_all_valid_moves(grid_data, _lado())
+	for move in moves:
+		if move["from"] == origin:
+			selected_pos = origin
+			valid_moves = CheckersRules.get_valid_moves_for_piece(grid_data, origin)
+			_show_selection(origin)
+			if continuing_capture_pos == Vector2i(-1, -1):
+				set_status(tr("CHECKERS_YOUR_TURN") if vs_ai else tr("TURN_PLAYER") % _numero_do_lado(_lado()))
+			return true
+
+	_clear_selection()
+	if moves.is_empty() or moves[0]["captures"].is_empty():
+		set_status(tr("CHECKERS_BLOCKED"))
+	else:
+		set_status(tr("CHECKERS_MUST_CAPTURE"))
+		for move in moves:
+			var pos: Vector2i = move["from"]
+			if board_3d.state_of(pos.x, pos.y) != Board3D.CellState.VALID:
+				board_3d.set_cell_state(pos.x, pos.y, Board3D.CellState.VALID)
+				_mark_piece(pos, Board3D.CellState.VALID)
+	return false
 
 
-## Aponta quem tem de comer, para a recusa nao ser um "nao" sem explicacao.
-func _highlight_forced_captures() -> void:
+var _markers: Array[MeshInstance3D] = []
+
+
+func _clear_marks() -> void:
 	board_3d.clear_states()
-	_lower_all_pieces()
-	var destinos: Array = []
-	destinos.assign(_playable_origins())
-	board_3d.set_cells_state(destinos, Board3D.CellState.VALID)
+	for marker in _markers:
+		marker.queue_free()
+	_markers.clear()
+
+
+## O disco cobre o anel padrão da casa. Contorne apenas as casas ocupadas.
+func _mark_piece(pos: Vector2i, state: int) -> void:
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.308
+	ring.outer_radius = 0.363
+	ring.rings = 40
+	ring.ring_segments = 6
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("76eaff") if state == Board3D.CellState.LAST_MOVE else Color("ffdc58")
+	ring.material = material
+	var marker := MeshInstance3D.new()
+	marker.mesh = ring
+	marker.position = _cell_pos(pos.x, pos.y) + Vector3.UP * 0.035
+	pieces_root.add_child(marker)
+	_markers.append(marker)
+	if state == Board3D.CellState.SELECTED:
+		return
+	var box := BoxMesh.new()
+	box.material = material
+	var forced := state == Board3D.CellState.VALID
+	box.size = Vector3(0.075 if forced else 0.29, 0.04, 0.075)
+	for corner in [Vector2.ONE, Vector2(-1, 1), Vector2(1, -1), -Vector2.ONE] if forced else [Vector2.DOWN]:
+		var tick := MeshInstance3D.new()
+		tick.mesh = box
+		tick.position = Vector3(corner.x, 0, corner.y) * 0.32
+		marker.add_child(tick)
 
 
 ## Marca a origem, levanta a peca e aponta cada destino possivel. O destaque
 ## usa tom E anel: quem nao distingue as cores ainda ve a marca.
 func _show_selection(origin: Vector2i) -> void:
-	board_3d.clear_states()
+	_clear_marks()
+	_mark_piece(origin, Board3D.CellState.SELECTED)
 	board_3d.set_cell_state(origin.x, origin.y, Board3D.CellState.SELECTED)
 	var destinations: Array = []
 	for vm in valid_moves:
@@ -234,7 +265,9 @@ func _show_selection(origin: Vector2i) -> void:
 		piece.select(true)
 
 func _clear_selection() -> void:
-	board_3d.clear_states()
+	selected_pos = Vector2i(-1, -1)
+	valid_moves.clear()
+	_clear_marks()
 	_lower_all_pieces()
 
 func _lower_all_pieces() -> void:
@@ -270,11 +303,12 @@ func _execute_player_move(from_pos: Vector2i, move_dict: Dictionary) -> void:
 		if AudioManager:
 			AudioManager.play_card_match()
 		
-	board_3d.clear_states()
+	_clear_marks()
 
 	if captured_pos != Vector2i(-1, -1):
 		var further_captures := CheckersRules.get_captures_for_piece(grid_data, to_pos)
 		if further_captures.size() > 0:
+			_update_score()
 			continuing_capture_pos = to_pos
 			selected_pos = to_pos
 			valid_moves = further_captures
@@ -319,25 +353,18 @@ func _check_game_end_or_ai_turn() -> void:
 	var tarefa := WorkerThreadPool.add_task(
 		CheckersAI.pensar_em_tarefa.bind(grid_data.clone(), -1, ai_level, saida))
 
-	await get_tree().create_timer(0.6).timeout
-	if not _same_round(round_id):
-		return
-	# A arvore fica guardada antes do laco: quando o jogador sai da cena com a
-	# busca em andamento, `get_tree()` passa a devolver `null` no quadro
-	# seguinte, e `await null.process_frame` estoura. A tarefa nao segura
-	# referencia para a cena, entao esperar por ela aqui e seguro.
-	var arvore := get_tree()
-	while not WorkerThreadPool.is_task_completed(tarefa):
-		if arvore == null:
-			break
-		await arvore.process_frame
-	WorkerThreadPool.wait_for_task_completion(tarefa)
-	if not _same_round(round_id):
-		return
+	await _collect_search(get_tree(), tarefa)
+	if _same_round(round_id) and vs_ai and not game_over:
+		_play_ai_turn(saida[0] if not saida.is_empty() else {})
 
-	if not is_inside_tree() or game_over:
-		return
-	_play_ai_turn(saida[0] if not saida.is_empty() else {})
+
+## A espera não depende da cena: recolha a tarefa mesmo ao voltar ao menu.
+static func _collect_search(tree: SceneTree, task: int) -> void:
+	await tree.create_timer(0.6).timeout
+	while not WorkerThreadPool.is_task_completed(task):
+		await tree.process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+
 
 ## Encena o turno que a busca escolheu, salto a salto.
 ##
@@ -359,9 +386,7 @@ func _play_ai_turn(turno: Dictionary) -> void:
 	for i in range(turno["hops"].size()):
 		if i > 0:
 			await get_tree().create_timer(0.4).timeout
-			if not _same_round(round_id):
-				return
-			if not is_inside_tree():
+			if not _same_round(round_id) or not vs_ai or game_over:
 				return
 		var hop: Dictionary = turno["hops"][i]
 		var destino: Vector2i = hop["to"]
@@ -384,8 +409,9 @@ func _play_ai_turn(turno: Dictionary) -> void:
 		if piece_3d and not era_dama and _is_queen(destino):
 			piece_3d.promote_queen()
 		pos = destino
+		_update_score()
 
-	_update_score()
+	_mark_piece(pos, Board3D.CellState.LAST_MOVE)
 	board_3d.set_cells_state([origem, pos], Board3D.CellState.LAST_MOVE)
 	var winner := CheckersRules.check_game_over(grid_data)
 	if winner != 0:
@@ -414,18 +440,10 @@ func _on_peca_pega(id: Variant) -> void:
 	if continuing_capture_pos != Vector2i(-1, -1) and origem != continuing_capture_pos:
 		picker.cancel_drag()
 		return
-	if not _piece_is_playable(origem):
-		set_status(tr("CHECKERS_MUST_CAPTURE"))
-		_highlight_forced_captures()
-		picker.cancel_drag()
-		return
 	var piece: Token3D = pieces_3d.get(origem)
-	if piece == null:
+	if piece == null or not _try_select(origem):
 		picker.cancel_drag()
 		return
-	selected_pos = origem
-	valid_moves = CheckersRules.get_valid_moves_for_piece(grid_data, origem)
-	_show_selection(origem)
 	_drag_piece = piece
 	_drag_from = origem
 	piece.set_lift(Tokens3D.LIFT_DRAG)

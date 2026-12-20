@@ -48,6 +48,10 @@ func set_card_size(card_size: Vector2) -> void:
 	custom_minimum_size = card_size
 	queue_redraw()
 
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_FOCUS_EXIT]:
+		_pointer = -2
+
 func _on_gui_input(event: InputEvent) -> void:
 	if is_animating or is_face_up or is_matched:
 		return
@@ -69,10 +73,10 @@ func _on_gui_input(event: InputEvent) -> void:
 			_press = event.position
 		elif _pointer == pointer:
 			_pointer = -2
-			if event.canceled or not Rect2(Vector2.ZERO, size).has_point(event.position):
+			if event.canceled or _press.distance_to(event.position) > DragScroll.ZONA_MORTA or not Rect2(Vector2.ZERO, size).has_point(event.position):
 				return
 			card_clicked.emit(self)
-	elif _press.distance_to(event.position) > DragScroll.ZONA_MORTA:
+	elif _press.distance_to(event.position) > DragScroll.ZONA_MORTA or not Rect2(Vector2.ZERO, size).has_point(event.position):
 		_pointer = -2
 
 func flip(face_up: bool, on_complete: Callable = Callable()) -> void:
@@ -80,6 +84,11 @@ func flip(face_up: bool, on_complete: Callable = Callable()) -> void:
 		if on_complete.is_valid(): on_complete.call()
 		return
 		
+	if AppSettings.reduced_motion():
+		is_face_up = face_up
+		if AudioManager: AudioManager.play_card_flip()
+		if on_complete.is_valid(): on_complete.call()
+		return
 	is_animating = true
 	var pivot_x := size.x * 0.5
 	pivot_offset = Vector2(pivot_x, size.y * 0.5)
@@ -99,11 +108,13 @@ func flip(face_up: bool, on_complete: Callable = Callable()) -> void:
 func play_match_animation() -> void:
 	is_matched = true
 	focus_mode = Control.FOCUS_NONE
+	if AppSettings.reduced_motion(): return
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2(1.1, 1.1), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "scale", Vector2(1.0, 1.0), 0.15)
 
 func play_mismatch_shake() -> void:
+	if AppSettings.reduced_motion(): return
 	var orig_x := position.x
 	var tw := create_tween()
 	tw.tween_property(self, "position:x", orig_x - 8.0, 0.05)

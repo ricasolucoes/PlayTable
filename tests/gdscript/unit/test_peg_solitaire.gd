@@ -246,3 +246,19 @@ func test_so_as_trinta_e_tres_casas_do_tabuleiro_recebem_toque() -> void:
 		for c in range(7):
 			assert_eq(jogo.picker.screen_of(Vector2i(r, c)) != Vector2.INF, RulesScript.is_valid_cell(r, c),
 				"celula (%d,%d)" % [r, c])
+
+
+func test_toque_na_parte_alta_da_malha_e_orientacao_apos_salto() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	await wait_process_frames(3)
+	var camera: Camera3D = jogo.picker._camera()
+	var esfera: Token3D = jogo.marbles_3d[Vector2i(1, 3)]
+	var ponto := camera.unproject_position(esfera.mesh_instance.global_position +
+		camera.global_basis.y * esfera.token_radius * 0.86 * 0.7)
+	_apertar(jogo, ponto)
+	_soltar(jogo, ponto)
+	assert_eq(jogo.selected_pos, Vector2i(1, 3))
+	assert_true(jogo.origin_marker.visible)
+	_tocar(jogo, Vector2i(3, 3))
+	assert_false(jogo.origin_marker.visible)
+	assert_eq(jogo.status_label.text, tr("PEG_START"))

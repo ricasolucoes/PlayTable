@@ -121,8 +121,8 @@ func _montar() -> void:
 ##
 ## `level` e o degrau em que a escada ficou e `delta` quanto ela andou (+1, -1
 ## ou 0). Chamadas repetidas cancelam a anterior: so o ultimo resultado vale.
-func present(won: bool, draw: bool, level: int, delta: int, message: String = "") -> void:
-	_preencher(won, draw, level, delta, message)
+func present(won: bool, draw: bool, level: int, delta: int, message: String = "", dupla: bool = false) -> void:
+	_preencher(won, draw, level, delta, message, dupla)
 	_pendente += 1
 	var minha := _pendente
 	if ATRASO > 0.0 and is_inside_tree():
@@ -139,21 +139,33 @@ func present_now(won: bool, draw: bool, level: int, delta: int, message: String 
 	_revelar()
 
 
-func _preencher(won: bool, draw: bool, level: int, delta: int, message: String) -> void:
+func present_disconnect(message: String, against_ai: bool) -> void:
+	_pendente += 1
+	_preencher(false, false, 0, 0, message, true)
+	_btn_primario.text = tr("NET_PLAY_AI" if against_ai else "NET_PLAY_LOCAL")
+	_revelar()
+
+
+func _preencher(won: bool, draw: bool, level: int, delta: int, message: String, dupla: bool = false) -> void:
 	if draw:
 		_titulo.text = tr("DRAW_TITLE")
-	elif won:
+	elif won and not dupla:
 		_titulo.text = tr("WIN_TITLE")
 	else:
 		_titulo.text = tr("RESULT_END_TITLE")
 
+	if draw and message.get_slice("\n", 0).trim_prefix("🤝 ").strip_edges() == _titulo.text:
+		message = message.substr(message.find("\n") + 1) if message.contains("\n") else ""
 	_mensagem.text = message
 	_mensagem.visible = message != ""
 
-	_primario_e_proximo = won and delta > 0
+	_primario_e_proximo = won and delta > 0 and not dupla
 	_btn_primario.text = tr("BTN_NEXT_LEVEL") if _primario_e_proximo else tr("BTN_RESTART")
 
-	if DifficultyManager != null:
+	if dupla:
+		_degrau.text = ""
+		_degrau.visible = false
+	elif DifficultyManager != null:
 		var aviso: String = DifficultyManager.change_notice(level, delta)
 		if aviso == "":
 			aviso = tr("DIFF_LABEL") % [level, DifficultyManager.MAX_LEVEL, tr(DifficultyManager.tier_name(level))]

@@ -22,6 +22,7 @@ var valid_moves: Array = []
 var pieces_3d: Dictionary = {}
 @onready var _picker := DragPicker3D.new()
 @onready var _exit_ring := CellHalo3D.new()
+var _last_path: Array = []
 var _held: Node3D
 var _start_pos: Vector3
 
@@ -45,6 +46,7 @@ func _ready() -> void:
 	btn_restart = shell.btn_restart
 	shell.restart_requested.connect(_on_restart_pressed)
 	btn_cast_sticks.pressed.connect(_on_btn_cast_sticks_pressed)
+	btn_cast_sticks.add_theme_color_override("font_disabled_color", Color("cefce2"))
 	ai_level = DifficultyManager.get_level(game_id)
 	if top_bar != null:
 		top_bar.oferecer_modo(vs_ai)
@@ -52,6 +54,9 @@ func _ready() -> void:
 	board_3d.setup_board(3, 10, 0.65, "wood_checkered")
 	add_child(_picker)
 	_picker.attach(env_3d)
+	_picker.draw.connect(_paint_route)
+	_picker.gui_input.connect(_preview)
+	env_3d.framing_changed.connect(_raise_camera)
 	add_child(_exit_ring)
 	_exit_ring.setup(1, board_3d.cell_size * 0.35)
 	_picker.target_tapped.connect(_on_square_clicked)
@@ -60,6 +65,75 @@ func _ready() -> void:
 	_picker.drag_ended.connect(_drop_piece)
 	fit_table(board_3d.content_size() + Vector2(board_3d.cell_size, 0), Vector3.RIGHT * board_3d.cell_size * 0.5)
 	_start_new_game()
+
+func _raise_camera(content: Vector2) -> void:
+	env_3d.camera.max_auto_tilt = 78
+	env_3d.camera.frame_content(content, env_3d.camera.focus_point, 76)
+	_picker.refresh_projection.call_deferred()
+	_picker.queue_redraw.call_deferred()
+
+
+func _rebirth() -> int:
+	var square := 15
+	while square > 1 and board[square] != 0:
+		square -= 1
+	return square
+
+
+func _route_text(origin: int, dest: int) -> String:
+	if dest == 27:
+		return "%d → ≈27 → %d" % [origin, _rebirth()]
+	if dest == 31:
+		return "%d → 31  ✓  %d/5" % [origin, 1 + (player_borne_off if is_player_turn else ai_borne_off)]
+	return "%d %s %d" % [origin, "→" if board[dest] == 0 else "↔", dest]
+
+
+func _preview(event: InputEvent) -> void:
+	if game_over or can_throw or not _vez_humana() or valid_moves.is_empty():
+		return
+	if event is InputEventScreenTouch or event is InputEventMouseButton:
+		if event.pressed:
+			var square: Variant = _picker.target_at(event.position)
+			for move in valid_moves:
+				if move.from == square:
+					btn_cast_sticks.text = _route_text(move.from, move.to)
+					return
+			btn_cast_sticks.text = tr("CHECKERS_BLOCKED")
+
+
+func _paint_route() -> void:
+	var first := _picker.screen_of(1)
+	if not first.is_finite():
+		return
+	var width := first.distance_to(_picker.screen_of(2))
+	var font := _picker.get_theme_default_font()
+	var size_px := clampi(int(width * 0.31), 14, 24)
+	for sq in range(1, 32):
+		var center := _picker.screen_of(sq)
+		if not center.is_finite():
+			continue
+		var active := not can_throw and _vez_humana() and valid_moves.any(func(m): return m.from == sq)
+		var tint := Color("71ffb9") if active else Color("fff3ce")
+		if active or sq in _last_path:
+			_picker.draw_arc(center, width * 0.44, 0, TAU, 48, tint, 3, true)
+		var label := str(sq)
+		if sq in [10, 20]:
+			label += "↓"
+		elif sq in [1, 21, 30]:
+			label += "→"
+		elif sq == 11:
+			label = "←11"
+		elif sq == 27:
+			label = "≈27"
+			tint = Color("76deff")
+		elif sq == 15:
+			tint = Color("76deff")
+		elif sq == 31:
+			label = "31✓"
+		var pos := center + Vector2(-width * 0.5, width * 0.39 if sq != 31 else 0)
+		_picker.draw_string_outline(font, pos, label, HORIZONTAL_ALIGNMENT_CENTER, width, size_px, 5, Color.BLACK)
+		_picker.draw_string(font, pos, label, HORIZONTAL_ALIGNMENT_CENTER, width, size_px, tint)
+
 
 func _lift_piece(square: int) -> void:
 	if not game_over and _vez_humana() and not can_throw:
@@ -105,6 +179,8 @@ func _get_square_row_col(sq_num: int) -> Vector2i:
 		return Vector2i(2, sq_num - 21)
 
 func _start_new_game() -> void:
+	_last_path.clear()
+	btn_cast_sticks.text = "SENET_BTN_CAST"
 	_picker.cancel_drag()
 	_exit_ring.clear()
 	_held = null
@@ -128,7 +204,7 @@ func _start_new_game() -> void:
 		board[i] = 1 if i % 2 == 1 else 2
 		
 	sticks_label.text = tr("SENET_CAST_HINT")
-	set_status(tr("SENET_YOUR_TURN"))
+	set_status(tr("SENET_YOUR_TURN") if vs_ai else tr("TURN_PLAYER") % _lado())
 	btn_cast_sticks.disabled = false
 	_sync_pieces_3d()
 	shell.timer.reset()
@@ -151,14 +227,16 @@ func _sync_pieces_3d() -> void:
 
 		if val != 0:
 			var piece := preload("res://shared/3d/Token3D.tscn").instantiate()
-			piece.token_type = "pawn"
+			piece.token_type = "pawn" if val == 1 else "sphere"
+			piece.token_radius = 0.265
 			piece.material_name = "gold" if val == 1 else "obsidian"
 			piece.position = board_3d.get_cell_position_3d(rc.x, rc.y, 0.12)
 			pieces_root.add_child(piece)
 			pieces_3d[sq] = piece
-			var height: float = piece.token_radius * 2.6
+			var height: float = piece.token_radius * (2.6 if val == 1 else 1.72)
 			targets[sq] = [base, base + Vector3.UP * height * 0.5, base + Vector3.UP * height]
 	_picker.set_targets(targets)
+	_picker.queue_redraw()
 			
 	if vs_ai:
 		set_duel_score("%d/5" % player_borne_off, "%d/5" % ai_borne_off)
@@ -172,6 +250,8 @@ func _on_btn_cast_sticks_pressed() -> void:
 	var round_id := _round_serial
 	if not can_throw or game_over: return
 	can_throw = false
+	_last_path.clear()
+	_picker.queue_redraw()
 	btn_cast_sticks.disabled = true
 	
 	var throw_res := _cast_sticks()
@@ -189,7 +269,8 @@ func _on_btn_cast_sticks_pressed() -> void:
 				return
 			_handle_end_of_turn()
 		else:
-			var escolha := tr("SENET_PICK_PIECE") % current_throw
+			var escolha := tr("BACKGAMMON_PICK_CHECKER")
+			btn_cast_sticks.text = _route_text(valid_moves[0].from, valid_moves[0].to) if valid_moves.size() == 1 else "≈27 → %d   ·   31 ✓" % _rebirth()
 			if not vs_ai:
 				escolha = "%s — %s" % [tr("TURN_PLAYER") % _lado(), escolha]
 			set_status(escolha)
@@ -260,7 +341,8 @@ func _on_square_clicked(sq_num: int) -> void:
 
 func _execute_move(player_id: int, from_sq: int, to_sq: int) -> void:
 	var opponent := 2 if player_id == 1 else 1
-	
+	_last_path = [from_sq, to_sq]
+	sticks_label.text = "+%d   ·   %s" % [current_throw, _route_text(from_sq, to_sq)]
 	if to_sq == 31:
 		board[from_sq] = 0
 		if player_id == 1: player_borne_off += 1
@@ -276,9 +358,8 @@ func _execute_move(player_id: int, from_sq: int, to_sq: int) -> void:
 		# Casa da Água (27) afoga e manda para o Renascimento (15)
 		if to_sq == 27:
 			board[to_sq] = 0
-			var rebirth := 15
-			while board[rebirth] != 0 and rebirth > 1:
-				rebirth -= 1
+			var rebirth := _rebirth()
+			_last_path.append(rebirth)
 			board[rebirth] = player_id
 			
 	_sync_pieces_3d()
@@ -294,8 +375,13 @@ func _execute_move(player_id: int, from_sq: int, to_sq: int) -> void:
 
 func _handle_end_of_turn() -> void:
 	var round_id := _round_serial
+	btn_cast_sticks.text = "SENET_BTN_CAST"
+	valid_moves.clear()
 	if has_extra_throw:
-		status_label.text += " Jogada extra concedida!"
+		var message := tr("UNO_YOUR_TURN_AGAIN") if _vez_humana() else tr("UNO_AI_TURN_AGAIN")
+		if not vs_ai:
+			message = "%s · %s" % [tr("TURN_PLAYER") % _lado(), tr("UNO_YOUR_TURN_AGAIN")]
+		set_status(message)
 		can_throw = true
 		if _vez_humana():
 			btn_cast_sticks.disabled = false
@@ -348,7 +434,7 @@ func _end_game(winner: int) -> void:
 	if not vs_ai:
 		# Os dois estao na mesma mesa: o cartao anuncia o lado, nao "voce".
 		extra["mode"] = "versus"
-		finish_game(tr("PLAYER_WINS") % winner, winner == 1, extra)
+		finish_game((tr("PLAYER_WINS") % winner) + " · %d/5 × %d/5" % [player_borne_off, ai_borne_off], winner == 1, extra)
 	elif winner == 1:
 		finish_game(tr("SENET_WIN"), true, extra)
 	else:

@@ -42,6 +42,8 @@ var end_halos: CellHalo3D = null
 @onready var _ends := DragPicker3D.new()
 @onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
 var _round := 0
+var _last_side := ""
+@onready var _title: Label = $UI/PlayerArea/HandVBox/HandTitle
 @onready var hand_scroll: ScrollContainer = $UI/PlayerArea/HandVBox/HandScroll
 @onready var player_hand_container: HBoxContainer = hand_scroll.get_node("HandContainer")
 @onready var btn_draw: Button = $UI/Actions/BtnDraw
@@ -53,6 +55,12 @@ func _ready() -> void:
 	env_3d = $TabletopEnvironment3D
 	status_label = shell.status_label
 	btn_restart = shell.btn_restart
+	$GameShell/ActionRail.set_meta("collapse_when_hidden", true)
+	$GameShell/ActionRail.hide()
+	status_label.resized.connect(_schedule_refit)
+	hand_scroll.get_h_scroll_bar().value_changed.connect(_hand_title)
+	hand_scroll.get_h_scroll_bar().changed.connect(_hand_title)
+	hand_scroll.resized.connect(_resize_hand, CONNECT_DEFERRED)
 	shell.restart_requested.connect(_on_btn_restart_pressed)
 	menu_scene_path = MENU_TABULEIRO
 	end_halos = CellHalo3D.new()
@@ -65,11 +73,12 @@ func _ready() -> void:
 	_drag.tapped.connect(_on_player_tile_selected)
 	_drag.moved.connect(_on_tile_moved)
 	_drag.dropped.connect(_on_tile_dropped)
-	_drag.canceled.connect(_highlight_ends)
+	_drag.canceled.connect(_cancel_selection)
 	_start_new_game()
 
 func _start_new_game() -> void:
 	_round += 1
+	_last_side = ""
 	_drag.cancel()
 	_ends.cancel_drag()
 	hand_scroll.scroll_horizontal = 0
@@ -233,6 +242,9 @@ func _spawn_table_tile(tile: Dictionary, pos: Vector3, is_double: bool, end_mark
 	var tile_mesh := MeshInstance3D.new()
 	tile_mesh.mesh = MeshBuilder3D.create_domino_tile(TILE_LEN, TILE_WID, TILE_THICK)
 	tile_mesh.material_override = MaterialFactory3D.get_ivory()
+	if (_last_side == "left" and end_mark == -1) or (_last_side == "right" and end_mark == 1):
+		tile_mesh.material_override = MaterialFactory3D.get_ivory().duplicate()
+		tile_mesh.material_override.albedo_color = Color("#ffda83")
 	node.add_child(tile_mesh)
 
 	node.add_child(PipFactory3D.domino_divider(TILE_LEN, TILE_WID, TILE_THICK))
@@ -290,6 +302,7 @@ func _highlight_ends(idx := -1, hovered: Variant = null) -> void:
 
 func _on_tile_moved(idx: int, point: Vector2) -> void:
 	_highlight_ends(idx, _ends.target_at(point))
+	_hand_title(0, idx)
 
 
 func _on_tile_dropped(idx: int, point: Vector2) -> void:
@@ -298,12 +311,49 @@ func _on_tile_dropped(idx: int, point: Vector2) -> void:
 		selected_tile_idx = idx
 		_play_player_tile(side)
 	else:
-		_highlight_ends()
+		_cancel_selection()
+
+
+func _cancel_selection() -> void:
+	selected_tile_idx = -1
+	for view in player_hand_container.get_children():
+		view.selected = false
+	_highlight_ends()
+	_update_action_buttons()
+
+
+func _hand_title(_offset := 0.0, idx := -1) -> void:
+	var bar := hand_scroll.get_h_scroll_bar()
+	var caption := tr("LABEL_YOUR_HAND")
+	if idx < 0:
+		idx = selected_tile_idx
+	if idx >= 0 and idx < player_hand.size():
+		caption += "  ·  %d–%d" % [player_hand[idx].a, player_hand[idx].b]
+	if bar.value > 0:
+		caption = "‹   " + caption
+	if bar.value + bar.page < bar.max_value:
+		caption += "   ›"
+	_title.text = caption
+
+
+func _resize_hand() -> void:
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	_hand_title()
+	if selected_tile_idx >= 0:
+		hand_scroll.ensure_control_visible(player_hand_container.get_child(selected_tile_idx))
+		return
+	for view in player_hand_container.get_children():
+		if view.playable:
+			hand_scroll.ensure_control_visible(view)
+			break
 
 
 func _update_ui(reveal_drawn := false) -> void:
 	set_duel_score(player_hand.size(), ai_hand.size(), "SCORE_YOURS", "SCORE_AI_CARDS")
-	shell.set_level(tr("DOMINO_BONEYARD") % boneyard.size() + difficulty_suffix() + " | " + tr("DOMINO_ENDS") % [left_end, right_end])
+	shell.set_level("  ·  ".join([tr("DOMINO_BONEYARD") % boneyard.size(),
+		"%d/10" % ai_level, tr("DOMINO_ENDS") % [left_end, right_end]]))
 	
 	# Mão do Jogador: pedras desenhadas, nao botoes com o texto "6/---/4".
 	_drag.cancel()
@@ -319,9 +369,15 @@ func _update_ui(reveal_drawn := false) -> void:
 		view.setup(tile["a"], tile["b"])
 		view.selected = (i == selected_tile_idx)
 		view.playable = not game_over and is_player_turn and DominoRules.can_play_tile(tile, left_end, right_end)
-		if view.playable:
+		if is_player_turn and not game_over:
 			_drag.bind_source(view, i, hand_scroll)
+		if view.playable:
 			playable.append(view)
+			var check := Line2D.new()
+			check.points = [Vector2(35, 66), Vector2(42, 72), Vector2(54, 60)]
+			check.width = 5
+			check.default_color = Color("#126340")
+			view.add_child(check)
 		else:
 			view.mouse_filter = Control.MOUSE_FILTER_PASS
 		player_hand_container.add_child(view)
@@ -343,6 +399,9 @@ func _reveal_tile(tile: Control, playable: Array[Control]) -> void:
 	hand_scroll.ensure_control_visible(tile)
 
 func _update_action_buttons() -> void:
+	_hand_title()
+	btn_play_left.text = "%s · %d" % [tr("DOMINO_SIDE_LEFT").capitalize(), left_end]
+	btn_play_right.text = "%s · %d" % [tr("DOMINO_SIDE_RIGHT").capitalize(), right_end]
 	if game_over or not is_player_turn:
 		btn_draw.hide()
 		btn_pass.hide()
@@ -376,8 +435,16 @@ func _update_action_buttons() -> void:
 
 func _on_player_tile_selected(idx: int) -> void:
 	if not _fits(idx, "left") and not _fits(idx, "right"):
+		if is_player_turn and not game_over:
+			var hint := tr("DOMINO_NEED") % [left_end, right_end]
+			if left_end == right_end:
+				hint = tr("DOMINO_NEED_ONE") % left_end
+			if btn_draw.visible or btn_pass.visible:
+				hint += "  " + tr("DOMINO_BTN_DRAW" if btn_draw.visible else "DOMINO_BTN_PASS")
+			set_status(hint)
 		return
 	selected_tile_idx = idx if selected_tile_idx != idx else -1
+	hand_scroll.ensure_control_visible(player_hand_container.get_child(idx))
 	for view in player_hand_container.get_children():
 		view.selected = view.get_index() == selected_tile_idx
 	_highlight_ends()
@@ -395,6 +462,7 @@ func _on_btn_play_right_pressed() -> void:
 ## a IA tinham cada um a sua copia inline dessa conta, e a regra que a suite
 ## exercitava nao era chamada por nenhum dos dois.
 func assentar_pedra(tile: Dictionary, side: String) -> void:
+	_last_side = side
 	var r := DominoRules.orient_tile_for_side(tile, side, left_end, right_end)
 	if side == "left":
 		board_chain.push_front(r["oriented_tile"])
@@ -457,10 +525,12 @@ func _on_btn_pass_pressed() -> void:
 ## jogador podia comprar quantas quisesse sem gastar turno -- a regra valia
 ## para um lado so.
 func _play_ai_turn() -> void:
+	var before := boneyard.size()
 	while not DominoRules.has_any_valid_move(ai_hand, left_end, right_end) \
 			and boneyard.size() > 0:
 		ai_hand.append(boneyard.pop_back())
-		set_status(tr("DOMINO_AI_DREW"))
+	var bought := before - boneyard.size()
+	var prefix := tr("DOMINO_AI_BUY") % bought if bought > 0 else ""
 
 	var ai_play := DominoAI.escolher(ai_hand, left_end, right_end, ai_memoria, ai_level)
 	if ai_play.size() > 0:
@@ -471,7 +541,8 @@ func _play_ai_turn() -> void:
 		
 		assentar_pedra(tile, side)
 		_render_table_tiles_3d()
-		set_status(tr("DOMINO_AI_PLAYED") % tr("DOMINO_SIDE_LEFT" if side == "left" else "DOMINO_SIDE_RIGHT"))
+		set_status(prefix + tr("DOMINO_AI_MOVE") % [tile.a, tile.b,
+			tr("DOMINO_SIDE_LEFT" if side == "left" else "DOMINO_SIDE_RIGHT")])
 		
 		if ai_hand.size() == 0:
 			_end_game(tr("DOMINO_AI_WIN"), false)
@@ -479,7 +550,7 @@ func _play_ai_turn() -> void:
 	else:
 		# Chegou aqui com o monte vazio e sem jogada: so resta passar.
 		consecutive_passes += 1
-		set_status(tr("DOMINO_AI_PASSED"))
+		set_status(prefix + tr("DOMINO_AI_PASSED"))
 		if consecutive_passes >= 2:
 			_check_board_lock()
 			return
@@ -499,4 +570,5 @@ func _check_board_lock() -> void:
 
 func _end_game(msg: String, is_player_win: bool, is_draw: bool = false) -> void:
 	finish_game(msg, is_player_win, {"draw": is_draw})
+	btn_restart.hide()
 	_update_ui()

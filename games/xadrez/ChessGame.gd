@@ -44,6 +44,7 @@ var _pensando: bool = false
 ## Sobe a cada partida nova: a busca que estava no ar descobre que o lance
 ## dela e de outro tabuleiro.
 var _geracao: int = 0
+var _ponder: RefCounted
 var _lances_locais: int = 0
 var _perdi_peca: bool = false
 var _fatos: Dictionary = {}
@@ -54,7 +55,19 @@ var _estado_anterior: Dictionary = {}
 @onready var board_3d: Board3D = $Board3D
 @onready var pieces_root: Node3D = $PiecesRoot
 @onready var shell: GameShell = $GameShell
-@onready var rodape: Control = $UI/Rodape
+@onready var rodape: BoxContainer = $UI/Rodape
+@onready var _aviso := Timer.new()
+
+
+class ChessPicker extends DragPicker3D:
+	var board: Board3D
+
+	func target_at(point: Vector2) -> Variant:
+		var world := world_at(point)
+		if not world.is_finite():
+			return null
+		var cell := board.world_to_cell(world)
+		return cell.x * 8 + cell.y if cell.x >= 0 else null
 
 
 func _ready() -> void:
@@ -83,6 +96,12 @@ func _ready() -> void:
 	shell.get_node("ActionRail").set_meta("collapse_when_hidden", true)
 	shell.get_node("ActionRail").hide()
 	board_3d.setup_walnut_table(env_3d)
+	board_3d._mm_marker.hide()
+	_aviso.one_shot = true
+	add_child(_aviso)
+	_aviso.timeout.connect(_pintar_status)
+	resized.connect(_layout_actions)
+	_layout_actions()
 	add_child(coordinates)
 	board_3d.cell_clicked.connect(_on_cell_clicked)
 	# HUD ancorada antes do enquadramento, para `measure_hud_bands()` medi-la.
@@ -93,6 +112,17 @@ func _ready() -> void:
 	_setup_picker()
 	_start_new_game()
 	begin_match(_modo())
+
+
+func _layout_actions() -> void:
+	var lateral := size.x > size.y and size.x - size.y >= 220.0
+	rodape.vertical = lateral
+	rodape.set_anchors_preset(Control.PRESET_CENTER_RIGHT if lateral else Control.PRESET_BOTTOM_WIDE)
+	rodape.offset_left = -204.0 if lateral else 24.0
+	rodape.offset_right = -12.0 if lateral else -24.0
+	rodape.offset_top = -132.0 if lateral else -100.0
+	rodape.offset_bottom = 256.0 if lateral else -12.0
+	_schedule_refit()
 
 
 func _configurar() -> void:
@@ -126,6 +156,7 @@ func voltar_do_aparelho() -> bool:
 
 
 func _start_new_game() -> void:
+	_ponder = null
 	_geracao += 1
 	game_over = false
 	_pensando = false
@@ -217,6 +248,10 @@ func _on_modo_trocado(novo_vs_ai: bool) -> void:
 	if not game_over and not moves.is_empty():
 		top_bar.oferecer_modo(vs_ai)
 		_confirm_restart(_change_mode.bind(novo_vs_ai))
+		var mode := tr("MODE_VS_AI") if novo_vs_ai else tr("MODE_TWO_PLAYERS")
+		_restart_dialog.title = tr("MODE_LABEL") % mode
+		_restart_dialog.ok_button_text = mode
+		_restart_dialog.reset_size()
 		return
 	_change_mode(novo_vs_ai)
 
@@ -306,6 +341,7 @@ func _criar_peca(idx: int, peca: int) -> Token3D:
 
 ## O rei em xeque fica marcado em vermelho enquanto o xeque durar.
 func _marcar_xeque() -> void:
+	picker.queue_redraw()
 	if not ChessRules.is_in_check(estado):
 		return
 	var k := ChessRules.king_square(estado["b"], int(estado["turn"]))
@@ -338,6 +374,7 @@ func _pintar_nivel() -> void:
 
 
 func _pintar_status() -> void:
+	_aviso.stop()
 	var texto := ""
 	if em_rede:
 		texto = tr("NET_YOUR_TURN") if is_player_turn else tr("NET_THEIR_TURN") % net_opponent_name()
@@ -363,8 +400,12 @@ func _pintar_status() -> void:
 ## do toque: o toque simples cai em `_on_cell_clicked`, o arrasto nos tres
 ## sinais abaixo.
 func _setup_picker() -> void:
-	picker = DragPicker3D.new()
+	var chess_picker := ChessPicker.new()
+	chess_picker.board = board_3d
+	picker = chess_picker
 	add_child(picker)
+	picker.draw.connect(_draw_marks)
+	env_3d.framing_changed.connect(func(_size: Vector2): picker.queue_redraw())
 	picker.attach(env_3d, Tokens3D.TILE_THICKNESS)
 	_setup_targets()
 	picker.target_tapped.connect(func(id: Variant) -> void:
@@ -373,6 +414,42 @@ func _setup_picker() -> void:
 	picker.drag_started.connect(_on_peca_pega)
 	picker.drag_moved.connect(_on_peca_movida)
 	picker.drag_ended.connect(_on_peca_solta)
+
+
+func _draw_marks() -> void:
+	for idx in 64:
+		var state := board_3d.state_of(idx >> 3, idx & 7)
+		if state == Board3D.CellState.NORMAL:
+			continue
+		var pos := _cell_pos(idx)
+		var center := env_3d.camera.unproject_position(board_3d.to_global(pos))
+		var ink := Color("#102532")
+		var color := Color("#ffdf56")
+		if state == Board3D.CellState.INVALID:
+			color = Color("#ff534b")
+		elif state == Board3D.CellState.VALID:
+			color = Color("#65ffd6")
+			if not pieces_3d.has(idx):
+				var edge := pos + Vector3.RIGHT * board_3d.cell_size
+				var radius := center.distance_to(env_3d.camera.unproject_position(board_3d.to_global(edge))) * 0.14
+				picker.draw_circle(center, radius, ink, true, -1, true)
+				picker.draw_circle(center, radius * 0.65, color, true, -1, true)
+				continue
+		var corners := PackedVector2Array()
+		for dir in [Vector3(-1,0,-1), Vector3(1,0,-1), Vector3(1,0,1), Vector3(-1,0,1)]:
+			var corner: Vector3 = pos + dir * board_3d.cell_size * 0.43
+			corners.append(env_3d.camera.unproject_position(board_3d.to_global(corner)))
+		for i in 4:
+			var a := corners[i]
+			var b := corners[(i + 1) % 4]
+			if state == Board3D.CellState.LAST_MOVE:
+				picker.draw_dashed_line(a, b, ink, 4, 6)
+				picker.draw_dashed_line(a, b, Color.WHITE, 2, 6)
+			else:
+				for point in [b, corners[i - 1]]:
+					var end := a.lerp(point, 0.3)
+					picker.draw_line(a, end, ink, 6, true)
+					picker.draw_line(a, end, color, 3, true)
 
 
 func _setup_targets() -> void:
@@ -396,12 +473,18 @@ func _on_cell_clicked(r: int, c: int) -> void:
 	var p := b[idx]
 	if p != 0 and signi(p) == int(estado["turn"]):
 		_selecionar(idx)
-	else:
-		# Tocar fora das proprias pecas desfaz a selecao.
-		_limpar_selecao()
+	elif selected >= 0:
+		_rejeitar()
+
+
+func _rejeitar() -> void:
+	set_status(tr("XADREZ_BLOCKED") if valid_moves.is_empty() else tr("XADREZ_INVALID"))
+	_aviso.start(1.5)
+	AudioManager.play_error()
 
 
 func _selecionar(idx: int) -> void:
+	_pintar_status()
 	selected = idx
 	valid_moves = ChessRules.legal_moves(estado, idx)
 	_mostrar_selecao()
@@ -410,8 +493,7 @@ func _selecionar(idx: int) -> void:
 		var tok: Token3D = pieces_3d.get(idx)
 		if tok != null:
 			tok.reject()
-		if AudioManager:
-			AudioManager.play_error()
+		_rejeitar()
 
 
 ## Marca a origem, levanta a peca e aponta cada destino. A ultima jogada e o
@@ -488,6 +570,8 @@ func _on_peca_solta(_from_id: Variant, to: Variant) -> void:
 					tok.slide_to(_cell_pos(origem))
 				_jogar_humano(vm)
 				return
+		if destino != origem and not valid_moves.is_empty():
+			_rejeitar()
 	# Soltou fora de um destino: a peca volta. A selecao continua de pe para
 	# quem prefere jogar com dois toques.
 	tok.slide_to(_cell_pos(origem))
@@ -631,7 +715,8 @@ func _vez_da_ia() -> void:
 	_pensando = true
 	btn_undo.disabled = true
 	_pintar_status()
-	ChessAI.request_move(get_tree(), estado, ai_level, PAUSA_IA, _resposta_ia.bind(_geracao))
+	ChessAI.request_move(get_tree(), estado, ai_level, PAUSA_IA, _resposta_ia.bind(_geracao), _ponder)
+	_ponder = null
 
 
 func _resposta_ia(m: int, geracao: int) -> void:
@@ -642,6 +727,8 @@ func _resposta_ia(m: int, geracao: int) -> void:
 	if m >= 0:
 		_aplicar(ChessRules.decode(m, estado["b"]))
 	_depois_do_lance()
+	if ai_level == 10 and not game_over and is_player_turn and vs_ai and not em_rede:
+		_ponder = ChessAI.ponder(estado)
 
 
 ## Desfaz o par de lances -- a resposta da maquina e o lance da pessoa. So
@@ -650,6 +737,7 @@ func _desfazer() -> void:
 	if not vs_ai or em_rede or game_over or _pensando or _historico.is_empty():
 		return
 	play_click()
+	_ponder = null
 	var alvo: Dictionary = _historico.pop_back()
 	estado = alvo.estado
 	moves.resize(alvo.moves)
@@ -800,8 +888,9 @@ func _terminar(resultado: int) -> void:
 			extra["draw"] = true
 			finish_game(motivo, false, extra)
 		else:
-			var numero := 1 if vencedor == ChessRules.WHITE else 2
-			finish_game("%s — %s" % [motivo, tr("PLAYER_WINS") % numero], numero == 1, extra)
+			var white := vencedor == ChessRules.WHITE
+			var winner := tr("XADREZ_WHITE_WINS") if white else tr("XADREZ_BLACK_WINS")
+			finish_game("%s — %s" % [winner, motivo], white, extra)
 		return
 	var meu := _meu()
 	if vencedor == meu:

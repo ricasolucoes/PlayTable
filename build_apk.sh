@@ -32,6 +32,13 @@ GODOT_BIN="$("$PROJECT_DIR/scripts/godot_bin.sh")"
 
 source "$PROJECT_DIR/scripts/android_version.sh"
 
+"$PROJECT_DIR/scripts/build_casino.sh" android
+for abi in arm64-v8a armeabi-v7a; do
+    dest="$PROJECT_DIR/android/build/libs/release/$abi"
+    mkdir -p "$dest"
+    install -m 755 "$PROJECT_DIR/casino_native/$abi/libplaytable_casino.so" "$dest/libplaytable_casino.so"
+done
+
 echo "=> PlayTable :: Exportando assets do Godot ($VERSION_NAME - code $VERSION_CODE)..."
 TEMP_ZIP="/tmp/playtable_assets_$$.zip"
 rm -f "$TEMP_ZIP"
@@ -95,11 +102,12 @@ if [ -z "$APKSIGNER" ]; then
 fi
 
 echo "=> Assinando APK com $APKSIGNER..."
+export KEYSTORE_PASSWORD
 "$APKSIGNER" sign \
     --ks "$KEYSTORE_PATH" \
     --ks-key-alias "$KEYSTORE_ALIAS" \
-    --ks-pass "pass:$KEYSTORE_PASSWORD" \
-    --key-pass "pass:$KEYSTORE_PASSWORD" \
+    --ks-pass env:KEYSTORE_PASSWORD \
+    --key-pass env:KEYSTORE_PASSWORD \
     --out "$OUT_APK" \
     "$IN_APK"
 
@@ -113,10 +121,12 @@ echo "=> Verificando assinatura do APK..."
 # mata o unzip com SIGPIPE e o `pipefail` leria isso como "faltando".
 echo "=> Conferindo que o pacote de dados esta dentro do APK..."
 ENTRADAS_APK="$(unzip -Z1 "$OUT_APK")"
-if ! printf '%s\n' "$ENTRADAS_APK" | grep -qx "assets/project.binary"; then
-    echo "ERRO: o APK nao tem assets/project.binary." >&2
-    exit 1
-fi
+for entry in assets/project.binary assets/casino_native/casino.gdextension lib/{arm64-v8a,armeabi-v7a}/libplaytable_casino.so; do
+    if ! grep -Fxq "$entry" <<< "$ENTRADAS_APK"; then
+        echo "ERRO: o APK nao tem $entry." >&2
+        exit 1
+    fi
+done
 echo "   OK: $(printf '%s\n' "$ENTRADAS_APK" | grep -c '^assets/') arquivos em assets/"
 
 echo "=> Build concluida com sucesso! APK assinado: $OUT_APK"

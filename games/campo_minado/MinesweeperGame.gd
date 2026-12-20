@@ -29,7 +29,8 @@ var _campo_montado: bool = false
 @onready var board_3d: Board3D = $Board3D
 @onready var flags_root: Node3D = $FlagsRoot
 @onready var btn_mode: Button = $UI/Controls/BtnMode
-@onready var btn_smiley: Button = $UI/Controls/BtnSmiley
+@onready var btn_reset: Button = $UI/Controls/BtnReset
+var _pressed_cell := Vector2i(-1, -1)
 
 ## Cor de cada contagem, na convencao do Campo Minado desde sempre.
 ##
@@ -74,13 +75,22 @@ func _ready() -> void:
 	# O toque entra pelo proprio tabuleiro: a casa tocada e a casa desenhada.
 	# A grade 2D de botoes que ficava aqui era plana e ancorada no centro da
 	# tela, e nao coincidia com o tabuleiro em perspectiva.
-	board_3d.cell_clicked.connect(_on_cell_clicked)
+	board_3d.cell_clicked.connect(_begin_press)
+	board_3d.cell_released.connect(_release_press)
+	get_window().focus_exited.connect(_cancel_press)
+	$GameShell/ActionRail.hide()
+	$GameShell/ActionRail.set_meta("collapse_when_hidden", true)
+	env_3d.camera.margin = 1.025
+	_add_review.call_deferred()
 
 	# Ardosia e um tabuleiro, nao mesa de carteado: sem tema proprio a cena herda
 	# o `casino_green`, cujo teto de inclinacao de camera e 56 graus para a face
 	# da carta nao achatar. Em retrato quem manda e a largura, e esse teto deixava
 	# o tabuleiro menor do que a tela comporta.
-	env_3d.apply_theme(GameTheme3D.stone_gallery())
+	var stone := GameTheme3D.stone_gallery()
+	stone.camera_tilt = 87.0
+	stone.camera_max_tilt = 89.0
+	env_3d.apply_theme(stone)
 
 	numbers_root = Node3D.new()
 	numbers_root.name = "NumbersRoot"
@@ -102,7 +112,6 @@ func _montar_campo(p_linhas: int, p_colunas: int) -> void:
 	colunas = p_colunas
 	_campo_montado = true
 	board_3d.setup_board(linhas, colunas, CELL, "slate_grid")
-	fit_table(board_3d.content_size())
 	if numbers_grid != null:
 		numbers_grid.queue_free()
 		numbers_grid = null
@@ -141,13 +150,20 @@ func _start_new_game() -> void:
 	var dims := MinesweeperRules.dimensoes_do_degrau(degrau)
 	if not _campo_montado or dims.x != linhas or dims.y != colunas:
 		_montar_campo(dims.x, dims.y)
+	_zoom = 0
+	_frame_field()
 	first_click = true
 	game_over = false
 	game_won = false
 	game_timer.reset()
 	game_timer.stop()
 	_pintar_placar()
-	btn_smiley.text = "🙂"
+	_cancel_press()
+	btn_restart.hide()
+	btn_reset.text = tr("BTN_RESET")
+	btn_mode.show()
+	is_flag_mode = false
+	_update_mode()
 	set_status(tr("MINESWEEPER_START") + difficulty_suffix())
 	
 	for f in flags_root.get_children(): f.queue_free()
@@ -173,11 +189,11 @@ func _update_header_mines() -> void:
 ## As minas que faltam marcar e o cronometro, na barra de cima. Eram "💣 10" e
 ## "⏱️ 000" numa faixa propria: emoji que nenhum idioma le e numero de 22 px.
 func _pintar_placar() -> void:
-	var faltam := total_minas
+	var marked := 0
 	if grid_data != null:
-		faltam = maxi(0, total_minas - MinesweeperRules.count_flagged(grid_data))
+		marked = MinesweeperRules.count_flagged(grid_data)
 	set_counters([
-		{"value": "%02d" % faltam, "label": "SCORE_MINES"},
+		{"value": "%d/%d" % [marked, total_minas], "label": "MINES_FLAGS"},
 		{"value": "%03d" % game_timer.get_time(), "label": "SCORE_TIME"},
 	])
 
@@ -192,16 +208,18 @@ func _on_cell_clicked(r: int, c: int) -> void:
 				AudioManager.play_flag()
 			_update_flag_3d(r, c, cell["is_flagged"])
 			_update_header_mines()
+			_progress()
 			_check_win_condition()
 		return
 		
-	if cell["is_flagged"]: return
+	if cell["is_flagged"]:
+		set_status(tr("MINES_BLOCKED"))
+		return
 	
 	if first_click:
 		first_click = false
 		MinesweeperRules.generate_mines(grid_data, r, c, total_minas)
 		game_timer.start()
-		set_status(tr("MINESWEEPER_MODE_DIG"))
 		
 	if cell["is_mine"]:
 		_trigger_game_over(r, c)
@@ -211,6 +229,7 @@ func _on_cell_clicked(r: int, c: int) -> void:
 	if AudioManager:
 		AudioManager.play_piece_place()
 	_sync_revealed_3d()
+	_progress()
 	_check_win_condition()
 
 func _update_flag_3d(r: int, c: int, is_flagged: bool) -> void:
@@ -289,14 +308,22 @@ func _mostrar_numero(r: int, c: int, count: int) -> void:
 
 func _trigger_game_over(hit_r: int, hit_c: int) -> void:
 	game_timer.stop()
-	btn_smiley.text = "😵"
+	_end_controls()
 	finish_game(tr("MINESWEEPER_BOOM"), false, {"time": float(game_timer.get_time())})
 	
 	for r in range(grid_data.rows):
 		for c in range(grid_data.cols):
 			var cell: Dictionary = grid_data.get_cell(r, c)
-			if cell["is_mine"]:
-				board_3d.set_cell_state(r, c, Board3D.CellState.INVALID)
+			if cell["is_flagged"]:
+				if cell["is_mine"]:
+					board_3d.set_cell_state(r, c, Board3D.CellState.VALID)
+				else:
+					_mark_error(r, c, "×")
+			elif cell["is_mine"]:
+				if r == hit_r and c == hit_c:
+					_mark_error(r, c, "!")
+				elif not _mine_tex:
+					board_3d.set_cell_state(r, c, Board3D.CellState.HIGHLIGHT)
 				# A mina em si so aparece quando a arte existe; sem ela a casa
 				# tingida de vermelho ja diz onde estava.
 				if _mine_tex != null and mines_root != null:
@@ -307,14 +334,18 @@ func _check_win_condition() -> void:
 	if MinesweeperRules.check_win(grid_data):
 		game_won = true
 		game_timer.stop()
-		btn_smiley.text = "😎"
+		_end_controls()
 		# O tempo e o que o Campo Minado tem de recorde: alimenta o placar
 		# LB_MINESWEEPER_TIME e a conquista de vitoria rapida.
 		finish_game(tr("MINESWEEPER_WIN") % game_timer.get_time(), true,
 			{"time": float(game_timer.get_time())})
 
 func _on_btn_mode_pressed() -> void:
+	if game_over: return
 	is_flag_mode = not is_flag_mode
+	_update_mode()
+
+func _update_mode() -> void:
 	if is_flag_mode:
 		btn_mode.text = tr("MINESWEEPER_MODE_FLAG")
 		btn_mode.self_modulate = Color(0.95, 0.4, 0.4)
@@ -327,3 +358,123 @@ func _on_btn_smiley_pressed() -> void:
 		_confirm_restart(restart_game)
 		return
 	restart_game()
+
+func _progress() -> void:
+	if first_click:
+		set_status(tr("MINESWEEPER_START") + difficulty_suffix())
+	else:
+		set_status(tr("MINES_PROGRESS") % [board_3d.revealed_count(), linhas * colunas - total_minas])
+
+func _begin_press(r: int, c: int) -> void:
+	_cancel_press()
+	if game_over or grid_data.get_cell(r, c)["is_revealed"]:
+		return
+	_pressed_cell = Vector2i(r, c)
+	board_3d.set_cell_state(r, c, Board3D.CellState.SELECTED)
+
+func _cancel_press() -> void:
+	if _pressed_cell.x >= 0:
+		board_3d.set_cell_state(_pressed_cell.x, _pressed_cell.y, Board3D.CellState.NORMAL)
+		_pressed_cell = Vector2i(-1, -1)
+
+func _release_press(r: int, c: int) -> void:
+	var same := _pressed_cell == Vector2i(r, c)
+	_cancel_press()
+	if same and board_3d.is_valid_cell(r, c):
+		_on_cell_clicked(r, c)
+
+func _input(event: InputEvent) -> void:
+	if _pressed_cell.x < 0:
+		return
+	if event is InputEventScreenTouch and event.canceled:
+		_cancel_press()
+	elif event is InputEventMouseMotion or event is InputEventMouseButton:
+		var camera := get_viewport().get_camera_3d()
+		var point = Plane(Vector3.UP, Tokens3D.TILE_THICKNESS).intersects_ray(
+			camera.project_ray_origin(event.position), camera.project_ray_normal(event.position))
+		if point == null or board_3d.world_to_cell(point) != _pressed_cell:
+			_cancel_press()
+
+func _end_controls() -> void:
+	_zoom = 0
+	_frame_field()
+	btn_mode.hide()
+	btn_reset.text = tr("BTN_RESTART")
+
+func _add_review() -> void:
+	if result_panel:
+		var review := UIKit.botao(tr("MINES_REVIEW"), UIKit.FONTE_CORPO)
+		review.name = "ReviewField"
+		UIKit.conectar_toque(review, result_panel.dismiss)
+		result_panel._btn_menu.get_parent().get_parent().add_child(review)
+
+func _mark_error(r: int, c: int, symbol: String) -> void:
+	board_3d.set_cell_state(r, c, Board3D.CellState.INVALID)
+	var mark := Label3D.new()
+	mark.text = symbol
+	mark.font_size = 112
+	mark.pixel_size = 0.006
+	mark.outline_size = 24
+	mark.modulate = Color.ORANGE_RED
+	mark.rotation_degrees.x = -90
+	mark.position = board_3d.get_cell_position_3d(r, c, Tokens3D.TILE_THICKNESS + 0.09)
+	mines_root.add_child(mark)
+
+# Em paisagem os controles ficam ao lado do campo vertical.
+func _layout_mobile_bands() -> void:
+	var controls: BoxContainer = $UI/Controls
+	var viewport_size := get_viewport_rect().size
+	controls.vertical = viewport_size.x > viewport_size.y
+	super._layout_mobile_bands()
+	if controls.vertical and mobile_hud_metrics:
+		var top := mobile_hud_metrics.chrome_rect.end.y
+		controls.size = controls.get_combined_minimum_size()
+		controls.position = Vector2(viewport_size.x - controls.size.x - 16,
+			top + (viewport_size.y - top - controls.size.y) * 0.5)
+
+func measure_hud_bands() -> Vector2:
+	$UI/ZoomHeader.hide()
+	$UI/ZoomFooter.hide()
+	var bands := super.measure_hud_bands()
+	if $UI/Controls.vertical and mobile_hud_metrics:
+		bands.y = HUD_GAP + 12.0
+	if _zoom:
+		var area := get_viewport_rect().size
+		$UI/ZoomHeader.size = Vector2(area.x, bands.x)
+		$UI/ZoomHeader.show()
+		$UI/ZoomFooter.position.y = area.y - bands.y
+		$UI/ZoomFooter.size = Vector2(area.x, bands.y)
+		$UI/ZoomFooter.show()
+	return bands
+
+var _zoom := 0
+
+func _zoom_next() -> void:
+	_zoom = (_zoom + 1) % 3
+	_frame_field()
+
+func _frame_field() -> void:
+	var field := board_3d.content_size()
+	var center := Vector3.ZERO
+	$UI/Controls/Zoom.text = ["+", "↓", "-"][_zoom]
+	if _zoom:
+		center.z = field.y * (-0.21 if _zoom == 1 else 0.21)
+		field.y *= 0.58
+	fit_table(field, center)
+
+# Deslocar o centro óptico libera a coluna de botões também na ampliação.
+func _apply_fit() -> void:
+	if env_3d == null or _fit_size == Vector2.ZERO:
+		return
+	var bands := measure_hud_bands()
+	var area := get_viewport_rect().size
+	var frame := _fit_size
+	var center := _fit_center
+	if $UI/Controls.vertical:
+		var reserved: float = $UI/Controls.size.x + 32.0
+		var width := maxf(area.x - reserved, 1.0)
+		var scale_px := minf(width / frame.x, (area.y - bands.x - bands.y) / frame.y)
+		center.x += reserved * env_3d.camera.margin / (2.0 * maxf(scale_px, 1.0))
+		frame.x *= area.x / width
+	env_3d.set_safe_area(bands.x, bands.y)
+	env_3d.frame_content(frame, center, _fit_max_tilt)

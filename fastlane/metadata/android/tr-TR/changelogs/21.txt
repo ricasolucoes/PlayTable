@@ -1,0 +1,1 @@
+Damada zorunlu taş almalar artık vurgulanıyor. İki kişilik oyunlarda sonuç ekranını ve pokerde dokunmatik kontrolleri iyileştirdik.

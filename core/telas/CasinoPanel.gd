@@ -342,7 +342,21 @@ func _review() -> void:
 		_close.grab_focus()
 
 
+func refresh_roulette_history() -> void:
+	refresh_history()
+
+
+func refresh_history() -> void:
+	if _mode in ["rounds", "transactions"]:
+		_show(_mode, _offset)
+
+
 func _history() -> void:
+	var game := get_parent()
+	if (game.has_method("roulette_result_pending") and game.roulette_result_pending()) \
+			or (game.has_method("result_pending") and game.result_pending()):
+		_body.add_child(UIKit.paragrafo(tr("ROULETTE_CLOSED")))
+		return
 	if WalletService.network and not WalletService.network.pages.has(_offset):
 		WalletService.network.fetch(_offset)
 		_body.add_child(UIKit.paragrafo(tr("ROULETTE_SYNC")))

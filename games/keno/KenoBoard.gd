@@ -14,6 +14,8 @@ var _hits := 0
 var _counts: Label
 var _sequence: Label
 var _random: Button
+var _edit: Button
+var _previous_end := 0
 var _clear: Button
 var _less: Button
 var _more: Button
@@ -106,7 +108,16 @@ func _build_grid() -> void:
 		_cells.append(cell)
 		_states.append(-1)
 	_scroll.resized.connect(_layout)
+	_scroll.get_v_scroll_bar().changed.connect(_keep_last_row)
 	_layout()
+
+
+func _keep_last_row() -> void:
+	var bar := _scroll.get_v_scroll_bar()
+	var at_end := _previous_end > 0 and _scroll.scroll_vertical >= _previous_end - 1
+	_previous_end = maxi(0, roundi(bar.max_value - bar.page))
+	if at_end:
+		_scroll.scroll_vertical = _previous_end
 
 
 func _layout() -> void:
@@ -178,6 +189,19 @@ func refresh() -> void:
 
 
 func _refresh_controls() -> void:
+	# O rodapé é criado pelo cassino depois de setup().
+	if _host._submit:
+		if not _edit:
+			_edit = _host.button("EditPicks", tr("KENO_EDIT"), _changed)
+			var actions: HBoxContainer = _host._submit.get_parent()
+			actions.add_child(_edit)
+			actions.move_child(_edit, 0)
+		var result := not _drawn.is_empty()
+		_edit.visible = result
+		_edit.disabled = _host.locked
+		_random.get_parent().visible = not result
+		_host._recent.visible = not result and not _host._last.is_empty()
+		_host._submit.text = tr("ROULETTE_REPEAT" if result else "CASINO_DRAW")
 	_clear.disabled = _host.locked or _selected.is_empty()
 	_less.disabled = _host.locked or _quantity == 1
 	_more.disabled = _host.locked or _quantity == _multipliers.size()
@@ -218,6 +242,9 @@ func _update_counts() -> void:
 
 
 func present(receipt: Dictionary, motion: bool) -> void:
+	# A troca instantânea pode zerar a barra durante o recálculo do mínimo.
+	if _previous_end > 0 and _scroll.scroll_vertical >= _previous_end - 1:
+		get_tree().process_frame.connect(_restore_end, CONNECT_ONE_SHOT)
 	_selected.assign(receipt.picks)
 	_drawn.clear()
 	_hits = 0
@@ -234,8 +261,14 @@ func present(receipt: Dictionary, motion: bool) -> void:
 	await reveal.finished
 
 
+func _restore_end() -> void:
+	_scroll.scroll_vertical = int(_scroll.get_v_scroll_bar().max_value)
+
+
 func _reveal(n: int) -> void:
 	_drawn.append(n)
+	if _drawn.size() == 1:
+		_refresh_controls()
 	if n in _selected:
 		_hits += 1
 		WalletService.play_effect("chip_drop")

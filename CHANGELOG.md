@@ -7,7 +7,15 @@
 - [ ] **Overlay de vitória de 3 s com o Veo** — só se o orçamento do APK sobreviver ao lote acima; senão vai para `fastlane/` com `.gdignore`
 - [ ] **Os 70 ids vazios em `core/configs/play_games_ids.json`** — só o Play Console resolve
 
-## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.11.0...develop)
+## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.11.1...develop)
+
+---
+
+## [v0.11.1 (2026-12-20)](https://github.com/ricasolucoes/PlayTable/compare/v0.11.0...v0.11.1)
+
+- Em Damas, o tabuleiro destaca as capturas obrigatórias e limpa a seleção ao reiniciar durante um arraste.
+- Em partidas locais para duas pessoas, o painel de resultados oferece uma nova partida sem sugerir avanço de nível. Empates deixam de repetir o título.
+- Melhoramos os gestos no Texas Hold’em e ajustamos o tabuleiro e os controles em jogos como Xadrez, Memória e Quatro em Linha.
 
 ---
 

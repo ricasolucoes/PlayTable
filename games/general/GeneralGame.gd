@@ -65,7 +65,7 @@ var _serial: int = 0
 var rodape: VBoxContainer = null
 var celulas: Dictionary = {}     # categoria -> {"btn", "nome", "valor"}
 var btn_rolar: Button = null
-var _espaco_modo: Control = null
+var grade: GridContainer
 var _st_livre: StyleBoxFlat
 var _st_livre_apagada: StyleBoxFlat
 var _st_usada: StyleBoxFlat
@@ -79,7 +79,6 @@ class ModoGeneral extends Button:
 
 	signal trocou_modo(modo: int)
 
-	const LARGURA := 230.0
 	const MARGEM := 24.0
 	const RODAPE := 20.0
 
@@ -121,14 +120,10 @@ func _ready() -> void:
 	_montar_mesa()
 	_montar_picker()
 	_montar_folha()
-	# Antes do fit_table: e HUD ancorada e entra na medicao da faixa de baixo.
-	mode_switch = ModoGeneral.new()
-	mode_switch.name = "ModeSwitch"
-	# Mora no canto esquerdo do rodape, no lugar que `_espaco_modo` reserva:
-	# posto por coordenada fixa no topo ele caia em cima da linha de status.
-	_espaco_modo.add_child(mode_switch)
-	mode_switch.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mode_switch.trocou_modo.connect(_on_modo_trocado)
+	ui.resized.connect(_ajustar_folha)
+	ui.draw.connect(_desenhar_cadeados)
+	env_3d.framing_changed.connect(func(_size: Vector2): ui.queue_redraw())
+	_ajustar_folha()
 	# O conteudo e o copo mais a faixa do rotulo na borda de longe; o centro
 	# desloca meia faixa para o rotulo nao ficar fora do quadro.
 	var copo_size := _tamanho_do_copo()
@@ -144,11 +139,21 @@ func _tamanho_do_copo() -> Vector2:
 	return tray.content_size() + COPO_FOLGA
 
 
+func _preparar_dados() -> void:
+	tray.setup(GeneralRules.DADOS, DICE_SPACING, DICE_SIZE)
+	var alvos: Array = []
+	for die in tray.dice:
+		alvos.append(Vector3(die.position.x, 0, die.position.z))
+	tray.halos.setup(GeneralRules.DADOS, DICE_SPACING * 0.47)
+	tray.halos.set_targets(alvos)
+	tray.halos.clear()
+
+
 func _montar_mesa() -> void:
 	tray = DiceTray3D.new()
 	tray.name = "DiceTray3D"
 	pieces_root.add_child(tray)
-	tray.setup(GeneralRules.DADOS, DICE_SPACING, DICE_SIZE)
+	_preparar_dados()
 	tray.rolled.connect(_on_rolou)
 	# O copo: a area do feltro onde os dados vivem, com o nome de quem joga
 	# deitado na borda de longe. Nasce com rotulo para o Label3D existir.
@@ -208,7 +213,7 @@ func _montar_folha() -> void:
 	rodape.offset_bottom = -ModoGeneral.RODAPE
 	ui.add_child(rodape)
 
-	var grade := GridContainer.new()
+	grade = GridContainer.new()
 	grade.name = "Tabela"
 	grade.columns = 2
 	grade.add_theme_constant_override("h_separation", 8)
@@ -218,16 +223,13 @@ func _montar_folha() -> void:
 	for cat in GeneralRules.CATEGORIAS:
 		grade.add_child(_celula(cat))
 
-	# A linha de baixo divide o espaco com o ModeSwitch, que mora no canto
-	# esquerdo do rodape: o espacador reserva exatamente o lugar dele.
 	var linha := UIKit.hbox(12)
 	linha.name = "LinhaRolar"
 	rodape.add_child(linha)
-	_espaco_modo = Control.new()
-	_espaco_modo.name = "EspacoModo"
-	_espaco_modo.custom_minimum_size = Vector2(ModoGeneral.LARGURA, UIKit.TOQUE_MIN)
-	_espaco_modo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	linha.add_child(_espaco_modo)
+	mode_switch = ModoGeneral.new()
+	mode_switch.name = "ModeSwitch"
+	mode_switch.trocou_modo.connect(_on_modo_trocado)
+	linha.add_child(mode_switch)
 	btn_rolar = UIKit.botao("", UIKit.FONTE_SECAO)
 	btn_rolar.name = "BtnRolar"
 	btn_rolar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -295,7 +297,6 @@ func _start_new_game() -> void:
 	sync = MatchSync.new(self, table)
 	sync.start()
 	mode_switch.visible = not table.online()
-	_espaco_modo.visible = mode_switch.visible
 
 	folhas = []
 	de_mao_feito = []
@@ -305,6 +306,11 @@ func _start_new_game() -> void:
 	vez = 0
 	rolagem = 0
 	dados = [1, 2, 3, 4, 5]
+	if tray.is_rolling():
+		# Descartar tambem as conexoes de fim de giro da rodada anterior.
+		for die in tray.dice:
+			die.cancel_roll()
+		_preparar_dados()
 	tray.release_all()
 	tray.set_values_immediate(dados)
 	picker.cancel_drag()
@@ -364,14 +370,17 @@ func _aplicar_rolagem(acao: Dictionary) -> bool:
 		if not preso:
 			dados[i] = int(valores[i])
 	rolagem += 1
-	if _vez_da_pessoa():
-		set_status(tr("GENERAL_ROLLING"))
-	tray.light([])
-	# Antes do `roll`: com todos presos a bandeja emite `rolled` na hora.
+	set_status(tr("GENERAL_ROLLING") if _vez_da_pessoa() else _status_da_vez())
+	_pintar_dica_dados()
 	_rolando = true
 	_pintar_folha()
 	_pintar_botao()
-	tray.roll(valores)
+	if AppSettings.reduced_motion() or Quality3D.reduced_motion():
+		if AudioManager:
+			AudioManager.play_dice()
+		_on_rolou(dados)
+	else:
+		tray.roll(valores)
 	return true
 
 
@@ -516,7 +525,7 @@ func _aberta() -> bool:
 
 
 func _pode_rolar_agora() -> bool:
-	return _aberta() and rolagem < GeneralRules.MAX_ROLAGENS
+	return _aberta() and rolagem < GeneralRules.MAX_ROLAGENS and tray.held.has(false)
 
 
 func _pode_marcar_agora() -> bool:
@@ -552,6 +561,8 @@ func _on_dado_tocado(id: Variant) -> void:
 	play_click()
 	tray.toggle_held(int(id))
 	_pintar_dica_dados()
+	_pintar_botao()
+	set_status(tr("GENERAL_SCORE_HINT" if tray.held.has(false) else "GENERAL_RELEASE_HINT"))
 
 
 ## Puxar um dado para o lado e o mesmo gesto de segurar: nao ha para onde
@@ -574,7 +585,13 @@ func _on_modo_trocado(novo_modo: int) -> void:
 		mode_switch.modo = modo
 		mode_switch.vs_ai = vs_ai
 		mode_switch._pintar()
+		if not _aberta() or (is_instance_valid(_restart_dialog) and _restart_dialog.visible):
+			return
 		_confirm_restart(_change_mode.bind(novo_modo))
+		_restart_dialog.title = tr("MODE_LABEL") % tr(["GENERAL_MODE_SOLO", "MODE_VS_AI", "MODE_TWO_PLAYERS"][novo_modo])
+		if shell.timer.active:
+			shell.timer.stop()
+			_restart_dialog.visibility_changed.connect(shell.timer.start, CONNECT_ONE_SHOT)
 		return
 	_change_mode(novo_modo)
 
@@ -614,6 +631,10 @@ func _ia_passo(serial: int) -> void:
 		var escolha := GeneralAI.choose_holds(dados, folha, ai_level, sync.rng)
 		for i in escolha.size():
 			presos[i] = bool(escolha[i])
+	if not presos.has(false):
+		var melhor := GeneralAI.choose_category(dados, folha, rolagem == 1, ai_level, sync.rng)
+		_jogar(vez, {"t": "score", "cat": melhor})
+		return
 	# Mostra o que ela segura por um instante antes de rolar: e assim que se
 	# entende a jogada da maquina.
 	var mudou := false
@@ -621,6 +642,7 @@ func _ia_passo(serial: int) -> void:
 		if bool(presos[i]) != bool(tray.held[i]):
 			mudou = true
 		tray.set_held(i, bool(presos[i]))
+	_pintar_dica_dados()
 	_agendar(PAUSA_IA if mudou else 0.05, _ia_rolar.bind(serial, presos))
 
 
@@ -757,10 +779,36 @@ func _pintar_folha() -> void:
 
 
 func _pintar_botao() -> void:
+	mode_switch.disabled = not _aberta()
 	btn_rolar.text = tr("GENERAL_BTN_ROLL") % mini(rolagem + 1, GeneralRules.MAX_ROLAGENS)
 	btn_rolar.disabled = not _pode_rolar_agora()
 
 
-## Anel verde nos dados que dao para tocar; o dourado do preso e da bandeja.
 func _pintar_dica_dados() -> void:
-	tray.light(range(GeneralRules.DADOS) if _pode_segurar_agora() else [])
+	tray.light([])
+	ui.queue_redraw()
+
+
+func _desenhar_cadeados() -> void:
+	for i in tray.held_indices():
+		var centro := picker.screen_of(i)
+		var passo := picker.screen_of(1).x - picker.screen_of(0).x
+		var pos := centro + Vector2(0, passo * 0.45)
+		ui.draw_circle(pos, 15, UIKit.FUNDO_CARTAO)
+		ui.draw_arc(pos + Vector2.UP, 5, PI, TAU, 16, UIKit.OURO, 3, true)
+		ui.draw_rect(Rect2(pos - Vector2(8, 1), Vector2(16, 10)), UIKit.OURO)
+
+
+func _ajustar_folha() -> void:
+	var margem := maxf(ModoGeneral.MARGEM, (ui.size.x - 960.0) / 2)
+	rodape.offset_left = margem
+	rodape.offset_right = -margem
+	var curta := ui.size.y < 1000
+	grade.columns = 4 if curta and ui.size.x >= 920 else 2
+	for c in celulas.values():
+		c.btn.custom_minimum_size.y = 48 if curta else UIKit.TOQUE_MIN
+		c.nome.add_theme_font_size_override("font_size", 20 if curta else UIKit.FONTE_CORPO)
+		c.valor.custom_minimum_size.x = 40 if curta else 64
+	rodape.offset_top = -ModoGeneral.RODAPE - rodape.get_combined_minimum_size().y
+	_schedule_refit()
+	ui.queue_redraw()

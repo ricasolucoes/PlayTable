@@ -58,6 +58,8 @@ func test_ace_tracks_every_swap_then_reveals_and_advances() -> void:
 		var temp: int = order[pair[0]]
 		order[pair[0]] = order[pair[1]]
 		order[pair[1]] = temp
+		# Cada troca é uma decisão distinta no mesmo botão.
+		await wait_seconds(0.32)
 		await _tap("Next")
 	for i in 3:
 		assert_false(_game._cards[i].up)
@@ -80,6 +82,7 @@ func test_animated_ace_cannot_be_selected_mid_shuffle() -> void:
 		await wait_until(func(): return _game._choosing, 6.0)
 	else:
 		for i in range(1, _game.state.swaps.size()):
+			await wait_seconds(0.32)
 			await _tap("Next")
 	assert_true(_game._choosing)
 	await _tap(_game._cards[0].name)
@@ -132,6 +135,8 @@ func test_stop_private_input_timeout_and_category_review() -> void:
 	await wait_process_frames(5)
 	assert_eq(_game.state.stage, "pass")
 	assert_false(_game.state.has("answers"))
+	# O prazo foi encurtado artificialmente. Simule a entrega ao próximo jogador.
+	await wait_seconds(0.32)
 	await _tap("Ready")
 	assert_eq(_game._entries[0].text, "")
 	assert_eq(_game.state.letter, letter)
@@ -141,7 +146,18 @@ func test_stop_private_input_timeout_and_category_review() -> void:
 	await _tap("Review1")
 	assert_eq(_game.state.answers[0].points, 10)
 	for i in 4:
+		await wait_seconds(0.32)
+		assert_eq(int(_game.state.category), i)
 		await _tap("Confirm")
+		if i == 0:
+			var next := _game.find_child("Confirm", true, false) as Button
+			var point := next.get_global_rect().get_center()
+			for down in [true, false]:
+				var event := InputEventScreenTouch.new()
+				event.position = point
+				event.pressed = down
+				_viewport.push_input(event)
+			assert_eq(int(_game.state.category), 1)
 	assert_eq(_game.state.scores, [10, 0])
 	await _tap("Next")
 	assert_eq(_game.state.round, 2)

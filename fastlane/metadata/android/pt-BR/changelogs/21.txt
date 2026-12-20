@@ -1,0 +1,1 @@
+Em Damas, veja quais peças precisam capturar. Ao jogar em dupla, o painel de resultados permite começar outra partida sem sugerir uma troca de nível. Também melhoramos os gestos no pôquer e os controles em vários tabuleiros.

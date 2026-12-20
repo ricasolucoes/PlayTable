@@ -252,6 +252,26 @@ func test_segurar_dado_mantem_o_valor_na_proxima_rolagem() -> void:
 	assert_eq(jogo.tray.halos.color_of(0), Tokens3D.COLOR_SELECTED, "com o anel de selecionado")
 
 
+func test_cinco_presos_preservam_full_de_mao_e_cancelar_preserva_a_vez() -> void:
+	var jogo := await _cena()
+	_modo(jogo, VERSUS)
+	assert_true(_rolar(jogo, [6, 3, 6, 3, 3]))
+	await _esperar_giro(jogo)
+	for i in 5:
+		jogo._on_dado_tocado(i)
+	assert_true(jogo.btn_rolar.disabled)
+	assert_false(_rolar(jogo, [1, 1, 1, 1, 1], [true, true, true, true, true]))
+	_modo(jogo, SOLO)
+	jogo._restart_dialog.get_cancel_button().pressed.emit()
+	assert_eq(jogo.modo, VERSUS)
+	assert_eq(jogo.rolagem, 1)
+	assert_eq(jogo.tray.held_indices().size(), 5)
+	assert_eq(jogo.celulas.full.valor.text, "35")
+	jogo._on_dado_tocado(2)
+	assert_false(jogo.btn_rolar.disabled)
+	assert_false(jogo.mode_switch.get_global_rect().intersects(jogo.btn_rolar.get_global_rect()))
+
+
 func test_na_primeira_rolagem_nada_fica_preso() -> void:
 	var jogo := _jogo()
 	assert_true(_rolar(jogo, [6, 6, 6, 6, 6], [true, true, true, true, true]), "rolou")
@@ -266,7 +286,7 @@ func test_tocar_o_dado_segura_e_solta_so_entre_rolagens() -> void:
 	jogo._on_rolar()
 	assert_eq(jogo.rolagem, 1, "rolou pelo botao")
 	await _esperar_giro(jogo)
-	assert_eq(jogo.tray.halos.color_of(2), Tokens3D.COLOR_VALID, "os dados acendem para o toque")
+	assert_eq(jogo.tray.halos.color_of(2).a, 0.0, "dado livre sem anel")
 	jogo._on_dado_tocado(2)
 	assert_true(jogo.tray.held[2], "tocou: preso")
 	jogo._on_dado_puxado(1)

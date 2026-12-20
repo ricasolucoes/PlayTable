@@ -59,7 +59,8 @@ func cancel_roll() -> void:
 	if not is_rolling:
 		return
 	_spin.kill()
-	_bounce.kill()
+	if _bounce != null and _bounce.is_valid():
+		_bounce.kill()
 	position.y = _rest_y
 	is_rolling = false
 	rotation = FACE_ROTATIONS[current_value]
@@ -83,6 +84,16 @@ func roll(target_val: int, duration: float = 0.8) -> void:
 	current_value = target_val
 
 	var target_rot = FACE_ROTATIONS[target_val]
+	if Quality3D.reduced_motion():
+		# Gamão conecta o await depois de roll(). Mantenha a conclusão assíncrona.
+		_rest_y = position.y
+		rotation = target_rot
+		_spin = create_tween()
+		_spin.tween_interval(Quality3D.duration(duration))
+		await _spin.finished
+		is_rolling = false
+		roll_finished.emit(current_value)
+		return
 	# Adiciona múltiplas voltas completas para o efeito de rolagem
 	var spin_x = target_rot.x + (PI * 4.0 * (1 if randf() > 0.5 else -1))
 	var spin_y = target_rot.y + (PI * 4.0 * (1 if randf() > 0.5 else -1))

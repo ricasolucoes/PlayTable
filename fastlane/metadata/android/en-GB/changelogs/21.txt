@@ -1,0 +1,1 @@
+Checkers now highlights mandatory captures. We improved the results screen for two players and made poker gestures easier to use.

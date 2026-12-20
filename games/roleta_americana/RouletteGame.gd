@@ -33,6 +33,7 @@ var _selected := WalletService.MIN_CHIP
 var _placements: Array[Dictionary] = []
 var _last := {}
 var _balance: Button
+var _notice_until := 0
 var _total: Label
 var _message: Label
 var _deadline: ProgressBar
@@ -187,7 +188,7 @@ func _layout() -> void:
 	var h := size.y - safe.y - safe.w - 32
 	var x := safe.x + (size.x - safe.x - safe.z - w) / 2
 	var y := safe.y + 16
-	var wide := w > h and w >= 1120
+	var wide := w > h and (w >= 1120 or h < 746)
 	# O mínimo de um Label com quebra automática depende da largura anterior
 	# e, no primeiro frame, chega a uma linha por letra.
 	var title := _header.get_node("Title") as Label
@@ -211,13 +212,14 @@ func _layout() -> void:
 	var footer := strip_h + 64 + (0.0 if wide else action_h + 12)
 	var felt_h := maxf(140, minf(game_width * 0.49, h - footer - (0.0 if wide else 194.0)))
 	var space := rail
+	var recent_pos: Vector2
 	if wide:
 		_position(_actions, x + w - side, y + (h - action_h) / 2, side, action_h)
 		var wheel_size := minf(rail, h - 226)
 		var top := y + (h - wheel_size - 226) / 2
 		_position(wheel, x + (rail - wheel_size) / 2, top, wheel_size, wheel_size)
 		_position(_message, x, top + wheel_size + 6, rail, 150)
-		_position(_recent, x, top + wheel_size + 160, rail, 64)
+		recent_pos = Vector2(x, top + wheel_size + 160)
 		x += rail + 20
 		y += (h - footer - felt_h) / 2
 	else:
@@ -229,13 +231,16 @@ func _layout() -> void:
 		space = game_width - wheel_size - 8
 		var shift := 32.0 if _recent.get_child_count() else 0.0
 		_position(_message, right, y + wheel_h / 2 - 60 - shift, space, 120)
-		_position(_recent, right, y + wheel_h / 2 + 30, space, 64)
+		recent_pos = Vector2(right, y + wheel_h / 2 + 30)
 		y += wheel_h + 12
 	for i in _recent.get_child_count():
 		_recent.get_child(i).visible = (i + 1) * 65 <= space
+	_recent.update_minimum_size()
+	_position(_recent, recent_pos.x, recent_pos.y, space, 64)
 	_position(_deadline, _message.position.x + space * 0.1, _message.position.y + _message.size.y - 9, space * 0.8, 8)
 	var felt_w := minf(game_width, felt_h * 2.85)
 	_position(table, x + (game_width - felt_w) / 2, y, felt_w, felt_h)
+	_total.add_theme_font_size_override("font_size", 23 if game_width < 580 else 30)
 	_position(_total, x, y + felt_h + 10, game_width, 44)
 	_position(_strip, x, y + felt_h + 64, game_width, strip_h)
 
@@ -305,7 +310,8 @@ func place(id: String) -> void:
 	if _busy() or not WalletService.can_play() or not WalletService.bet_options().has(id):
 		return
 	if total + _selected > WalletService.balance():
-		_message.text = tr("ROULETTE_FUNDS")
+		_notice_until = Time.get_ticks_msec() + 2000
+		_update_total()
 		return
 	_placements.append({"id": id, "amount": _selected})
 	bets[id] = bets.get(id, 0) + _selected
@@ -357,6 +363,7 @@ func repeat() -> void:
 
 
 func _changed_bets() -> void:
+	_notice_until = 0
 	if _network:
 		_network.select(bets)
 	_refresh()
@@ -371,14 +378,13 @@ func _refresh() -> void:
 	_motion = WalletService.animations_enabled()
 	if not busy and remaining < _selected:
 		_selected = WalletService.MIN_CHIP
-	_balance.text = "PT  " + WalletService.format_balance()
-	_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_balance()
+	if not roulette_result_pending():
+		_balance.text = "PT  " + WalletService.format_balance()
+		_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_balance()
 	table.set_state(bets, _pocket if phase == Phase.RESULT else "", busy)
 	for chip in _chips.get_children():
 		chip.update_state(_selected, 0 if busy else remaining)
-	_total.text = tr("ROULETTE_TOTAL") % WalletService.format_coins(total)
-	if _network and _network.pending:
-		_total.text += " · " + tr("ROULETTE_SENDING")
+	_update_total()
 	_repeat.disabled = busy or total > 0 or _last.is_empty() or _last.stake > balance
 	_undo.disabled = busy or total == 0
 	_clear.disabled = _undo.disabled
@@ -389,7 +395,23 @@ func _refresh() -> void:
 	_caption(maxi(0, Time.get_ticks_msec() - _origin))
 
 
+func roulette_result_pending() -> bool:
+	return phase == Phase.CLOSED or (_network != null and phase != Phase.RESULT and _pocket != "")
+
+
+func _update_total() -> void:
+	if _notice_until > Time.get_ticks_msec():
+		_total.text = tr("ROULETTE_FUNDS")
+		return
+	_notice_until = 0
+	_total.text = tr("ROULETTE_TOTAL_AND_CHIP") % [WalletService.format_coins(total), tr("ROULETTE_CHIP") % WalletService.format_coins(_selected)]
+	if _network and _network.pending:
+		_total.text += " · " + tr("ROULETTE_SENDING")
+
+
 func _caption(ms: int) -> void:
+	if _notice_until and Time.get_ticks_msec() >= _notice_until:
+		_update_total()
 	_deadline.visible = phase in [Phase.OPEN, Phase.FLIGHT]
 	if _deadline.visible:
 		_deadline.value = CUTOFF - ms if _motion else CUTOFF - (ms / 1000) * 1000
@@ -449,6 +471,9 @@ func _tick(ms: int) -> void:
 			_recent_pockets.resize(mini(8, _recent_pockets.size()))
 			_update_strip()
 		_refresh()
+		var panel := get_node_or_null("CasinoPanel")
+		if panel:
+			panel.refresh_roulette_history()
 	if ms >= CYCLE:
 		if _network:
 			# A próxima rodada só abre ao receber o novo identificador.

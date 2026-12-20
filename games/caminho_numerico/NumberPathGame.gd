@@ -16,14 +16,14 @@ const Model := preload("res://games/caminho_numerico/NumberPathModel.gd")
 @onready var status_lbl: Label = game_shell.status_label
 @onready var substatus_lbl: Label = game_shell.level_label
 @onready var btn_restart_node: Button = game_shell.btn_restart
-@onready var btn_hint_node: Button = $UI/VBoxContainer/BottomBar/BtnHint
+@onready var btn_hint_node: Button = $UI/BtnHint
 
 var current_level: int = 1
 var total_score: int = 0
 var level_start_ticks: int = 0
 var current_puzzle: Dictionary = {}
 var is_transitioning: bool = false
-var _transition_tween: Tween = null
+var _feedback := ""
 
 # Temporizador decrescente e contagem de tempo
 var time_limit: float = 0.0
@@ -39,6 +39,7 @@ func _ready() -> void:
 
 	game_shell.restart_requested.connect(_on_restart_pressed)
 	if btn_hint_node:
+		btn_hint_node.reparent(btn_restart_node.get_parent(), false)
 		btn_hint_node.pressed.connect(_on_btn_hint_pressed)
 
 	if num_board:
@@ -46,13 +47,23 @@ func _ready() -> void:
 		num_board.mistake_made.connect(_on_mistake_made)
 		num_board.path_updated.connect(_on_path_updated)
 
+	for band in [status_lbl, btn_restart_node.get_parent(), self]:
+		band.item_rect_changed.connect(_fit_board)
+	_fit_board()
 	_start_new_game()
+	begin_match()
+
+
+func _fit_board() -> void:
+	var top := status_lbl.get_global_rect().end.y - global_position.y
+	var bottom: float = btn_restart_node.get_parent().global_position.y - global_position.y
+	var side := maxf(0.0, minf(size.x - 16.0, bottom - top))
+	num_board.custom_minimum_size = Vector2.ONE * side
+	$UI/VBoxContainer.offset_top = top
+	$UI/VBoxContainer.offset_bottom = bottom - size.y
 
 
 func _exit_tree() -> void:
-	if _transition_tween and _transition_tween.is_valid():
-		_transition_tween.kill()
-		_transition_tween = null
 	is_timer_running = false
 
 
@@ -74,10 +85,9 @@ func _process(delta: float) -> void:
 
 
 func _start_new_game() -> void:
-	if _transition_tween and _transition_tween.is_valid():
-		_transition_tween.kill()
-		_transition_tween = null
 
+	_feedback = ""
+	btn_hint_node.show()
 	game_over = false
 	is_transitioning = false
 	# A transição de fase reutiliza a cena sem passar por restart_game().
@@ -89,7 +99,6 @@ func _start_new_game() -> void:
 	if top_bar != null:
 		top_bar.mark_win(false)
 
-	begin_match()
 
 	# Gera quebra-cabeça proporcional ao nível atual
 	current_puzzle = Generator.generate_level(current_level)
@@ -140,35 +149,17 @@ func _update_header() -> void:
 					status_lbl.text = tr("GAME_DESC_NUMBER_PATH")
 
 	if substatus_lbl:
-		var grid_desc: String = "%dx%d" % [int(current_puzzle.get("width", 3)), int(current_puzzle.get("height", 3))]
-		var clues_num: int = int(current_puzzle.get("clues_count", 4))
-		var sub_text: String = "%s %d  •  %s  •  %d %s%s" % [
-			tr("LEVEL"),
-			current_level,
-			grid_desc,
-			clues_num,
-			tr("NUMBER_PATH_CLUES"),
-			difficulty_suffix()
-		]
-		substatus_lbl.text = sub_text
+		substatus_lbl.text = "%s %d" % [tr("LEVEL"), current_level]
+		if num_board and num_board.model and not num_board.model.stars.is_empty():
+			substatus_lbl.text += "   ★ %d/%d" % [num_board.model.visited_stars.size(), num_board.model.stars.size()]
 
-	# Atualização de contadores na TopBar
-	var counters: Array = [
-		{"value": str(current_level), "label": "LEVEL"},
+	if not _feedback.is_empty() and not game_over and not is_transitioning:
+		status_lbl.text = _feedback
+	var seconds := ceilf(time_remaining) if time_limit > 0.0 else time_elapsed
+	set_counters([
+		{"value": Scoring.format_time(seconds), "label": "SCORE_TIME"},
 		{"value": str(total_score), "label": "SCORE_POINTS"},
-	]
-
-	if time_limit > 0.0:
-		var time_display: String = Scoring.format_time(time_remaining)
-		counters.append({"value": time_display, "label": "NUMBER_PATH_TIME_LIMIT"})
-	else:
-		counters.append({"value": Scoring.format_time(time_elapsed), "label": "TIME"})
-
-	if num_board and num_board.model and not num_board.model.stars.is_empty():
-		var stars_str: String = "%d/%d" % [num_board.model.visited_stars.size(), num_board.model.stars.size()]
-		counters.append({"value": stars_str, "label": "NUMBER_PATH_STAR"})
-
-	set_counters(counters)
+	])
 
 
 func _get_audio_manager() -> Node:
@@ -178,6 +169,7 @@ func _get_audio_manager() -> Node:
 
 
 func _on_path_updated(_path: Array[Vector2i]) -> void:
+	_feedback = ""
 	_update_header()
 
 
@@ -200,7 +192,10 @@ func _on_model_portal_used(_from_cell: Vector2i, _to_cell: Vector2i) -> void:
 		am.play_card_flip()
 
 
-func _on_mistake_made(_cell: Vector2i) -> void:
+func _on_mistake_made(cell: Vector2i) -> void:
+	var target := num_board.model.get_current_target()
+	_feedback = tr("NUMBER_PATH_FIRST") % target if int(num_board.model.clues.get(cell, 0)) > target else ""
+	_update_header()
 	var am = _get_audio_manager()
 	if am and am.has_method("play_click"):
 		am.play_click()
@@ -210,7 +205,9 @@ func _on_time_out() -> void:
 	if game_over or is_transitioning:
 		return
 	game_over = true
-	num_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn_hint_node.hide()
+	num_board.lock_input()
+	_update_header()
 	is_timer_running = false
 
 	var am = _get_audio_manager()
@@ -247,13 +244,20 @@ func _on_btn_hint_pressed() -> void:
 		num_board.model.extend_to(hint_step)
 	else:
 		if status_lbl:
-			status_lbl.text = tr("NUMBER_PATH_HINT_BACKTRACK")
+			var path := num_board.model.player_path
+			if path.size() > 1:
+				num_board.return_cell = path[-2]
+				num_board.queue_redraw()
+				_feedback = tr("NUMBER_PATH_RETURN")
+				_update_header()
 
 
 func _on_level_completed() -> void:
 	if game_over or is_transitioning:
 		return
 	is_transitioning = true
+	btn_hint_node.hide()
+	num_board.lock_input()
 	is_timer_running = false
 
 	var elapsed_secs: float = time_elapsed
@@ -292,17 +296,3 @@ func _on_level_completed() -> void:
 	finish_game(tr("NUMBER_PATH_WIN"), true, score_data)
 
 	current_level += 1
-
-	# Pausa antes de carregar o próximo nível
-	if is_inside_tree():
-		if _transition_tween and _transition_tween.is_valid():
-			_transition_tween.kill()
-		_transition_tween = create_tween()
-		_transition_tween.tween_interval(1.8)
-		_transition_tween.tween_callback(_on_transition_finished)
-
-
-func _on_transition_finished() -> void:
-	if not is_inside_tree() or not is_transitioning:
-		return
-	_start_new_game()

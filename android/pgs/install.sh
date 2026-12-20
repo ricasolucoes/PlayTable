@@ -27,6 +27,9 @@ if [ ! -d "$BUILD" ]; then
     exit 1
 fi
 
+# O APK e o AAB usam este mesmo passo para preparar o template gerado.
+python3 "$RAIZ/android/input/install.py" "$BUILD" "$MODO"
+
 # ---------------------------------------------------------------- app id
 APP_ID="$(python3 -c "
 import json,sys

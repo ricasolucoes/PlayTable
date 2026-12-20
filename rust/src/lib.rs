@@ -20,10 +20,22 @@ unsafe impl ExtensionLibrary for PlayTableCasino {}
 #[class(init, base=RefCounted)]
 struct PlayTableChess {
     task: Option<std::thread::JoinHandle<Option<String>>>,
+    ponder: Option<chess::Ponder>,
 }
 
 #[godot_api]
 impl PlayTableChess {
+    #[func]
+    fn ponder_reply(&mut self, fen: GString, previous: PackedStringArray) {
+        self.ponder = chess::Ponder::start(
+            fen.to_string(),
+            previous
+                .as_slice()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        );
+    }
     // Somente Strings de Rust atravessam a thread. Nenhuma função da
     // GDExtension de Godot pode ser chamada por ela.
     #[func]
@@ -37,9 +49,10 @@ impl PlayTableChess {
             .iter()
             .map(ToString::to_string)
             .collect();
+        let ponder = self.ponder.take();
         self.task = std::thread::Builder::new()
             .name("chess".into())
-            .spawn(move || chess::choose(&fen, &history, level.clamp(0, 10) as usize))
+            .spawn(move || chess::choose_warm(&fen, &history, level.clamp(0, 10) as usize, ponder))
             .ok();
         self.task.is_some()
     }

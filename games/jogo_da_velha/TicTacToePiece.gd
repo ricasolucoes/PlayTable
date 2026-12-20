@@ -17,6 +17,7 @@ enum PieceType { EMPTY, X_PIECE, O_PIECE }
 
 var is_winning: bool = false
 var glow_t: float = 0.0
+var _spawn: Tween
 
 func _process(delta) -> void:
 	if is_winning:
@@ -25,7 +26,8 @@ func _process(delta) -> void:
 
 func set_winning(win: bool) -> void:
 	is_winning = win
-	set_process(win)
+	glow_t = PI / 2
+	set_process(win and not Quality3D.reduced_motion())
 	queue_redraw()
 
 func _draw() -> void:
@@ -108,9 +110,16 @@ func _draw_realistic_o(hs: float) -> void:
 	draw_arc(Vector2(1, 1), inner_r + 2.0, PI * 0.9, PI * 1.5, 16, gold_spec, 2.0, true)
 
 func play_spawn_animation() -> void:
+	if _spawn:
+		_spawn.kill()
+	if Quality3D.reduced_motion():
+		scale = Vector2.ONE
+		modulate.a = 1.0
+		return
 	scale = Vector2(1.45, 1.45)
 	modulate.a = 0.0
 	var tw := create_tween()
+	_spawn = tw
 	tw.set_parallel(true)
 	tw.tween_property(self, "modulate:a", 1.0, 0.12)
 	tw.tween_property(self, "scale", Vector2(1.0, 1.0), 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

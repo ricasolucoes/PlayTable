@@ -46,6 +46,9 @@ var vs_ai: bool = true
 var ai_level: int = DifficultyManager.DEFAULT_LEVEL
 
 var halos: CellHalo3D = null
+var destinos: CellHalo3D
+var miras: CellHalo3D
+var bandejas: Array[MeshInstance3D] = []
 var picker: DragPicker3D = null
 
 ## As 18 pecas: 0..8 brancas (marfim), 9..17 pretas (obsidiana).
@@ -107,7 +110,7 @@ func _ready() -> void:
 
 	# Tabuleiro quadrado e raso: a camera pode ir quase de cima, e em retrato e
 	# isso que faz o tabuleiro ocupar a largura inteira.
-	fit_table(Vector2(LADO_TABULEIRO, PROFUNDIDADE_MESA), Vector3.ZERO, 82.0)
+	get_viewport().size_changed.connect(_ajustar_legenda)
 	_start_new_game()
 	begin_match(_modo())
 
@@ -156,10 +159,17 @@ func _montar_tabuleiro() -> void:
 		bandeja.position = Vector3(0.0, BANDEJA_TOPO - BANDEJA_ESPESSURA * 0.5, z)
 		bandeja.material_override = MaterialFactory3D.get_leather()
 		board_root.add_child(bandeja)
+		bandejas.append(bandeja)
 
 	halos = CellHalo3D.new()
 	board_root.add_child(halos)
 	halos.setup(MorrisRules.PONTOS, RAIO_HALO)
+	destinos = CellHalo3D.new()
+	board_root.add_child(destinos)
+	destinos.setup(MorrisRules.PONTOS, 0.16, CellHalo3D.Shape.DISC)
+	miras = CellHalo3D.new()
+	board_root.add_child(miras)
+	miras.setup_frames(MorrisRules.PONTOS, Vector2.ONE * 0.75)
 
 
 func _linha(centro: Vector3, tamanho: Vector3) -> void:
@@ -200,10 +210,16 @@ func _montar_toque() -> void:
 ## Os alvos do toque, projetados da mesa: os 24 pontos e as duas bandejas
 ## (uma amostra por lugar de peca, para pegar a bandeja de ponta a ponta).
 func _refazer_alvos() -> void:
+	var reservas: bool = estado.mao[1] + estado.mao[2] > 0
+	for bandeja in bandejas:
+		bandeja.visible = reservas
+	fit_table(Vector2(LADO_TABULEIRO, PROFUNDIDADE_MESA if reservas else LADO_TABULEIRO), Vector3.ZERO, 82.0)
 	var alvos: Dictionary = {}
 	for p in MorrisRules.PONTOS:
 		alvos[p] = _pos_ponto(p, TOPO + ALTURA_PONTO)
 	for lado in [MorrisRules.BRANCO, MorrisRules.PRETO]:
+		if not reservas:
+			break
 		var amostras: Array = []
 		for slot in MorrisRules.PECAS:
 			amostras.append(_pos_bandeja(lado, slot))
@@ -213,6 +229,8 @@ func _refazer_alvos() -> void:
 	for p in MorrisRules.PONTOS:
 		aneis.append(_pos_ponto(p, TOPO + ALTURA_PONTO))
 	halos.set_targets(aneis)
+	destinos.set_targets(aneis)
+	miras.set_targets(aneis)
 
 
 static func _lado_da_peca(indice: int) -> int:
@@ -322,6 +340,7 @@ func carregar_posicao(cells_hex: String, mao_branca: int, mao_preta: int, vez: i
 	estado = novo
 	selecionada = -1
 	ultimo_lance = PackedInt32Array()
+	_refazer_alvos()
 	_sincronizar_pecas()
 	_atualizar_hud()
 	_acender()
@@ -329,7 +348,7 @@ func carregar_posicao(cells_hex: String, mao_branca: int, mao_preta: int, vez: i
 
 
 func _on_modo_trocado(novo_vs_ai: bool) -> void:
-	if not game_over and not ultimo_lance.is_empty():
+	if not game_over and estado.mao[1] + estado.mao[2] < 2 * MorrisRules.PECAS:
 		top_bar.oferecer_modo(vs_ai)
 		_confirm_restart(_change_mode.bind(novo_vs_ai))
 		return
@@ -394,6 +413,8 @@ func _aplicar(acao: Dictionary) -> bool:
 		"place":
 			var p := int(acao["p"])
 			_animar_colocacao(lado, p)
+			if estado.mao[1] + estado.mao[2] == 0:
+				_refazer_alvos()
 			ultimo_lance = PackedInt32Array([p])
 		"move":
 			var de := int(acao["from"])
@@ -516,16 +537,18 @@ func _on_toque(id: Variant) -> void:
 
 ## Escolhe a peca que vai andar: levanta, acende os destinos.
 func _selecionar(p: int) -> void:
+	if p >= 0 and MorrisRules.destinos(estado["cells"], estado["mao"], p).is_empty():
+		_recusar(p, false)
+		set_status(tr("TRILHA_BLOCKED"))
+		return
 	if selecionada >= 0 and ponto_peca[selecionada] >= 0:
 		(pecas[ponto_peca[selecionada]] as Token3D).set_lift(0.0)
 	selecionada = -1
 	if p >= 0:
-		if MorrisRules.destinos(estado["cells"], estado["mao"], p).is_empty():
-			_recusar(p, false)
-			return
 		selecionada = p
 		(pecas[ponto_peca[p]] as Token3D).set_lift(Tokens3D.LIFT_SELECTED)
 		play_click()
+	_atualizar_status()
 	_acender()
 
 
@@ -663,6 +686,8 @@ func _jogar_ia() -> void:
 ## ou as pecas adversarias que podem ser capturadas (vermelho).
 func _acender() -> void:
 	halos.clear()
+	destinos.clear()
+	miras.clear()
 	if game_over:
 		for p in ultimo_lance:
 			halos.light(p, Tokens3D.COLOR_LAST_MOVE)
@@ -677,7 +702,7 @@ func _acender() -> void:
 	var vez: int = estado["vez"]
 	if bool(estado["remover"]):
 		for p in MorrisRules.removiveis(cells, MorrisRules.adversario(vez)):
-			halos.light(p, Tokens3D.COLOR_INVALID)
+			miras.light(p, Tokens3D.COLOR_INVALID)
 		return
 	if MorrisRules.fase(cells, mao, vez) == MorrisRules.Fase.COLOCACAO:
 		for p in MorrisRules.vazios(cells):
@@ -686,7 +711,7 @@ func _acender() -> void:
 	if selecionada >= 0:
 		halos.light(selecionada, Tokens3D.COLOR_SELECTED)
 		for q in MorrisRules.destinos(cells, mao, selecionada):
-			halos.light(q, Tokens3D.COLOR_VALID)
+			destinos.light(q, Tokens3D.COLOR_VALID)
 		return
 	for p in MorrisRules.pecas_moveis(cells, mao, vez):
 		halos.light(p, Tokens3D.COLOR_HINT)
@@ -703,16 +728,27 @@ func _pintar_placar() -> void:
 	var dele := MorrisRules.adversario(meu)
 	var minhas := MorrisRules.total(estado, meu)
 	var suas := MorrisRules.total(estado, dele)
+	var minha_cor := "⚪ " if meu == MorrisRules.BRANCO else "⚫ "
+	var outra_cor := "⚫ " if meu == MorrisRules.BRANCO else "⚪ "
 	if mesa.online():
-		set_duel_score(minhas, suas, "NET_YOU", "NET_OPPONENT")
+		set_duel_score(minhas, suas, minha_cor + tr("NET_YOU"), outra_cor + tr("NET_OPPONENT"))
 		shell.set_level(tr("NET_MODE_LABEL") % net_opponent_name())
 	elif mesa.pass_and_play():
-		set_duel_score(minhas, suas, "SCORE_PLAYER_1", "SCORE_PLAYER_2")
+		set_duel_score(minhas, suas, minha_cor + tr("SCORE_PLAYER_1"), outra_cor + tr("SCORE_PLAYER_2"))
 		shell.set_level(tr("MODE_LABEL") % tr("MODE_TWO_PLAYERS"))
 	else:
-		set_duel_score(minhas, suas)
+		set_duel_score(minhas, suas, minha_cor + tr("SCORE_YOU"), outra_cor + tr("SCORE_AI"))
 		shell.set_level(DifficultyManager.label_for(game_id))
 	set_active_side(int(estado["vez"]) == meu)
+	if estado.mao[1] + estado.mao[2] == 2 * MorrisRules.PECAS:
+		shell.set_level(shell.level_label.text + " · " + tr("TRILHA_GOAL_SHORT"))
+	_ajustar_legenda()
+
+
+func _ajustar_legenda() -> void:
+	var janela := get_viewport().get_visible_rect().size
+	# Em dupla o ícone superior já identifica o modo.
+	shell.level_label.visible = not (janela.x > janela.y and mesa.pass_and_play() and estado.lances > 0)
 
 
 ## "De quem e a vez -- o que tocar". A dica so aparece para quem joga aqui.
@@ -787,7 +823,8 @@ func _encerrar(fim: Dictionary) -> void:
 		return
 	if mesa.pass_and_play():
 		# Os dois estao na mesma mesa: o cartao anuncia o lado, nao "voce".
-		finish_game(tr("PLAYER_WINS") % vencedor, vencedor == MorrisRules.BRANCO, extra)
+		var titulo := tr("TRILHA_BLOCK_WIN") if motivo == "bloqueio" else tr("TRILHA_CAPTURE_WIN")
+		finish_game(titulo % vencedor, vencedor == MorrisRules.BRANCO, extra)
 		return
 	if venci:
 		finish_game(tr("TRILHA_WIN_BLOCK") if motivo == "bloqueio" else tr("RESULT_YOU_WIN"), true, extra)

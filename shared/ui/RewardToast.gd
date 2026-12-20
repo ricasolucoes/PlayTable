@@ -23,6 +23,7 @@ const FILA_MAX := 4
 
 var _queue: Array[Dictionary] = []
 var _showing := false
+var _animation: Tween
 var _card: PanelContainer
 var _icon: Label
 var _title: Label
@@ -119,6 +120,11 @@ func _on_coins_earned(amount: int, unlocked_now: bool) -> void:
 func _on_xp_gained(amount: int, _source: String) -> void:
 	if amount <= 0:
 		return
+	var bar := get_parent().get_node_or_null("TopBar") as GameTopBar
+	if bar and bar.show_xp_reward(tr("TOAST_XP") % amount):
+		if AudioManager:
+			AudioManager.play_click()
+		return
 	# A curva de nivel mora no PlayerProfile: perguntar em vez de repetir a
 	# formula aqui, senao o toast passa a mentir na primeira vez que a curva
 	# mudar.
@@ -204,6 +210,18 @@ func _push(icon: String, title: String, detail: String, priority: bool = false) 
 		_drain()
 
 
+func clear_round_notices() -> void:
+	var bar := get_parent().get_node_or_null("TopBar") as GameTopBar
+	if bar:
+		bar.clear_xp_reward()
+	_queue.clear()
+	if _animation and _animation.is_valid():
+		_animation.kill()
+	_showing = false
+	if _card:
+		_card.modulate.a = 0.0
+
+
 func _drain() -> void:
 	if _queue.is_empty():
 		_showing = false
@@ -217,13 +235,31 @@ func _drain() -> void:
 	if AudioManager and AudioManager.has_method("play_click"):
 		AudioManager.play_click()
 
-	var rest := 24.0
-	_card.offset_top = rest - 60.0
+	var bar := get_parent().get_node_or_null("TopBar") as GameTopBar
+	var rest := bar.BANDA + 12.0 if bar and bar.visible else 24.0
+	var host := get_parent() as BaseGame
+	var on_result := host != null and host.game_over and host.uses_result_panel
+	_card.anchor_top = 1.0 if on_result else 0.0
+	_card.anchor_bottom = _card.anchor_top
+	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN if on_result else Control.GROW_DIRECTION_END
+	if on_result:
+		# Deixe o anúncio do vencedor visível acima do cartão de resultado.
+		# Copas mantém os quatro totais no rodapé após a última vaza.
+		var bottom := -134.0 if host.game_id == "copas" else -24.0
+		_card.offset_bottom = bottom
+		_card.offset_top = bottom
+	else:
+		_card.offset_bottom = rest
+	var reduced := Quality3D.reduced_motion()
+	if not on_result:
+		_card.offset_top = rest if reduced else rest + 18.0
 	var tw := create_tween()
+	_animation = tw
 	tw.set_parallel(true)
 	tw.tween_property(_card, "modulate:a", 1.0, SLIDE).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(_card, "offset_top", rest, SLIDE) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if not reduced and not on_result:
+		tw.tween_property(_card, "offset_top", rest, SLIDE) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.chain().tween_interval(HOLD)
 	tw.chain().tween_property(_card, "modulate:a", 0.0, SLIDE).set_trans(Tween.TRANS_SINE)
 	tw.chain().tween_callback(_drain)

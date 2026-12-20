@@ -246,16 +246,22 @@ func description(id: String) -> String:
 		return ""
 	if id.is_valid_int():
 		return "%s · %s" % [id, tr("ROULETTE_" + Wheel.color_key(id).to_upper())] if _colors else id
+	return position_label(id)
+
+
+static func position_label(id: String) -> String:
+	if id.is_valid_int():
+		return id
 	if id.contains("-"):
 		return id.replace("-", " · ")
 	if id.begins_with("column"):
 		var first := int(id.right(1))
-		return tr("ROULETTE_COLUMN") % [first, first, first + 3, first + 33]
+		return TranslationServer.translate("ROULETTE_COLUMN") % [first, first, first + 3, first + 33]
 	if id.begins_with("dozen"):
-		return tr("ROULETTE_DOZEN") % int(id.right(1))
+		return TranslationServer.translate("ROULETTE_DOZEN") % int(id.right(1))
 	if id == "low" or id == "high":
 		return "1–18" if id == "low" else "19–36"
-	return tr("ROULETTE_" + id.to_upper())
+	return TranslationServer.translate("ROULETTE_" + id.to_upper())
 
 
 func _draw() -> void:

@@ -61,5 +61,29 @@ func test_distribuicao_de_estoque_exige_colunas_preenchidas() -> void:
 	var game = add_child_autofree(GameScene.instantiate())
 	var antes: int = game.stock.size()
 	game.tableau[0].clear()
+	game.selected_col = 1
+	game.selected_start = 5
 	game._on_stock_pressed()
 	assert_eq(game.stock.size(), antes)
+	assert_eq(game.selected_col, 1)
+	assert_eq(game.selected_start, 5)
+
+
+func test_distribuir_recolhe_sequencia_limpa_selecao_e_desfaz() -> void:
+	var game = add_child_autofree(GameScene.instantiate())
+	game.tableau[0].clear()
+	for value in range(13, 1, -1):
+		game.tableau[0].push(_card(value, Card.Suit.HEARTS))
+	game.stock.pop()
+	game.stock.push(_card(1, Card.Suit.HEARTS, false))
+	game.selected_col = 0
+	game.selected_start = 0
+	game._on_stock_pressed()
+	assert_eq(game.completed_runs, 1)
+	assert_eq(game.selected_col, -1)
+	assert_eq(game.selected_start, -1)
+	assert_true(game.tableau[0].is_empty())
+	game._on_undo_pressed()
+	assert_eq(game.completed_runs, 0)
+	assert_eq(game.tableau[0].size(), 12)
+	assert_eq(game.stock.size(), 50)

@@ -44,6 +44,8 @@ func _ready() -> void:
 	_start_new_game()
 
 func _start_new_game() -> void:
+	btn_restart.hide()
+	status_label.show()
 	pairs_found = 0
 	moves_count = 0
 	current_player = 1
@@ -69,6 +71,13 @@ func _generate_deck() -> void:
 	difficulty_level = DifficultyManager.get_level(game_id) if DifficultyManager else DifficultyManager.DEFAULT_LEVEL
 	var board_size := MemoryRules.board_size_for_level(difficulty_level)
 	TOTAL_PAIRS = MemoryRules.total_pairs_for_level(difficulty_level)
+	# A orientação inicial define a disposição até a próxima partida.
+	if get_viewport_rect().size.x > get_viewport_rect().size.y:
+		match TOTAL_PAIRS:
+			28: board_size = Vector2i(14, 4)
+			24: board_size = Vector2i(12, 4)
+			21: board_size = Vector2i(7, 6)
+			_: board_size = Vector2i(board_size.y, board_size.x)
 	grid_container.columns = board_size.x
 	var card_size := _card_size_for_board(board_size)
 	var symbol_pool := MemoryRules.symbol_pool_for_pairs(TOTAL_PAIRS)
@@ -91,7 +100,7 @@ func _generate_deck() -> void:
 func _redimensionar_cartas() -> void:
 	if cards.is_empty():
 		return
-	var board_size := MemoryRules.board_size_for_level(difficulty_level)
+	var board_size := Vector2i(grid_container.columns, cards.size() / grid_container.columns)
 	var card_size := _card_size_for_board(board_size)
 	for card in cards:
 		if is_instance_valid(card):
@@ -105,11 +114,17 @@ func _card_size_for_board(board_size: Vector2i) -> Vector2:
 	# cortada no telefone.
 	var area: Vector2 = $VBoxContainer/ScrollContainer.size
 	if area.x > 0.0 and area.y > 0.0:
-		var w := (area.x - GRID_GAP * float(board_size.x - 1)) / float(board_size.x)
-		var h := (area.y - GRID_GAP * float(board_size.y - 1)) / float(board_size.y)
+		var gap := clampf(floorf(minf(
+			(area.x - board_size.x * UIKit.TOQUE_MIN) / (board_size.x - 1),
+			(area.y - board_size.y * UIKit.TOQUE_MIN) / (board_size.y - 1)
+		)), 4, GRID_GAP)
+		grid_container.add_theme_constant_override("h_separation", int(gap))
+		grid_container.add_theme_constant_override("v_separation", int(gap))
+		var w := (area.x - gap * float(board_size.x - 1)) / float(board_size.x)
+		var h := (area.y - gap * float(board_size.y - 1)) / float(board_size.y)
 		# Na grade densa, aproxime o formato do quadrado antes de diminuir
-		# os símbolos. A faixa só precisa rolar se os alvos não couberem.
-		var largura := minf(w, maxf(UIKit.TOQUE_MIN, h))
+		# os símbolos. Ao girar, preservar a posição de cada carta.
+		var largura := minf(w, h)
 		return Vector2(floor(largura), floor(clampf(h, largura, largura * CARD_ASPECT)))
 	var viewport_size := get_viewport_rect().size
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
@@ -126,7 +141,7 @@ func _card_size_for_board(board_size: Vector2i) -> Vector2:
 	return Vector2(floor(card_width), floor(card_width * CARD_ASPECT))
 
 func _on_card_clicked(card: Control) -> void:
-	if is_checking or game_over:
+	if is_checking or game_over or not cards.has(card):
 		return
 	if card == first_card or card.is_matched:
 		return
@@ -142,8 +157,15 @@ func _on_card_clicked(card: Control) -> void:
 		_update_ui()
 		_check_match()
 
+func _still_checking(round_id: int, a: Variant, b: Variant) -> bool:
+	return _same_round(round_id) and is_instance_valid(a) and is_instance_valid(b) \
+		and first_card == a and second_card == b
+
+
 func _check_match() -> void:
 	var round_id := _round_serial
+	var a := first_card
+	var b := second_card
 	is_checking = true
 	
 	if MemoryRules.symbols_match(first_card.symbol_type, second_card.symbol_type):
@@ -157,11 +179,11 @@ func _check_match() -> void:
 		_update_ui()
 		
 		await get_tree().create_timer(0.2).timeout
-		if not _same_round(round_id):
+		if not _still_checking(round_id, a, b):
 			return
 		if AudioManager: AudioManager.play_card_match()
-		first_card.play_match_animation()
-		second_card.play_match_animation()
+		a.play_match_animation()
+		b.play_match_animation()
 		
 		first_card = null
 		second_card = null
@@ -175,16 +197,16 @@ func _check_match() -> void:
 		# Mismatch
 		set_status(tr("MEMORY_NO_PAIR"))
 		await get_tree().create_timer(0.4).timeout
-		if not _same_round(round_id):
+		if not _still_checking(round_id, a, b):
 			return
-		first_card.play_mismatch_shake()
-		second_card.play_mismatch_shake()
+		a.play_mismatch_shake()
+		b.play_mismatch_shake()
 		
 		await get_tree().create_timer(0.6).timeout
-		if not _same_round(round_id):
+		if not _still_checking(round_id, a, b):
 			return
-		first_card.flip(false)
-		second_card.flip(false)
+		a.flip(false)
+		b.flip(false)
 		first_card = null
 		second_card = null
 		is_checking = false
@@ -220,6 +242,9 @@ func _handle_game_won() -> void:
 		"draw": is_draw,
 		"mode": "versus" if is_local_multiplayer else "solo",
 	})
+	if uses_result_panel and result_panel != null:
+		btn_restart.hide()
+		status_label.hide()
 
 func _update_ui() -> void:
 	set_counters([
@@ -253,3 +278,16 @@ func _update_mode_button() -> void:
 		btn_mode_toggle.visible = false
 	if top_bar != null:
 		top_bar.oferecer_modo(not is_local_multiplayer)
+		var button := top_bar.find_child("BtnMode", true, false) as Button
+		if button:
+			button.text = tr("MEMORY_MODE_DUO" if is_local_multiplayer else "MEMORY_MODE_SOLO")
+			button.tooltip_text = tr("MODE_LABEL") % button.text
+			button.add_theme_font_size_override("font_size", 26)
+	if rules_panel:
+		for label in rules_panel.find_children("*", "Label", true, false):
+			for suffix in ["GOAL", "S1_3", "TIP"]:
+				var key := "RULES_MEMORIA_" + str(suffix)
+				var solo := "RULES_MEMORIA_SOLO_" + str(suffix)
+				var prev := tr(solo if is_local_multiplayer else key)
+				if label.text.ends_with(prev):
+					label.text = label.text.trim_suffix(prev) + tr(key if is_local_multiplayer else solo)

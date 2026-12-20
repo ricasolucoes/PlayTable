@@ -355,3 +355,29 @@ func test_todo_degrau_devolve_sequencia_legal() -> void:
 					break
 			assert_true(achou, "degrau %d so joga movimento legal" % nivel)
 			Rules.apply_move_inplace(sim, Rules.PLAYER_BLACK, mv["from"], mv["die"])
+
+
+func test_saida_preserva_destinos_do_motor_sem_duplicar_o_alvo() -> void:
+	var state := Rules.create_initial_state()
+	state.board.fill(0)
+	state.board[3] = 1
+	state.borne_white = 14
+	var moves := Rules.get_valid_moves_for_position(state, Rules.PLAYER_WHITE, 3, [3, 2])
+	assert_eq(moves.size(), 2)
+	moves = Rules.get_valid_moves_for_position(state, Rules.PLAYER_WHITE, 3, [3, 5])
+	assert_eq(moves.size(), 1)
+	assert_true(moves.front().is_bear_off)
+
+
+func test_desfazer_tres_lances_preserva_dados_e_pontos() -> void:
+	var jogo = await _cena()
+	jogo.has_rolled_dice = true
+	jogo.available_moves.assign([1, 1, 1, 1])
+	jogo.turn_history.assign([Rules.clone_state(jogo.game_state)])
+	for pt in [6, 5, 4]:
+		jogo._on_position_touched(pt)
+		jogo._on_position_touched(pt - 1)
+	for pip in [165, 166, 167]:
+		jogo._on_btn_undo_pressed()
+		assert_eq(Rules.calculate_pip_count(jogo.game_state, Rules.PLAYER_WHITE), pip)
+		assert_eq(jogo.available_moves.size(), pip - 163)

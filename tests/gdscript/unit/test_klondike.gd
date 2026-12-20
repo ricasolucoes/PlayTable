@@ -207,3 +207,28 @@ func test_monte_vazio_recicla_o_descarte() -> void:
 	jogo._on_stock_pressed()
 	assert_eq(jogo.stock.size(), 24, "descarte reciclado de volta para o monte")
 	assert_eq(jogo.waste.size(), 0, "descarte esvaziado")
+
+
+func test_sequencia_inteira_preserva_origem_invalida_e_vira_uma_carta() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	var origem: CardPile = jogo.tableau[6]
+	origem.clear()
+	jogo.tableau[0].clear()
+	origem.push(_carta(8, PAUS, false))
+	origem.push(_carta(7, OUROS, false))
+	for valor in range(13, 0, -1):
+		origem.push(_carta(valor, ESPADAS if valor % 2 else COPAS))
+	jogo._update_ui()
+	jogo._select_pile(6, 2)
+	assert_string_contains(jogo.status_label.text, "×13")
+	jogo._on_tableau_col_pressed(1)
+	assert_eq(jogo.selected_card_idx, 2)
+	assert_eq(jogo.moves_count, 0)
+	jogo._on_tableau_col_pressed(0)
+	assert_eq(jogo.moves_count, 1)
+	assert_eq(jogo.tableau[0].size(), 13)
+	assert_eq(origem.size(), 2)
+	assert_true(origem.peek().is_face_up)
+	assert_false(origem.get_card(0).is_face_up)
+	assert_eq(jogo.selected_source, "")
+	assert_string_contains(jogo.status_label.text, "K♠ (×13) →")

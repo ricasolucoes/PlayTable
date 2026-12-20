@@ -64,6 +64,9 @@ var _aiming := false
 var _audio := NavalAudio.new()
 var _grab_offset := Vector2i.ZERO
 var _lifted: Dictionary = {}
+var _pending_ship := -1
+var _pending_vertical := false
+var _blocked_mark := Label.new()
 var _tray_index := -1
 var _touch_index := -1
 var _dragging_from_tray := false
@@ -142,6 +145,13 @@ func _ready() -> void:
 	fleet_board.setup_board(GRID, GRID, FLEET_CELL, "ocean_radar")
 	add_child(_hud)
 	add_child(_audio)
+	_blocked_mark.text = "×"
+	_blocked_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_blocked_mark.add_theme_color_override("font_outline_color", Color("901e19"))
+	_blocked_mark.add_theme_constant_override("outline_size", 8)
+	_blocked_mark.hide()
+	add_child(_blocked_mark)
+	_blocked_mark.set_anchors_preset(Control.PRESET_CENTER)
 	env_3d.framing_changed.connect(_on_framed)
 	get_viewport().size_changed.connect(_enquadrar_a_fase)
 
@@ -179,9 +189,22 @@ func _enquadrar_a_fase() -> void:
 	radar_board.visible = not setup
 	_hud.visible = not setup
 	if setup:
+		var screen := get_viewport_rect().size
+		var side := screen.x >= 920 and screen.x > screen.y
+		var buttons := $SetupBar/Botoes as BoxContainer
+		buttons.vertical = side
+		setup_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		setup_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+		for strip: Control in [buttons, frota_bar]:
+			strip.size_flags_horizontal = Control.SIZE_SHRINK_END if side else Control.SIZE_FILL
+			strip.custom_minimum_size.x = 380 if side else 0
+		register_mobile_band(setup_bar, &"content" if side else &"bottom", 12)
 		fleet_board.scale = Vector3.ONE
-		fleet_board.position = Vector3.ZERO
-		fit_table(fleet_board.content_size(), Vector3.ZERO, TILT)
+		var area_setup := fleet_board.content_size()
+		if side:
+			area_setup.x *= screen.x / (screen.x - 436)
+		fleet_board.position = Vector3.LEFT * (area_setup.x - fleet_board.content_size().x) * 0.5
+		fit_table(area_setup, Vector3.ZERO, TILT)
 		return
 
 	var viewport := get_viewport_rect().size
@@ -361,6 +384,16 @@ func _mostrar_previa(r: int, c: int) -> void:
 		_clear_preview()
 		return
 	var cabe := BattleshipRules.can_place(player_grid, casas)
+	_blocked_mark.hide()
+	if not cabe:
+		for cell: Vector2i in casas:
+			if player_grid.get_cell(cell.x, cell.y) != 0:
+				var point := fleet_board.get_cell_position_3d(cell.x, cell.y)
+				_blocked_mark.add_theme_font_size_override("font_size", int(get_viewport_rect().size.y * 0.048))
+				_blocked_mark.reset_size()
+				_blocked_mark.position = env_3d.camera.unproject_position(fleet_board.to_global(point)) - _blocked_mark.size * 0.5
+				_blocked_mark.show()
+				break
 	fleet_board.set_cells_state(casas,
 		Board3D.CellState.VALID if cabe else Board3D.CellState.INVALID)
 	# A malha acompanha o dedo. Só a seleção ou o giro trocam a geometria.
@@ -373,6 +406,7 @@ func _mostrar_previa(r: int, c: int) -> void:
 
 
 func _clear_preview() -> void:
+	_blocked_mark.hide()
 	_preview = []
 	_ultima_casa = OFF
 	fleet_board.clear_states()
@@ -414,8 +448,9 @@ func _posicionar_em(r: int, c: int) -> void:
 
 	var casas := _casas_da_previa(r, c)
 	if not BattleshipRules.can_place(player_grid, casas):
+		var restored := not _lifted.is_empty()
 		_restore_lifted()
-		set_status(tr("BATTLESHIP_PLACE_BLOCKED"))
+		set_status(tr("BATTLESHIP_PLACE_RESTORED") if restored else tr("BATTLESHIP_PLACE_BLOCKED"))
 		AudioManager.play_error()
 		return
 
@@ -436,9 +471,16 @@ func _posicionar_em(r: int, c: int) -> void:
 	# O proximo da mao e sempre o primeiro que FALTA, e nao o seguinte na lista:
 	# depois de recolher o Cruzador e repo-lo, "o seguinte" seria o Submarino,
 	# que ja estava na agua -- e ele acabava posto duas vezes.
-	_navio_atual = _primeiro_faltando()
+	_resume_selection()
 	_clear_preview()
 	_anunciar_posicionamento()
+
+
+func _resume_selection() -> void:
+	_navio_atual = _primeiro_faltando()
+	if _pending_ship >= 0:
+		_navio_atual = _pending_ship
+		_vertical = _pending_vertical
 
 
 ## O indice do navio do jogador que ocupa esta casa, ou -1.
@@ -478,7 +520,7 @@ func _restore_lifted() -> void:
 	player_ships.append(_lifted)
 	_render_player_hull(_lifted, player_ships.size() - 1)
 	_lifted = {}
-	_navio_atual = _primeiro_faltando()
+	_resume_selection()
 	_clear_preview()
 	_anunciar_posicionamento()
 
@@ -709,6 +751,9 @@ func _pick_up_hull() -> void:
 	if posto < 0:
 		return
 	_lifted = player_ships[posto]
+	if not _def_do_navio_atual().is_empty():
+		_pending_ship = _navio_atual
+		_pending_vertical = _vertical
 	var cells: Array = _lifted["cells"]
 	_grab_offset = cells[(cells.size() - 1) / 2] - _celula_aperto
 	_recolher_navio(posto)
@@ -728,7 +773,9 @@ func _on_fleet_cell_released(r: int, c: int) -> void:
 		return
 	if Vector2i(r, c) != _celula_aperto:
 		_pick_up_hull()
-	if _celula_aperto != OFF and not (_pegou_no_aperto and Vector2i(r, c) == _celula_aperto):
+	if _pending_ship >= 0 and Vector2i(r, c) == _celula_aperto:
+		_restore_lifted()
+	elif _celula_aperto != OFF and not (_pegou_no_aperto and Vector2i(r, c) == _celula_aperto):
 		_posicionar_em(r, c)
 	elif _celula_aperto == OFF:
 		_clear_preview()
@@ -736,6 +783,7 @@ func _on_fleet_cell_released(r: int, c: int) -> void:
 
 
 func _end_drag() -> void:
+	_pending_ship = -1
 	_touch_index = -1
 	_tray_index = -1
 	_dragging_from_tray = false

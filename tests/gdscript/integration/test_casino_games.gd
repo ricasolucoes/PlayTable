@@ -259,6 +259,7 @@ func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
 					assert_true(_game.bets.is_empty())
 				await _tap("Repeat")
 				assert_eq(_game.bets, receipt.bets)
+				assert_eq(_game.board._winner, "", "a marca da rodada anterior some na próxima seleção")
 				assert_eq(WalletService.balance(), receipt.balance)
 			"caca_niqueis":
 				assert_eq(_game.board.displayed_symbols(), result.symbols)
@@ -280,8 +281,8 @@ func test_fractional_returns_and_losses_are_shown_even_when_a_coin_is_completed(
 	for locale in ["pt_BR", "en", "es"]:
 		TranslationServer.set_locale(locale)
 		var text := ui.round_result(receipt)
-		assert_string_contains(text, "1.95 PT" if locale == "en" else "1,95 PT")
-		assert_string_contains(text, "+0.95 PT" if locale == "en" else "+0,95 PT")
+		assert_string_contains(text, "1.95\u00a0PT" if locale == "en" else "1,95\u00a0PT")
+		assert_string_contains(text, "+0.95\u00a0PT" if locale == "en" else "+0,95\u00a0PT")
 		assert_eq(WalletService.format_cents(-50), "−0.50" if locale == "en" else "−0,50")
 	TranslationServer.set_locale(_locale)
 
@@ -371,6 +372,20 @@ func test_all_125_reel_positions_and_12_pointer_landings_match_receipts() -> voi
 	assert_true(WalletService.history().is_empty(), "a apresentação nunca liquida uma rodada")
 
 
+func test_baccarat_explica_ficha_maior_que_o_restante() -> void:
+	await _mount("baccarat")
+	var amount := WalletService.balance() - 1
+	_game.bets = {"player": amount}
+	_game._chip = 5
+	_game.place("banker")
+	assert_eq(_game.bets, {"player": amount})
+	assert_eq(_game._message.text, tr("CASINO_SMALLER_CHIP") % WalletService.format_coins(1))
+	_game._choose(1)
+	_game.place("banker")
+	assert_eq(_game._stake(), WalletService.balance())
+	assert_eq(_game._message.text, "")
+
+
 func test_dragon_deals_backs_before_closing_and_only_flips_in_place() -> void:
 	WalletService.set_preference("animations", true)
 	WalletService.set_preference("reduced_motion", false)
@@ -408,6 +423,8 @@ func test_dragon_deals_backs_before_closing_and_only_flips_in_place() -> void:
 	assert_eq(dragon.scale, Vector2.ONE)
 	assert_eq(tiger.scale, Vector2.ONE)
 	_game._tick(19100)
+	assert_true(_button("History").disabled)
+	assert_true(_button("Balance").disabled)
 	assert_eq([dragon.position, tiger.position], landing)
 	assert_eq(stage.accessibility_name, hidden)
 	for face in [dragon, tiger]:
@@ -415,6 +432,8 @@ func test_dragon_deals_backs_before_closing_and_only_flips_in_place() -> void:
 		assert_eq(face.scale.y, 1.0)
 		assert_false(face.revealed)
 	_game._tick(20000)
+	assert_false(_button("History").disabled)
+	assert_false(_button("Balance").disabled)
 	assert_eq([dragon.position, tiger.position], landing)
 	assert_true(dragon.revealed)
 	assert_true(tiger.revealed)

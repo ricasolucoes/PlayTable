@@ -4,6 +4,8 @@ const SECONDS := 45
 var _categories: Array[String] = []
 var _entries: Array[LineEdit] = []
 var _countdown: Label
+var _help_clock: Label
+var _confirm_after := 0
 var _deadline: int
 var _keyboard_space: Control
 var _seconds: int
@@ -21,17 +23,25 @@ func _start() -> void:
 	_categories = [local_text("Nome", "Name", "Nombre"), "Animal",
 		local_text("Cidade ou país", "City or country", "Ciudad o país"),
 		local_text("Comida", "Food", "Comida")]
+	_countdown = find_child("Help", true, false).get_parent().find_children("*", "Label", false, false)[0]
 	_render()
 
 
 func _render() -> void:
 	set_process(false)
 	_entries.clear()
+	if is_instance_valid(_keyboard_space):
+		_keyboard_space.get_parent().remove_child(_keyboard_space)
+		_keyboard_space.queue_free()
+		_keyboard_space = null
+	_countdown.text = GameCatalog.bar_title(game_id)
+	_countdown.add_theme_color_override("font_color", UIKit.OURO)
+	_countdown.add_theme_font_size_override("font_size", 36)
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
-	if state.stage != "setup":
+	if state.stage not in ["setup", "write"]:
 		body.add_child(label(local_text("Rodada %d de 3", "Round %d of 3", "Ronda %d de 3") % state.round, 28))
 	match state.stage:
 		"setup":
@@ -72,11 +82,17 @@ func _pass() -> void:
 
 
 func _write() -> void:
-	_countdown = _heading("", 42)
+	_countdown.add_theme_font_size_override("font_size", 30)
 	for i in _categories.size():
 		var field := LineEdit.new()
 		field.name = "Word%d" % i
-		field.placeholder_text = _categories[i]
+		var row := UIKit.hbox(12)
+		body.add_child(row)
+		var category := label(_categories[i], 24)
+		category.custom_minimum_size.x = 170
+		category.size_flags_horizontal = SIZE_FILL
+		row.add_child(category)
+		field.size_flags_horizontal = SIZE_EXPAND_FILL
 		field.accessibility_name = _categories[i]
 		field.max_length = 28
 		field.custom_minimum_size.y = UIKit.TOQUE_MIN
@@ -88,11 +104,11 @@ func _write() -> void:
 		field.text_submitted.connect(_jump.bind(i))
 		field.focus_entered.connect(_focus.bind(field))
 		_entries.append(field)
-		body.add_child(field)
+		row.add_child(field)
 	_primary("Submit", "STOP!", _submit)
 	_keyboard_space = Control.new()
 	_keyboard_space.mouse_filter = MOUSE_FILTER_IGNORE
-	body.add_child(_keyboard_space)
+	body.get_parent().get_parent().add_child(_keyboard_space)
 	_seconds = SECONDS
 	_deadline = Time.get_ticks_msec() + SECONDS * 1000
 	_update_clock()
@@ -114,12 +130,38 @@ func _focus(field: LineEdit) -> void:
 	if state.stage != "write" or not is_instance_valid(field):
 		return
 	var scroll := body.get_parent() as ScrollContainer
-	scroll.scroll_vertical = int(field.position.y - _countdown.size.y - 24)
+	await get_tree().process_frame
+	if not is_instance_valid(field) or not field.has_focus():
+		return
+	var area := scroll.get_global_rect()
+	var rect := field.get_global_rect()
+	if rect.end.y > area.end.y - 12:
+		scroll.scroll_vertical += ceili(rect.end.y - area.end.y + 12)
+	elif rect.position.y < area.position.y:
+		scroll.scroll_vertical -= ceili(area.position.y - rect.position.y + 12)
+
+
+func _toggle_help() -> void:
+	if state.stage == "write" and not is_instance_valid(_help):
+		for field in _entries:
+			field.release_focus()
+		if DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+			DisplayServer.virtual_keyboard_hide()
+	super._toggle_help()
+	_help_clock = null
+	if state.stage == "write" and is_instance_valid(_help):
+		_help_clock = label("", 32)
+		_help_clock.add_theme_color_override("font_color", UIKit.OURO)
+		var box := _help.get_child(0)
+		box.add_child(_help_clock)
+		box.move_child(_help_clock, 1)
+		_update_clock()
 
 
 func _update_clock() -> void:
-	_countdown.text = local_text("Letra %s    ·    %d s", "Letter %s    ·    %d s",
-		"Letra %s    ·    %d s") % [state.letter, _seconds]
+	_countdown.text = local_text("Rodada", "Round", "Ronda") + " %d/3 · %s · %d s" % [state.round, state.letter, _seconds]
+	if is_instance_valid(_help_clock):
+		_help_clock.text = local_text("Tempo restante", "Time left", "Tiempo restante") + " · %d s" % _seconds
 	if _seconds <= 5:
 		_countdown.add_theme_color_override("font_color", Color.SALMON)
 
@@ -137,6 +179,8 @@ func _process(_delta: float) -> void:
 			if field.has_focus():
 				_focus.call_deferred(field)
 	if Time.get_ticks_msec() >= _deadline:
+		if is_instance_valid(_help_clock):
+			_help_clock.text = local_text("Tempo esgotado. Respostas enviadas.", "Time’s up. Answers sent.", "Se acabó el tiempo. Respuestas enviadas.")
 		_submit()
 		return
 	var new_seconds := ceili((_deadline - Time.get_ticks_msec()) / 1000.0)
@@ -159,21 +203,43 @@ func _submit() -> void:
 
 func _review() -> void:
 	_heading("%s    ·    %s" % [_categories[int(state.category)], state.letter], 40)
-	body.add_child(label(local_text("Toquem nas respostas para rejeitar ou aceitar.",
-		"Tap answers to reject or approve.", "Toquen las respuestas para rechazarlas o aceptarlas."), 27))
+	body.add_child(label(local_text("Toquem nas respostas válidas para rejeitar ou aceitar.",
+		"Tap valid answers to reject or approve.", "Toquen las respuestas válidas para rechazarlas o aceptarlas."), 27))
 	for i in state.answers.size():
-		var answer: Dictionary = state.answers[i]
-		var word: String = answer.word if not answer.word.is_empty() else "—"
-		var text := "%s    +%d\n%s" % [_who(i), answer.points, word]
-		var row := button(text, _act.bind("toggle/%d" % i))
+		var row := button("", _act.bind("toggle/%d" % i))
 		row.name = "Review%d" % i
-		row.disabled = not answer.eligible
 		row.custom_minimum_size.y = 98
 		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_theme_color_override("font_color", UIKit.VERDE if answer.approved else Color.SALMON)
+		row.add_theme_color_override("font_disabled_color", UIKit.TEXTO_FRACO)
 		body.add_child(row)
+	_update_answers()
 	_primary("Confirm", local_text("Confirmar categoria", "Confirm category", "Confirmar categoría"),
-		_act.bind("confirm"))
+		_confirm)
+
+
+func _confirm() -> void:
+	var now := Time.get_ticks_msec()
+	if now < _confirm_after:
+		return
+	_confirm_after = now + 220
+	_act("confirm")
+
+
+func _update_answers() -> void:
+	for i in state.answers.size():
+		var answer: Dictionary = state.answers[i]
+		var row := body.get_node("Review%d" % i) as Button
+		var word: String = answer.word
+		if word.is_empty():
+			word = local_text("Em branco", "Blank", "En blanco")
+		elif not answer.eligible:
+			word += " · " + local_text("Inicial diferente de %s", "Must start with %s", "Debe empezar por %s") % state.letter
+		elif not answer.approved:
+			word += " · " + local_text("Rejeitada", "Rejected", "Rechazada")
+		row.text = "%s    +%d\n%s" % [_who(i), answer.points, word]
+		row.accessibility_name = row.text
+		row.disabled = not answer.eligible
+		row.add_theme_color_override("font_color", UIKit.VERDE if answer.approved else Color.SALMON)
 
 
 func _result() -> void:
@@ -221,4 +287,7 @@ func _act(action: String) -> void:
 	elif not play(action):
 		return
 	WalletService.play_effect("level_up" if state.finished else "click")
-	_render()
+	if action.begins_with("toggle/"):
+		_update_answers()
+	else:
+		_render()

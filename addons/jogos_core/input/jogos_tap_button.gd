@@ -25,6 +25,11 @@ var _cancelado := false
 var _mouse_pressionado := false
 var _toque_visto := false
 var _apertado_visualmente := false
+var _pointer_frame := -1
+
+
+func has_pointer_event() -> bool:
+	return _pointer_frame == Engine.get_process_frames()
 
 
 func _init() -> void:
@@ -41,15 +46,18 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_SCROLL_BEGIN or what == NOTIFICATION_APPLICATION_PAUSED:
+	if what in [NOTIFICATION_SCROLL_BEGIN, NOTIFICATION_APPLICATION_PAUSED,
+			NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_cancelar()
 
 
 func _on_gui_input(evento: InputEvent) -> void:
+	if evento is InputEventScreenTouch or evento is InputEventMouseButton:
+		_pointer_frame = Engine.get_process_frames()
 	if evento is InputEventScreenTouch:
-		_toque_visto = true
 		var toque := evento as InputEventScreenTouch
 		if toque.pressed and _dedo == -1:
+			_toque_visto = true
 			_dedo = toque.index
 			_origem = toque.position
 			_cancelado = false

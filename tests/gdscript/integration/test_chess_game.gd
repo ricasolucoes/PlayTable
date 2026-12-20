@@ -149,7 +149,9 @@ func test_worker_joga_pelas_pretas_e_ignora_resposta_de_partida_antiga() -> void
 	assert_true(game._pensando)
 	await wait_until(func() -> bool: return not game._pensando, 5.0)
 	assert_eq(game.moves, PackedStringArray(["e4","e5"]))
+	assert_not_null(game._ponder)
 	game._desfazer()
+	assert_null(game._ponder)
 	assert_eq(game.estado, ChessRules.new_game())
 	for sq in ["d2","d4"]:
 		_click(game, sq)

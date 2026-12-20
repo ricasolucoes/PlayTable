@@ -55,6 +55,8 @@ func test_practice_faces_private_dice_and_reveal() -> void:
 	while _game.state.result == null and _game.state.turn != 0:
 		_game._bot_at = 0
 		_game._action("bot")
+	# A resposta dos robôs recria a linha de ações. Espere pelo layout antes de medir o alvo.
+	await wait_process_frames(5)
 	if _game.state.result == null:
 		await _tap("Doubt")
 	assert_not_null(_game.state.result)
@@ -84,3 +86,35 @@ func test_six_places_and_last_legal_challenge() -> void:
 	assert_false(challenge.disabled)
 	assert_true(_view.get_visible_rect().encloses(challenge.get_global_rect()))
 	_game._online = false
+
+
+func test_compact_table_and_reveal_guard() -> void:
+	await _tap("Practice")
+	for dimensions in [Vector2i(960, 720), Vector2i(720, 960)]:
+		_view.size = dimensions
+		await wait_process_frames(8)
+		var area: Rect2 = _game.body.get_parent().get_global_rect()
+		for cup in _game._cups:
+			assert_true(area.encloses(cup.get_global_rect()))
+		for b in _game._controls.find_children("*", "Button", true, false):
+			assert_true(area.encloses(b.get_global_rect()))
+			assert_gte(b.size.x, 88.0)
+			assert_gte(b.size.y, 88.0)
+	await _tap("Bid")
+	while _game.state.result == null and _game.state.turn != 0:
+		_game._bot_at = 0
+		_game._action("bot")
+	await wait_process_frames(5)
+	if _game.state.result == null:
+		await _tap("Doubt")
+	var advance: Button = _game._controls.get_child(-1)
+	assert_true(advance.disabled)
+	await wait_seconds(0.1)
+	advance.pressed.emit()
+	assert_eq(_game.state.round, 1)
+	assert_not_null(_game.state.result)
+	await wait_seconds(1.2)
+	assert_false(advance.disabled)
+	advance.pressed.emit()
+	assert_eq(_game.state.round, 2)
+	await wait_process_frames(2)

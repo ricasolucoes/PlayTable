@@ -148,9 +148,18 @@ static func pensar_em_tarefa(estado: Dictionary, level: int, saida: Array) -> vo
 
 
 ## O dono da espera é estático para liberar a tarefa mesmo se a cena sair.
-static func request_move(tree: SceneTree, estado: Dictionary, level: int, pause: float, done: Callable) -> void:
+static func ponder(estado: Dictionary) -> RefCounted:
 	if ClassDB.class_exists(&"PlayTableChess"):
 		var motor: RefCounted = ClassDB.instantiate(&"PlayTableChess")
+		if motor.has_method(&"ponder_reply"):
+			motor.call(&"ponder_reply", ChessRules.fen(estado), _anteriores(estado))
+			return motor
+	return null
+
+
+static func request_move(tree: SceneTree, estado: Dictionary, level: int, pause: float, done: Callable, prepared: RefCounted = null) -> void:
+	if ClassDB.class_exists(&"PlayTableChess"):
+		var motor: RefCounted = prepared if prepared != null else ClassDB.instantiate(&"PlayTableChess")
 		if motor.has_method(&"start_search") and motor.call(&"start_search", ChessRules.fen(estado), _anteriores(estado), level):
 			await tree.create_timer(pause).timeout
 			var uci: String = motor.call(&"poll_move")

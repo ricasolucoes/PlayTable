@@ -283,3 +283,19 @@ func test_vitoria_anuncia_o_tempo_no_rotulo() -> void:
 	jogo._check_win_condition()
 	assert_true(jogo.game_won, "partida vencida")
 	assert_eq(jogo.status_label.text, tr("MINESWEEPER_WIN") % 42, "o tempo entrou no texto")
+
+
+func test_soltar_em_outra_casa_cancela_e_reinicio_volta_a_revelar() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	jogo._begin_press(0, 0)
+	assert_true(jogo.first_click)
+	jogo._release_press(1, 0)
+	assert_true(jogo.first_click)
+	jogo._on_btn_mode_pressed()
+	jogo._begin_press(0, 0)
+	jogo._release_press(0, 0)
+	assert_eq(RulesScript.count_flagged(jogo.grid_data), 1)
+	jogo.restart_game()
+	assert_false(jogo.is_flag_mode)
+	assert_false(jogo.btn_restart.visible)
+	assert_eq(RulesScript.count_flagged(jogo.grid_data), 0)

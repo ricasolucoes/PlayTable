@@ -158,7 +158,7 @@ func _on_gui_input(evento: InputEvent) -> void:
 				_comecar(st.position)
 		elif st.index == _dedo:
 			_dedo = -1
-			_soltar()
+			_soltar(st.position)
 		return
 
 	if evento is InputEventScreenDrag:
@@ -182,7 +182,7 @@ func _on_gui_input(evento: InputEvent) -> void:
 			_comecar(mb.position)
 		elif _mouse_pressionado:
 			_mouse_pressionado = false
-			_soltar()
+			_soltar(mb.position)
 		return
 
 	if evento is InputEventMouseMotion and _mouse_pressionado:
@@ -224,7 +224,11 @@ func _mover(ponto: Vector2) -> void:
 	_sc.accept_event()
 
 
-func _soltar() -> void:
+func _soltar(ponto: Vector2) -> void:
+	# Um gesto rápido pode começar e terminar sem nenhum evento de movimento.
+	# Se o último ponto já chegou, preserve a velocidade para a inércia.
+	if not (ponto - _origem).is_equal_approx(_acumulado):
+		_mover(ponto)
 	if not _arrastando:
 		return
 	_arrastando = false

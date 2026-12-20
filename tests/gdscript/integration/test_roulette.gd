@@ -66,6 +66,19 @@ func _pick(id: String) -> void:
 	await _tap(_game.table.get_global_transform_with_canvas() * _game.table.bet_position(id))
 
 
+func test_roleta_rapida_sem_movimento_intermediario(finger = use_parameters([-1, 0])) -> void:
+	var chip: Control = _game.find_child("Chip10", true, false)
+	var table = _game.table
+	var number: Vector2 = table.global_position + table.bet_position("17")
+	Pointer.press(_viewport, chip.get_global_rect().get_center(), finger)
+	Pointer.press(_viewport, number, finger, false)
+	assert_eq(_game.bets, {"17": 10})
+	Pointer.press(_viewport, number, finger)
+	Pointer.press(_viewport, table.global_position + table.bet_position("red"), finger, false)
+	assert_eq(_game.bets, {"red": 10})
+	assert_eq(_game.total, 10)
+
+
 func test_drag_chip_from_strip_to_felt_once_per_gesture() -> void:
 	var from: Vector2 = _game.find_child("Chip10", true, false).get_global_rect().get_center()
 	var table = _game.table

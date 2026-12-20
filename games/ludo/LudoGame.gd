@@ -64,8 +64,10 @@ var picker: DragPicker3D = null
 var _movable_atual: Array = []
 var _drag_idx: int = -1
 
-## Altura do topo das casas da pista (disco de 0,03 em y=0,04): onde o anel pousa.
-const ALTURA_DA_CASA := 0.055
+const ALTURA_DA_CASA := 0.17
+var _choices: Array[Button] = []
+var _badges: Array[Label3D] = []
+
 
 @onready var board_root: Node3D = $BoardRoot
 @onready var pawns_root: Node3D = $PawnsRoot
@@ -83,7 +85,14 @@ func _ready() -> void:
 	_setup_3d_pawns()
 	halos = CellHalo3D.new()
 	board_root.add_child(halos)
-	halos.setup(PAWNS_PER_PLAYER, 0.30)
+	halos.setup(PAWNS_PER_PLAYER, 0.25)
+	for i in 2:
+		var choice := Button.new()
+		choice.custom_minimum_size = Vector2(156, 88)
+		choice.hide()
+		$UI/DiceArea.add_child(choice)
+		_choices.append(choice)
+	btn_dice.add_theme_color_override("font_disabled_color", Color.WHITE)
 	_setup_picker()
 	if top_bar != null:
 		top_bar.oferecer_modo(vs_ai)
@@ -101,6 +110,33 @@ func _ready() -> void:
 
 	fit_table(Vector2(6.7, 6.7))
 	_start_new_game()
+
+func _side_controls() -> bool:
+	var vp := get_viewport_rect().size
+	return vp.x >= 960 and vp.x > vp.y
+
+
+func _bottom_band_height() -> float:
+	return 0.0 if _side_controls() else super()
+
+
+func _layout_mobile_bands() -> void:
+	super()
+	if mobile_hud_metrics == null or not is_node_ready():
+		return
+	var area := $UI/DiceArea as HBoxContainer
+	var side := _side_controls()
+	area.set_meta("mobile_hud_band", "content" if side else "bottom")
+	btn_dice.custom_minimum_size.x = 210 if side else 320
+	btn_dice.add_theme_font_size_override("font_size", 21 if side else 28)
+	for choice in _choices:
+		choice.custom_minimum_size.x = 100 if side else 156
+		choice.add_theme_font_size_override("font_size", 17 if side else 26)
+	if side:
+		var rect := mobile_hud_metrics.content_rect
+		area.size = Vector2(218, 88)
+		area.position = Vector2(rect.end.x - 230, rect.get_center().y)
+
 
 func _setup_3d_ludo_board() -> void:
 	for c in board_root.get_children(): c.queue_free()
@@ -139,7 +175,7 @@ func _setup_3d_ludo_board() -> void:
 		var frame_box := BoxMesh.new()
 		frame_box.size = Vector3(2.58, 0.045, 2.58)
 		frame.mesh = frame_box
-		frame.position.y = 0.055
+		frame.position.y = 0.075
 		frame.material_override = MaterialFactory3D.get_paper(Color(0.82, 0.86, 0.92))
 		zone.add_child(frame)
 
@@ -147,8 +183,8 @@ func _setup_3d_ludo_board() -> void:
 		var fill_box := BoxMesh.new()
 		fill_box.size = Vector3(2.40, 0.040, 2.40)
 		fill.mesh = fill_box
-		fill.position.y = 0.084
-		fill.material_override = MaterialFactory3D.get_state_overlay(QUAD_COLORS[p], 0.28)
+		fill.position.y = 0.10
+		fill.material_override = MaterialFactory3D.get_plastic(QUAD_COLORS[p].darkened(0.35), false)
 		zone.add_child(fill)
 
 	_desenhar_pista()
@@ -172,7 +208,7 @@ func visual_layer(layer_name: StringName) -> Node:
 ## olhava o tabuleiro via quatro quadrados coloridos e uma cruz de madeira, e
 ## não tinha como saber por onde o peão anda nem onde ele entra.
 func _desenhar_pista() -> void:
-	var casa := MeshBuilder3D.disc_token(0.30, 0.03)
+	var casa := MeshBuilder3D.disc_token(0.25, 0.03)
 	var track_layer := visual_layer(&"Track")
 	if track_layer == null:
 		track_layer = _new_visual_layer(&"Track")
@@ -190,11 +226,10 @@ func _desenhar_pista() -> void:
 		largadas[int(START_OFFSETS[p]) % TRACK_LENGTH] = QUAD_COLORS[p]
 
 	for i in range(TRACK_LENGTH):
-		var ang := (float(i) / float(TRACK_LENGTH)) * TAU
 		var no := MeshInstance3D.new()
 		no.name = "TrackCell%02d" % i
 		no.mesh = casa
-		no.position = Vector3(cos(ang) * 2.4, 0.055, sin(ang) * 2.4)
+		no.position = _get_track_position_3d(0, i, 0) - Vector3.UP * 0.07
 		if largadas.has(i):
 			no.material_override = MaterialFactory3D.get_plastic(largadas[i], true)
 		else:
@@ -202,20 +237,14 @@ func _desenhar_pista() -> void:
 				Color(0.86, 0.89, 0.94) if i % 2 == 0 else Color(0.67, 0.73, 0.82))
 		track_layer.add_child(no)
 
-	# Retas finais: cinco casas com direção clara até o centro, na cor de cada lado.
+	var lane_cell := MeshBuilder3D.disc_token(0.22, 0.03)
 	for p in range(4):
-		for passo in range(1, 6):
-			var dist := float(5 - passo) * 0.45 + 0.22
-			var pos := Vector3.ZERO
-			match p:
-				0: pos = Vector3(0.0, 0.075, dist)
-				1: pos = Vector3(-dist, 0.075, 0.0)
-				2: pos = Vector3(0.0, 0.075, -dist)
-				3: pos = Vector3(dist, 0.075, 0.0)
+		for passo in range(1, 5):
+			var pos := _get_track_position_3d(p, 27 + passo, 0)
 			var no := MeshInstance3D.new()
 			no.name = "Finish%d_%d" % [p, passo]
-			no.mesh = casa
-			no.position = pos
+			no.mesh = lane_cell
+			no.position = pos - Vector3.UP * 0.07
 			no.material_override = MaterialFactory3D.get_plastic(
 				QUAD_COLORS[p].lightened(0.10), false)
 			finish_layer.add_child(no)
@@ -226,18 +255,18 @@ func _desenhar_pista() -> void:
 	goal.name = "GoalMedallion"
 	goal_layer.add_child(goal)
 	var goal_pad := MeshInstance3D.new()
-	goal_pad.mesh = MeshBuilder3D.disc_token(0.72, 0.085)
+	goal_pad.mesh = MeshBuilder3D.disc_token(0.24, 0.035)
 	goal_pad.position.y = 0.115
 	goal_pad.material_override = MaterialFactory3D.get_plastic(Color(0.08, 0.13, 0.22), false)
 	goal.add_child(goal_pad)
 	var goal_ring := MeshInstance3D.new()
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.52
-	ring.outer_radius = 0.62
+	ring.inner_radius = 0.18
+	ring.outer_radius = 0.22
 	ring.rings = Quality3D.radial_segments(28)
 	ring.ring_segments = 6
 	goal_ring.mesh = ring
-	goal_ring.position.y = 0.19
+	goal_ring.position.y = 0.155
 	goal_ring.material_override = MaterialFactory3D.get_plastic(Color(0.96, 0.75, 0.25), true)
 	goal.add_child(goal_ring)
 
@@ -316,6 +345,8 @@ func _refresh_picker_targets() -> void:
 	for idx in _movable_atual:
 		alvos["dest_%d" % int(idx)] = _destino_do_peao(int(idx), last_roll)
 	for idx in range(PAWNS_PER_PLAYER):
+		if players_pawns[assento][idx] >= 32:
+			continue
 		var base := _get_track_position_3d(assento, players_pawns[assento][idx], idx)
 		var height: float = pawns_3d[assento][idx].token_radius * 2.6
 		alvos[idx] = [base + Vector3.UP * height * 0.5, base + Vector3.UP * height, base]
@@ -339,6 +370,11 @@ func _destino_do_peao(idx: int, roll: int) -> Vector3:
 ## casa onde ele pararia, e o dado quando e a vez de rolar.
 func _on_peao_tocado(id: Variant) -> void:
 	if id is int and int(id) in _movable_atual:
+		var origin: int = players_pawns[_assento()][id]
+		for incoming in _movable_atual:
+			if origin >= 0 and _get_track_position_3d(_assento(), origin, id).is_equal_approx(_destino_do_peao(incoming, last_roll)):
+				_show_choices(incoming, id)
+				return
 		_on_pawn_choice_selected(int(id), last_roll)
 		return
 	if id is String:
@@ -348,7 +384,32 @@ func _on_peao_tocado(id: Variant) -> void:
 		elif texto.begins_with("dest_"):
 			var idx := int(texto.substr(5))
 			if idx in _movable_atual:
+				for other in _movable_atual:
+					var origin: int = players_pawns[_assento()][other]
+					if origin >= 0 and _get_track_position_3d(_assento(), origin, other).is_equal_approx(_destino_do_peao(idx, last_roll)):
+						_show_choices(idx, other)
+						return
 				_on_pawn_choice_selected(idx, last_roll)
+
+
+func _hide_choices() -> void:
+	for button in _choices:
+		button.hide()
+		for connection in button.pressed.get_connections():
+			button.pressed.disconnect(connection.callable)
+	btn_dice.show()
+
+
+func _show_choices(incoming: int, outgoing: int) -> void:
+	_hide_choices()
+	btn_dice.hide()
+	for i in 2:
+		var idx := incoming if i == 0 else outgoing
+		var start: int = players_pawns[_assento()][idx]
+		var button := _choices[i]
+		button.text = "⌂ → 0" if start < 0 else "%d → %d" % [start, start + last_roll]
+		button.pressed.connect(_on_pawn_choice_selected.bind(idx, last_roll))
+		button.show()
 
 
 func _on_peao_pego(id: Variant) -> void:
@@ -382,7 +443,10 @@ func _on_peao_solto(_from: Variant, to: Variant) -> void:
 		var seat := _assento()
 		var pos := _get_track_position_3d(seat, players_pawns[seat][to], to)
 		same_cell = pos.is_equal_approx(_destino_do_peao(idx, last_roll))
-	if idx in _movable_atual and (same_cell or (to is String and to == "dest_%d" % idx)):
+	elif to is String and to.begins_with("dest_"):
+		var other := int(to.substr(5))
+		same_cell = other in _movable_atual and _destino_do_peao(other, last_roll).is_equal_approx(_destino_do_peao(idx, last_roll))
+	if idx in _movable_atual and same_cell:
 		_on_pawn_choice_selected(idx, last_roll)
 		return
 	# Soltou fora do destino: o peao volta para a casa, continua levantado e a
@@ -396,28 +460,13 @@ func _on_peao_solto(_from: Variant, to: Variant) -> void:
 
 func _get_track_position_3d(p: int, step_val: int, pawn_idx: int) -> Vector3:
 	if step_val == -1: # Na base
-		var base_centers = [
-			Vector3(-1.8, 0.2, 1.8),
-			Vector3(-1.8, 0.2, -1.8),
-			Vector3(1.8, 0.2, -1.8),
-			Vector3(1.8, 0.2, 1.8)
-		]
-		var col := pawn_idx % 2
-		var lin := pawn_idx / 2
-		var offset := Vector3(-0.42 + float(col) * 0.84, 0.0, -0.42 + float(lin) * 0.84)
-		return base_centers[p] + offset
-	elif step_val >= 32: # No centro (Vitória)
-		var center_offsets = [
-			Vector3(-0.34, 0.2, 0.34),
-			Vector3(-0.34, 0.2, -0.34),
-			Vector3(0.34, 0.2, -0.34),
-			Vector3(0.34, 0.2, 0.34)
-		]
-		var leque := Vector3(float(pawn_idx % 2) * 0.20 - 0.10, float(pawn_idx) * 0.05,
-			float(pawn_idx / 2) * 0.20 - 0.10)
-		return center_offsets[p] + leque
+		var x := 2.05 + (pawn_idx % 2) * 0.73
+		var z := 2.05 + (pawn_idx / 2) * 0.73
+		return Vector3(-x if p < 2 else x, 0.2, z if p in [0, 3] else -z)
+	elif step_val >= 32:
+		return Vector3(0, 0.2, 0)
 	elif step_val >= 28: # Reta final até o centro
-		var dist := (32 - step_val) * 0.45
+		var dist := (32 - step_val) * 0.48
 		match p:
 			0: return Vector3(0, 0.2, dist)
 			1: return Vector3(-dist, 0.2, 0)
@@ -426,12 +475,14 @@ func _get_track_position_3d(p: int, step_val: int, pawn_idx: int) -> Vector3:
 	else:
 		# Pista externa (28 casas circulares)
 		var abs_idx = (step_val + START_OFFSETS[p]) % TRACK_LENGTH
-		var angle := (float(abs_idx) / float(TRACK_LENGTH)) * TAU
+		var angle := (float(abs_idx) / float(TRACK_LENGTH)) * TAU + PI / 2
 		var radius := 2.4
 		return Vector3(cos(angle) * radius, 0.2, sin(angle) * radius)
 	return Vector3.ZERO
 
 func _start_new_game() -> void:
+	picker.cancel_drag()
+	_hide_choices()
 	game_over = false
 	current_turn = 0
 	last_roll = 0
@@ -461,6 +512,7 @@ func _start_new_game() -> void:
 			if pawn:
 				pawn.visible = assento in jogando
 
+	dice_3d.show()
 	dice_3d.cancel_roll()
 	dice_3d.position = Vector3(0, 0.35, 0)
 	dice_3d.set_value_immediate(6)
@@ -496,16 +548,67 @@ func _pintar_placar() -> void:
 		"%d/%d" % [melhor_ia, PAWNS_PER_PLAYER])
 	shell.set_level(DifficultyManager.label_for(game_id) + "  •  " + time_str)
 
+func _badge(text: String, at: Vector3) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.position = at
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.font_size = 64
+	label.outline_size = 16
+	label.pixel_size = 0.0048
+	board_root.add_child(label)
+	_badges.append(label)
+
+
+func _refresh_badges() -> void:
+	for label in _badges:
+		label.queue_free()
+	_badges.clear()
+	for p in range(4):
+		if not vs_ai and p not in [0, 2]:
+			continue
+		var home := _get_track_position_3d(p, -1, 0)
+		var number := p + 1 if vs_ai else _numero_do_assento(p)
+		_badge(tr("SCORE_PLAYER_1").left(1).to_upper() + str(number),
+			Vector3(signf(home.x) * 2.78, 0.2, signf(home.z) * 1.34))
+		var seen := []
+		for step in players_pawns[p]:
+			if step < 0 or step >= 32 or step in seen:
+				continue
+			seen.append(step)
+			var count: int = players_pawns[p].count(step)
+			if count > 1:
+				_badge("×%d" % count, _get_track_position_3d(p, step, 0) + Vector3.UP * 0.58)
+	var marked := []
+	for idx in _movable_atual:
+		var dest := _destino_do_peao(idx, last_roll)
+		if dest in marked:
+			continue
+		marked.append(dest)
+		var symbol := "↑" if players_pawns[_assento()][idx] < 0 else "•"
+		if dest == Vector3(0, 0.2, 0):
+			symbol = "★"
+		for p in 4:
+			for step in players_pawns[p]:
+				if step >= 0 and step < 32 and dest.is_equal_approx(_get_track_position_3d(p, step, 0)):
+					symbol = "+" if p == _assento() else "×"
+		_badge(symbol, dest)
+
+
 func _sync_pawns_positions(immediate: bool = false) -> void:
 	_pintar_placar()
+	_refresh_badges()
 	for p in range(4):
 		for idx in range(PAWNS_PER_PLAYER):
 			var step_val = players_pawns[p][idx]
 			var target_pos := _get_track_position_3d(p, step_val, idx)
 			var pawn = pawns_3d[p][idx]
+			pawn.visible = step_val < 32 and (vs_ai or p in [0, 2])
 			if immediate:
-				pawn.position = target_pos
-			else:
+				pawn.slide_to(target_pos, 0.0)
+				pawn.set_lift(0.0, 0.0)
+			elif not pawn.position.is_equal_approx(target_pos):
 				pawn.jump_to(target_pos, 0.4, 0.3)
 	_refresh_picker_targets()
 
@@ -582,7 +685,10 @@ func _handle_player_roll(roll: int) -> void:
 ## na casa onde cada um deles pararia, e poe essas casas entre os alvos do
 ## arrasto.
 func _levantar_peoes(indices: Array) -> void:
+	_hide_choices()
+	dice_3d.visible = indices.is_empty()
 	_movable_atual = indices.duplicate()
+	_refresh_badges()
 	var assento := _assento()
 	for idx in range(PAWNS_PER_PLAYER):
 		var pawn = pawns_3d[assento][idx]
@@ -608,32 +714,32 @@ func _move_player_pawn(idx: int, roll: int) -> void:
 	if pos == -1: players_pawns[assento][idx] = 0
 	else: players_pawns[assento][idx] += roll
 	
-	_sync_pawns_positions()
 	if AudioManager:
 		AudioManager.play_piece_place()
-	_check_captures(assento, idx)
+	var notice := _check_captures(assento, idx)
+	_sync_pawns_positions()
 	
 	if _check_win(assento): return
 	
 	if roll == 6:
-		set_status(tr("LUDO_ROLLED_SIX"))
+		set_status(notice + tr("LUDO_ROLLED_SIX"))
 		can_roll = true
 		btn_dice.disabled = false
 		_refresh_picker_targets()
 	else:
-		_next_turn()
+		_next_turn(notice)
 
-func _next_turn() -> void:
+func _next_turn(notice := "") -> void:
 	var round_id := _round_serial
 	current_turn = (current_turn + _passo_da_vez()) % 4
 	if _vez_humana():
-		set_status(tr("LUDO_YOUR_TURN") if vs_ai else tr("TURN_PLAYER") % _numero_do_assento(current_turn))
+		set_status(notice + (tr("LUDO_YOUR_TURN") if vs_ai else tr("TURN_PLAYER") % _numero_do_assento(current_turn)))
 		tentativas_restantes = TENTATIVAS_NA_BASE
 		can_roll = true
 		btn_dice.disabled = false
 		_refresh_picker_targets()
 	else:
-		set_status(tr("LUDO_TURN_OF") % tr(PLAYER_NAMES[current_turn]))
+		set_status(notice + tr("LUDO_TURN_OF") % tr(PLAYER_NAMES[current_turn]))
 		can_roll = false
 		btn_dice.disabled = true
 		await get_tree().create_timer(0.6).timeout
@@ -647,27 +753,29 @@ func _handle_ai_roll(roll: int) -> void:
 	var p := current_turn
 	var chosen := LudoAI.choose_pawn(players_pawns, p, roll, START_OFFSETS, ai_level)
 
+	var notice := ""
 	if chosen >= 0:
 		if players_pawns[p][chosen] == -1: players_pawns[p][chosen] = 0
 		else: players_pawns[p][chosen] += roll
+		notice = _check_captures(p, chosen)
 		_sync_pawns_positions()
-		_check_captures(p, chosen)
 		
 	if _check_win(p): return
 	
 	if roll == 6:
-		set_status(tr("LUDO_ROLLED_SIX_AGAIN") % tr(PLAYER_NAMES[p]))
+		set_status(notice + tr("LUDO_ROLLED_SIX_AGAIN") % tr(PLAYER_NAMES[p]))
 		await get_tree().create_timer(0.6).timeout
 		if not _same_round(round_id):
 			return
 		var ai_roll := randi_range(1, 6)
 		dice_3d.roll(ai_roll, 0.6)
 	else:
-		_next_turn()
+		_next_turn(notice)
 
-func _check_captures(active_p: int, active_idx: int) -> void:
+func _check_captures(active_p: int, active_idx: int) -> String:
+	var notice := ""
 	var active_pos = players_pawns[active_p][active_idx]
-	if active_pos < 0 or active_pos >= 28: return
+	if active_pos < 0 or active_pos >= 28: return ""
 	
 	var active_abs = (active_pos + START_OFFSETS[active_p]) % TRACK_LENGTH
 	
@@ -680,10 +788,10 @@ func _check_captures(active_p: int, active_idx: int) -> void:
 				if active_abs == other_abs:
 					# Captura! Peão adversário volta para a base
 					players_pawns[other_p][other_idx] = -1
-					set_status(tr("LUDO_CAPTURED"))
+					notice = tr("LUDO_CAPTURED") + " "
 					if AudioManager:
 						AudioManager.play_capture()
-					_sync_pawns_positions()
+	return notice
 
 func _check_win(p: int) -> bool:
 	var all_finished: bool = true

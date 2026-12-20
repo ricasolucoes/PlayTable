@@ -95,22 +95,49 @@ func _wallet_changed() -> void:
 		_refresh()
 
 
+func _conceal_result() -> bool:
+	return result_pending()
+
+
+func result_pending() -> bool:
+	return phase == Phase.CLOSED or phase == Phase.SYNC or (phase == Phase.OPEN and not _deal.is_empty())
+
+
 func _refresh() -> void:
 	if not locked and _chip > WalletService.balance() - _stake():
 		_chip = WalletService.MIN_CHIP
+	var was_hidden := _history.disabled
 	super._refresh()
+	if was_hidden != _history.disabled and has_node("CasinoPanel"):
+		get_node("CasinoPanel").refresh_history()
 	_rooms.text = (tr("ROULETTE_ROOM") % [_room_id, _seats]) if _network else tr("ROULETTE_LOCAL")
 	_rooms.accessibility_name = tr("DRAGON_TABLES") + " · " + _rooms.text
 	_rooms.disabled = phase == Phase.SYNC
 	_rooms.visible = not _other.visible
 	_motion = WalletService.animations_enabled()
+	_refresh_recent()
+	_caption(maxi(0, Time.get_ticks_msec() - _origin))
+
+
+func _layout() -> void:
+	super._layout()
+	_recent.custom_minimum_size.y = 2 * _recent.get_line_height() + _recent.get_theme_constant("line_spacing") if _wide else 0
+	_recent.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_refresh_recent()
+
+
+func _refresh_recent() -> void:
 	var recent := PackedStringArray()
 	var first := 1 if _network and not _deal.is_empty() and phase != Phase.RESULT else 0
 	for winner: String in _winners.slice(first, first + 4):
 		recent.append(tr("CARD_" + winner.to_upper()))
-	# O primeiro resultado ocupa a linha já reservada para o histórico.
-	_recent.text = tr("CASINO_RECENT") % ("—" if recent.is_empty() else "   ·   ".join(recent))
-	_caption(maxi(0, Time.get_ticks_msec() - _origin))
+	if recent.is_empty() and phase == Phase.OPEN and bets.is_empty():
+		_recent.text = tr("BACCARAT_HINT")
+	elif _wide and recent.size() > 2:
+		_recent.text = tr("CASINO_RECENT") % "   ·   ".join(recent.slice(0, 2))
+		_recent.text += "\n" + "   ·   ".join(recent.slice(2))
+	else:
+		_recent.text = tr("CASINO_RECENT") % ("—" if recent.is_empty() else "   ·   ".join(recent))
 
 
 func _caption(ms: int) -> void:

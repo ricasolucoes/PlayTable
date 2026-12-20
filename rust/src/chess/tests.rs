@@ -90,6 +90,70 @@ fn timeout_keeps_a_legal_completed_iteration() {
 }
 
 #[test]
+fn neural_updates_match_fresh_accumulators() {
+    for line in OPENINGS.iter().copied().chain(["e2e4 a7a6 e4e5 d7d5 e5d6"]) {
+        let mut b = Board::default();
+        let mut acc = Acc::new(&b);
+        for uci in line.split_whitespace() {
+            let m = util::parse_uci_move(&b, uci).unwrap();
+            let next = after(&b, m);
+            acc = acc.child(&b, &next, m);
+            assert_eq!(acc, Acc::new(&next), "{line} at {uci}");
+            assert_eq!(
+                acc.eval(cozy_chess::Color::White),
+                -acc.eval(cozy_chess::Color::Black)
+            );
+            b = next;
+        }
+    }
+    let b: Board = "1r5k/P7/8/8/8/8/8/7K w - - 0 1".parse().unwrap();
+    for uci in ["a7b8q", "a7a8n"] {
+        let m = util::parse_uci_move(&b, uci).unwrap();
+        let next = after(&b, m);
+        assert_eq!(Acc::new(&b).child(&b, &next, m), Acc::new(&next));
+    }
+}
+
+#[test]
+fn static_exchange_accounts_for_recaptures() {
+    let b = position("e2e4 e7e5 d1h5 b8c6");
+    assert_eq!(see::gain(&b, "h5e5".parse().unwrap()), 100 - 940);
+    let b = position("e2e4 a7a6 e4e5 d7d5");
+    assert_eq!(see::gain(&b, "e5d6".parse().unwrap()), 0);
+}
+
+#[test]
+fn development_and_king_safety() {
+    let b = position("e2e4 c7c5 g1f3 b8c6 b1c3 e7e5 a2a4 g8f6 b2b3 a7a6 h2h3 f8e7");
+    let value = |uci: &str| {
+        let next = after(&b, uci.parse().unwrap());
+        -evaluate(&next, Acc::new(&next))
+    };
+    assert!(value("f1e2") > value("g2g4"));
+    let b = position("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7 f1e1 b7b5 a4b3");
+    assert_eq!(opening(&b), util::parse_uci_move(&b, "e8g8").ok());
+}
+
+#[test]
+fn speculative_cache_requires_the_predicted_position() {
+    let start = position_id(&Board::default());
+    for hit in [false, true] {
+        let mut s = Search::new(10, vec![]);
+        let mut p = Ponder {
+            stop: Arc::new(AtomicBool::new(false)),
+            job: Some(std::thread::spawn(move || Some((start, 0, vec![None; 8])))),
+        };
+        let b = if hit {
+            Board::default()
+        } else {
+            position("d2d4")
+        };
+        p.finish(&b, &mut s);
+        assert_eq!(s.table.len() == 8, hit);
+    }
+}
+
+#[test]
 #[ignore = "timed release benchmark"]
 fn compare_search_limits() {
     let b = position("e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5");

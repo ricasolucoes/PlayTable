@@ -186,6 +186,31 @@ func test_reiniciar_zera_a_partida() -> void:
 	assert_eq(jogo.moves_count, 0, "jogadas zeradas")
 	assert_false(jogo.game_over, "partida reaberta")
 
+	var novas := _diferentes_de(jogo)
+	jogo._on_card_clicked(novas[0])
+	jogo._on_card_clicked(novas[1])
+	await wait_seconds(1.4)
+	for carta in jogo.cards:
+		assert_false(carta.is_matched)
+		assert_false(carta.is_face_up)
+	assert_eq(jogo.pairs_found, 0)
+	assert_false(jogo.is_checking)
+
+
+func test_troca_durante_erro_preserva_primeira_carta() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	var duas := _diferentes_de(jogo)
+	jogo._on_card_clicked(duas[0])
+	jogo._on_card_clicked(duas[1])
+	await wait_seconds(0.45)
+	jogo._on_mode_toggle_pressed()
+	jogo._on_card_clicked(jogo.cards[0])
+	await wait_seconds(1.4)
+	assert_true(jogo.cards[0].is_face_up)
+	assert_eq(jogo.first_card, jogo.cards[0])
+	assert_eq(jogo.current_player, 1)
+
+
 func test_partida_completa_encontra_os_oito_pares() -> void:
 	# Guarda contra deadlock: substitui test_e2e_memory_game_simulation.
 	var jogo = add_child_autofree(GameScene.instantiate())

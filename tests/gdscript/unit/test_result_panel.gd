@@ -29,6 +29,54 @@ func test_todo_jogo_ganha_o_cartao_ao_entrar_na_arvore() -> void:
 	assert_false(jogo.result_panel.is_showing(), "escondido ate a partida acabar")
 
 
+func test_desconexao_identifica_proximo_adversario_sem_degrau() -> void:
+	var painel := ResultPanel.new()
+	add_child_autofree(painel)
+	for ai in [false, true]:
+		painel.present_disconnect("Bia saiu", ai)
+		assert_eq(painel.primary_text(), tr("NET_PLAY_AI" if ai else "NET_PLAY_LOCAL"))
+		assert_eq(painel.difficulty_text(), "")
+		assert_false(painel.offers_next_level())
+		painel.dismiss()
+	painel.present_now(false, false, 1, 0)
+	assert_eq(painel.primary_text(), tr("BTN_RESTART"))
+
+
+func test_dupla_preserva_vencedor_e_oferece_revanche_sem_degrau() -> void:
+	var jogo := _jogo()
+	jogo.last_difficulty = {"level": 4, "delta": 1}
+	jogo._apresentar_resultado(tr("PLAYER_WINS") % 1, true, false, true)
+	assert_eq(jogo.result_panel.title_text(), tr("RESULT_END_TITLE"))
+	assert_eq(jogo.result_panel.primary_text(), tr("BTN_RESTART"))
+	assert_eq(jogo.result_panel.difficulty_text(), "")
+	assert_false(jogo.result_panel.offers_next_level())
+
+
+func test_reiniciar_da_mesa_so_reaparece_ao_dispensar_cartao() -> void:
+	var jogo := _jogo()
+	jogo.btn_restart = Button.new()
+	jogo.add_child(jogo.btn_restart)
+	jogo.game_over = true
+	jogo.result_panel.present_now(false, true, 2, 0, tr("MEMORY_LOCAL_DRAW_TITLE") + "\n3 × 3")
+	assert_false(jogo.btn_restart.visible)
+	assert_eq(jogo.result_panel._mensagem.text, "3 × 3")
+	jogo.result_panel.dismiss()
+	assert_true(jogo.btn_restart.visible)
+
+
+func test_xp_do_tutorial_preserva_controles_e_restaura_titulo() -> void:
+	var jogo := _jogo()
+	jogo.size = Vector2(720, 1280)
+	jogo.top_bar.game_title = "Damas"
+	await wait_process_frames(4)
+	var toast := jogo.get_node("RewardToast") as RewardToast
+	toast._on_xp_gained(50, "tutorial")
+	assert_eq(jogo.top_bar._label_titulo.text, tr("TOAST_XP") % 50)
+	assert_false(toast._showing)
+	await wait_seconds(1.6)
+	assert_eq(jogo.top_bar._label_titulo.text, "Damas")
+
+
 func test_vitoria_que_sobe_a_escada_oferece_o_proximo_nivel() -> void:
 	var painel := ResultPanel.new()
 	add_child_autofree(painel)

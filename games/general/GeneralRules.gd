@@ -261,4 +261,11 @@ static func rolagem_valida(acao: Dictionary, rolagem: int) -> bool:
 		if not (v is int or v is float) or int(v) < 1 or int(v) > 6:
 			return false
 	var presos: Variant = acao.get("held", [])
-	return presos is Array
+	if not (presos is Array):
+		return false
+	if rolagem == 0 or presos.size() < DADOS:
+		return true
+	for i in DADOS:
+		if not bool(presos[i]):
+			return true
+	return false

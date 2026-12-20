@@ -188,15 +188,16 @@ func test_fim_de_partida_anuncia_quem_venceu() -> void:
 	var vitoria := _cena_com_placar(10, 3)
 	vitoria._end_game()
 	assert_true(vitoria.game_over, "partida encerrada")
-	assert_eq(vitoria.status_label.text, tr("RESULT_YOU_WIN"), "vitoria do jogador anunciada")
+	var placar := "\n%s %%d × %%d %s" % [tr("REVERSI_BLACK"), tr("REVERSI_WHITE")]
+	assert_eq(vitoria.status_label.text, tr("RESULT_YOU_WIN") + placar % [10, 3], "vitoria e placar")
 
 	var derrota := _cena_com_placar(3, 10)
 	derrota._end_game()
-	assert_eq(derrota.status_label.text, tr("RESULT_AI_WINS"), "vitoria da IA anunciada")
+	assert_eq(derrota.status_label.text, tr("RESULT_AI_WINS") + placar % [3, 10], "vitoria da IA e placar")
 
 	var empate := _cena_com_placar(4, 4)
 	empate._end_game()
-	assert_eq(empate.status_label.text, tr("DRAW_TITLE"), "empate anunciado")
+	assert_eq(empate.status_label.text, tr("DRAW_TITLE") + placar % [4, 4], "empate e placar")
 
 
 func test_flip_de_reversi_troca_material_preto_por_branco() -> void:
@@ -380,4 +381,5 @@ func test_em_dupla_o_fim_anuncia_o_lado_e_nao_voce() -> void:
 	jogo.grid_data = g
 	jogo._end_game()
 	assert_true(jogo.game_over, "a partida fechou")
-	assert_eq(jogo.status_label.text, tr("PLAYER_WINS") % PRETO, "o cartao anuncia o jogador 1")
+	var placar := "\n%s 5 × 1 %s" % [tr("REVERSI_BLACK"), tr("REVERSI_WHITE")]
+	assert_eq(jogo.status_label.text, tr("PLAYER_WINS") % PRETO + placar, "o cartao anuncia o jogador 1 e o placar")

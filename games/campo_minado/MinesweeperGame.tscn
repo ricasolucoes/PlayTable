@@ -29,9 +29,17 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
+[node name="ZoomHeader" type="ColorRect" parent="UI"]
+visible = false
+color = Color(0.06, 0.09, 0.15, 1)
+
+[node name="ZoomFooter" type="ColorRect" parent="UI"]
+visible = false
+color = Color(0.06, 0.09, 0.15, 1)
+
 [node name="GameShell" parent="." instance=ExtResource("4_shell")]
 
-[node name="Controls" type="HBoxContainer" parent="UI"]
+[node name="Controls" type="BoxContainer" parent="UI"]
 metadata/mobile_hud_band = "bottom"
 metadata/mobile_hud_margin = 12.0
 layout_mode = 1
@@ -46,15 +54,21 @@ grow_vertical = 0
 theme_override_constants/separation = 20
 alignment = 1
 
-[node name="BtnSmiley" type="Button" parent="UI/Controls"]
-custom_minimum_size = Vector2(88.0, 88.0)
+[node name="BtnReset" type="Button" parent="UI/Controls"]
+custom_minimum_size = Vector2(154.0, 88.0)
 layout_mode = 2
-text = "🙂"
+text = "BTN_RESET"
 
 [node name="BtnMode" type="Button" parent="UI/Controls"]
 custom_minimum_size = Vector2(220.0, 88.0)
 layout_mode = 2
 text = "MINESWEEPER_MODE_DIG"
 
-[connection signal="pressed" from="UI/Controls/BtnSmiley" to="." method="_on_btn_smiley_pressed"]
+[node name="Zoom" type="Button" parent="UI/Controls"]
+custom_minimum_size = Vector2(88, 88)
+layout_mode = 2
+text = "+"
+
+[connection signal="pressed" from="UI/Controls/Zoom" to="." method="_zoom_next"]
+[connection signal="pressed" from="UI/Controls/BtnReset" to="." method="_on_btn_smiley_pressed"]
 [connection signal="pressed" from="UI/Controls/BtnMode" to="." method="_on_btn_mode_pressed"]

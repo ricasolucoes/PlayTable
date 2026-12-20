@@ -3,7 +3,7 @@ extends BaseGame
 ## BlackjackGame: 21 / Blackjack 3D com Cartas Físicas em Mesa de Cassino e Animação de Distribuição
 
 var deck: Deck
-var _next_hit_ms := 0
+const DEAL_DURATION := 0.45
 var player_hand: CardHand
 var dealer_hand: CardHand
 
@@ -49,7 +49,7 @@ func _build_table_zones() -> void:
 
 func _start_new_game() -> void:
 	game_over = false
-	_next_hit_ms = 0
+	var round_id := _round_serial
 	player_hand.clear()
 	dealer_hand.clear()
 
@@ -58,8 +58,7 @@ func _start_new_game() -> void:
 	player_cards_3d.clear()
 	dealer_cards_3d.clear()
 	
-	btn_hit.disabled = false
-	btn_stand.disabled = false
+	_set_actions_disabled(true)
 	btn_restart.hide()
 	
 	deck = Deck.create_standard_52()
@@ -86,14 +85,26 @@ func _start_new_game() -> void:
 	_update_labels(false)
 	set_status(tr("BLACKJACK_YOUR_TURN"))
 	
-	_check_naturals()
+	await _wait_for_deal()
+	if _same_round(round_id) and not game_over:
+		_check_naturals()
+		_set_actions_disabled(game_over)
+
+
+func _set_actions_disabled(value: bool) -> void:
+	btn_hit.disabled = value
+	btn_stand.disabled = value
+
+
+func _wait_for_deal() -> void:
+	await create_tween().tween_interval(Quality3D.duration(DEAL_DURATION)).finished
 
 
 func _check_naturals() -> void:
 	var player := BlackjackRules.is_blackjack(player_hand.get_all())
 	var dealer := BlackjackRules.is_blackjack(dealer_hand.get_all())
 	if player and dealer:
-		_reveal_dealer_and_end(tr("BLACKJACK_PUSH"), false, true)
+		_reveal_dealer_and_end(tr("BLACKJACK_MSG_PUSH"), false, true)
 	elif player:
 		_reveal_dealer_and_end(tr("BLACKJACK_NATURAL"), true)
 	elif dealer:
@@ -143,7 +154,7 @@ func _relayout_hand(is_player: bool, animate_from: int = -1) -> void:
 		var x := (i % across - (count - 1) * 0.5) * CARD_PITCH * scale_factor
 		var target := Vector3(x, 0.05, z + (row - (rows - 1) * 0.5) * row_pitch)
 		if i == animate_from:
-			card.deal_to(target, 0.0, 0.45)
+			card.deal_to(target, 0.0, DEAL_DURATION)
 		else:
 			card.move_to(target)
 
@@ -159,24 +170,29 @@ func _update_labels(show_dealer: bool) -> void:
 	set_duel_score(p_score, mesa, "SCORE_YOUR_HAND", "SCORE_TABLE")
 
 func _on_btn_hit_pressed() -> void:
-	if game_over or btn_hit.disabled or Time.get_ticks_msec() < _next_hit_ms:
+	if game_over or btn_hit.disabled:
 		return
-	_next_hit_ms = Time.get_ticks_msec() + 450
+	var round_id := _round_serial
+	_set_actions_disabled(true)
 	
 	var card := deck.draw()
 	player_hand.add(card)
 	_spawn_card_3d(card, true, player_hand.size() - 1, true)
 	_update_labels(false)
 	
+	await _wait_for_deal()
+	if not _same_round(round_id) or game_over:
+		return
 	if BlackjackRules.is_busted(player_hand.get_all()):
 		_reveal_dealer_and_end(tr("BLACKJACK_YOU_BUST"), false)
+	else:
+		_set_actions_disabled(false)
 
 func _on_btn_stand_pressed() -> void:
 	var round_id := _round_serial
-	if game_over: return
+	if game_over or btn_stand.disabled: return
 	
-	btn_hit.disabled = true
-	btn_stand.disabled = true
+	_set_actions_disabled(true)
 	set_status(tr("BLACKJACK_DEALER_TURN"))
 	
 	# Vira a carta oculta do dealer em 3D
@@ -197,6 +213,9 @@ func _on_btn_stand_pressed() -> void:
 		dealer_hand.add(card)
 		_spawn_card_3d(card, false, dealer_hand.size() - 1, true)
 		_update_labels(true)
+		await _wait_for_deal()
+		if not _same_round(round_id):
+			return
 		
 	var outcome := BlackjackRules.determine_winner(player_hand.get_all(), dealer_hand.get_all())
 	var d_score := BlackjackRules.calculate_hand_value(dealer_hand.get_all())
@@ -209,7 +228,7 @@ func _on_btn_stand_pressed() -> void:
 	elif outcome == BlackjackRules.Winner.DEALER:
 		_end_game(tr("BLACKJACK_DEALER_WINS") % d_score, false)
 	else:
-		_end_game(tr("BLACKJACK_PUSH"), false, true)
+		_end_game(tr("BLACKJACK_MSG_PUSH"), false, true)
 
 func _reveal_dealer_and_end(msg: String, is_player_win: bool, draw: bool = false) -> void:
 	if dealer_cards_3d.size() > 0:
@@ -219,5 +238,11 @@ func _reveal_dealer_and_end(msg: String, is_player_win: bool, draw: bool = false
 
 func _end_game(msg: String, is_player_win: bool, draw: bool = false) -> void:
 	finish_game(msg, is_player_win, {"draw": draw})
-	btn_hit.disabled = true
-	btn_stand.disabled = true
+	_set_actions_disabled(true)
+
+
+func _apresentar_resultado(message: String, player_won: bool, draw: bool, dupla: bool = false) -> void:
+	var score := "%s %d × %d %s" % [
+		tr("SCORE_YOUR_HAND"), BlackjackRules.calculate_hand_value(player_hand.get_all()),
+		BlackjackRules.calculate_hand_value(dealer_hand.get_all()), tr("SCORE_TABLE")]
+	super._apresentar_resultado(score if draw else message + "\n" + score, player_won, draw, dupla)

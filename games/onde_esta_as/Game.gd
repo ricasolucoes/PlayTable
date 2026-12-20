@@ -22,6 +22,7 @@ var _cards: Array[TrackingCard] = []
 var _advance: Button
 var _step := 0
 var _choosing := false
+var _motion: Tween
 
 
 func rules() -> String:
@@ -38,7 +39,7 @@ func _start() -> void:
 	_prompt = label("", 36)
 	body.add_child(_prompt)
 	_stage = Control.new()
-	_stage.custom_minimum_size.y = 510
+	_stage.custom_minimum_size.y = 320
 	_stage.size_flags_vertical = SIZE_EXPAND_FILL
 	_stage.mouse_filter = MOUSE_FILTER_PASS
 	_stage.resized.connect(_layout_cards)
@@ -59,8 +60,12 @@ func _start() -> void:
 
 
 func _toggle_help() -> void:
-	if not _advance.disabled or is_instance_valid(_help):
-		super._toggle_help()
+	var closing := is_instance_valid(_help)
+	if not closing and _motion and _motion.is_valid():
+		_motion.pause()
+	super._toggle_help()
+	if closing and _motion and _motion.is_valid():
+		_motion.play()
 
 
 func _preview() -> void:
@@ -98,6 +103,8 @@ func _slot(i: int) -> Vector2:
 
 
 func _proceed() -> void:
+	if is_instance_valid(_help):
+		return
 	if state.pick != null:
 		if state.finished:
 			restart()
@@ -123,10 +130,10 @@ func _proceed() -> void:
 		_advance.disabled = true
 		while _step < state.swaps.size():
 			var pair: Array = state.swaps[_step]
-			var tween := create_tween()
-			tween.tween_method(_move.bind(int(pair[0]), int(pair[1])), 0.0, 1.0,
+			_motion = create_tween()
+			_motion.tween_method(_move.bind(int(pair[0]), int(pair[1])), 0.0, 1.0,
 				0.56 - 0.055 * int(state.round)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-			await tween.finished
+			await _motion.finished
 			_swap(pair)
 		_prompt.text = local_text("Onde está o ás?", "Where is the ace?", "¿Dónde está el as?")
 	_advance.hide()
@@ -159,22 +166,22 @@ func _flip(up: bool) -> void:
 	WalletService.play_effect("card_flip")
 	var animated := WalletService.animations_enabled()
 	if animated:
-		var hide_cards := create_tween().set_parallel(true)
+		_motion = create_tween().set_parallel(true)
 		for card in _cards:
-			hide_cards.tween_property(card, "scale:x", 0.01, 0.14)
-		await hide_cards.finished
+			_motion.tween_property(card, "scale:x", 0.01, 0.14)
+		await _motion.finished
 	for card in _cards:
 		card.up = up
 		card.queue_redraw()
 	if animated:
-		var show_cards := create_tween().set_parallel(true)
+		_motion = create_tween().set_parallel(true)
 		for card in _cards:
-			show_cards.tween_property(card, "scale:x", 1.0, 0.14)
-		await show_cards.finished
+			_motion.tween_property(card, "scale:x", 1.0, 0.14)
+		await _motion.finished
 
 
 func _choose(card: TrackingCard) -> void:
-	if not _choosing or not play("choose/%d" % _cards.find(card)):
+	if is_instance_valid(_help) or not _choosing or not play("choose/%d" % _cards.find(card)):
 		return
 	_choosing = false
 	for other in _cards:

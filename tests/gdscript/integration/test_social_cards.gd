@@ -61,6 +61,15 @@ func _drag_card(source: String, target: String, finger: int) -> void:
 	await wait_process_frames(4)
 
 
+func test_os_textos_das_decisoes_preservam_valores_e_nomes() -> void:
+	var text := preload("res://shared/social/CardText.gd")
+	assert_eq(text.display("Duda pediu 3!", "en"), "Duda called 3!")
+	assert_eq(text.display("Duda pediu 4!", "es"), "Duda pidió 4!")
+	assert_eq(text.display("Descartar 10♣", "en"), "Discard 10♣")
+	assert_eq(text.display("Vaza 1 de 3 · Sua vez", "en"), "Trick 1 of 3 · Your turn")
+	assert_eq(text.display("Você 2 × 0 Banca", "es"), "Tú 2 × 0 Banca")
+
+
 func test_arrastar_carta_da_mao_para_a_mesa() -> void:
 	for id in TRUCO:
 		await _open(id)
@@ -78,7 +87,11 @@ func test_arrastar_monte_para_mao_e_descartar() -> void:
 		var n: int = _screen.state.hand.size()
 		await _drag_card("Stock", "Hand", 0)
 		assert_eq(_screen.state.hand.size(), n + 1, id)
-		await _drag_card("Hand_0", "Table", -1)
+		var table: Control = _screen.body.get_node("Table")
+		var before: Dictionary = _screen.state.duplicate(true)
+		_screen._drop_card(_screen.state.hand[0].action, table.global_position + Vector2.ONE)
+		assert_eq(_screen.state, before, id)
+		await _drag_card("Hand_0", "DiscardPile", -1)
 		assert_eq(_screen.state.hand.size(), n, id)
 
 
@@ -134,8 +147,10 @@ func test_rummy_draw_select_clear_and_discard() -> void:
 		assert_eq(_screen.state.hand.size(), initial)
 		await _tap("Action_draw")
 		assert_eq(_screen.state.hand.size(), initial + 1)
+		var origin: Vector2 = _screen.find_child("Hand_0", true, false).global_position
 		await _tap("Hand_0")
 		assert_true(_screen.state.hand[0].selected)
+		assert_eq(_screen.find_child("Hand_0", true, false).global_position, origin, id)
 		await _tap("Action_clear")
 		assert_false(_screen.state.hand[0].selected)
 		await _tap("Hand_0")
@@ -167,7 +182,7 @@ func test_card_piles_and_multiple_pages_keep_commands_and_selection() -> void:
 func test_layout_keeps_targets_readable_and_reachable() -> void:
 	for id in TRUCO + RUMMY + ["fodinha", "sete_e_meio"]:
 		await _open(id)
-		for dimensions in [Vector2i(720, 1280), Vector2i(1280, 720), Vector2i(720, 1560)]:
+		for dimensions in [Vector2i(720, 1280), Vector2i(1280, 720), Vector2i(960, 720), Vector2i(720, 1560)]:
 			_viewport.size = dimensions
 			await wait_process_frames(5)
 			for b in _screen.find_children("*", "Button", true, false):
@@ -176,5 +191,4 @@ func test_layout_keeps_targets_readable_and_reachable() -> void:
 				assert_gte(minf(b.size.x, b.size.y), UIKit.TOQUE_MIN, context)
 				assert_gte(b.global_position.x, 0.0, context)
 				assert_lte(b.get_global_rect().end.x, float(dimensions.x), context)
-				if dimensions.y > dimensions.x:
-					assert_lte(b.get_global_rect().end.y, float(dimensions.y), context)
+				assert_lte(b.get_global_rect().end.y, float(dimensions.y), context)

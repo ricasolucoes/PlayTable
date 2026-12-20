@@ -407,6 +407,23 @@ func _cena_em_dupla() -> Node:
 	return jogo
 
 
+func test_destino_ocupado_aguarda_escolha_e_empilha_uma_vez() -> void:
+	var jogo := await _cena_em_dupla()
+	jogo.players_pawns[0] = [3, 5, 30, -1]
+	jogo.can_roll = false
+	jogo._sync_pawns_positions(true)
+	jogo._handle_player_roll(2)
+	jogo._on_peao_tocado(1)
+	assert_eq(jogo.current_turn, 0)
+	assert_eq(jogo.players_pawns[0], [3, 5, 30, -1])
+	assert_true(jogo._choices[0].visible)
+	jogo._choices[0].pressed.emit()
+	assert_eq(jogo.current_turn, 2)
+	assert_eq(jogo.players_pawns[0], [5, 5, 30, -1])
+	assert_false(jogo._choices[0].visible)
+	assert_true(jogo._badges.any(func(label): return label.text == "×2"))
+
+
 func test_a_mesa_compartilhada_oferece_o_botao_de_modo() -> void:
 	var jogo := _jogo()
 	assert_not_null(jogo.top_bar.find_child("BtnMode", true, false), "a barra de cima ganhou o botao de modo")

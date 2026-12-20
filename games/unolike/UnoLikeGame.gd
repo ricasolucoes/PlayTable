@@ -55,6 +55,10 @@ var _color_marker: CellHalo3D = null
 @onready var color_picker_veil: ColorRect = $UI/ColorPickerVeil
 @onready var color_picker_modal: PanelContainer = $UI/ColorPickerModal
 @onready var color_picker_grid: GridContainer = $UI/ColorPickerModal/VBox/Grid
+const DEAL_TIME := 0.35
+var _landing: Tween
+var _jump := Button.new()
+@onready var _strip: ScrollContainer = $UI/PlayerArea/ScrollContainer
 @onready var btn_draw: Button = $UI/Actions/BtnDraw
 
 func _ready() -> void:
@@ -63,7 +67,23 @@ func _ready() -> void:
 	status_label = shell.status_label
 	btn_restart = shell.btn_restart
 	shell.restart_requested.connect(_on_restart_pressed)
-	active_color_banner.reparent(shell.status_label.get_parent())
+	var info := HBoxContainer.new()
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var header := status_label.get_parent()
+	header.add_child(info)
+	header.move_child(info, 0)
+	shell.level_label.reparent(info)
+	active_color_banner.reparent(info)
+	active_color_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	active_color_banner.add_theme_font_size_override("font_size", 26)
+	_jump.custom_minimum_size = Vector2(112, UIKit.TOQUE_MIN)
+	_jump.hide()
+	$UI/Actions.add_child(_jump)
+	_jump.pressed.connect(_show_hidden)
+	_strip.get_h_scroll_bar().value_changed.connect(_refresh_jump.unbind(1))
+	player_cards_container.sort_children.connect(_refresh_jump)
+	resized.connect(_layout_actions)
+	_layout_actions()
 	player_cards_container.get_parent().resized.connect(_size_hand)
 	env_3d.set_felt_color(Color(0.12, 0.14, 0.22)) # Feltro Grafite Escuro
 	# Sem informar a area util e o tamanho do conteudo, a camera enquadrava as
@@ -74,7 +94,6 @@ func _ready() -> void:
 	fit_table(Vector2(2.6, 3.3), Vector3(0.0, 0.0, -0.85))
 	_build_color_marker()
 	add_child(_drag)
-	_drag.tap_group = self
 	_drag.tapped.connect(_on_player_card_clicked)
 	_drag.dropped.connect(_on_card_dropped)
 	_ligar_botoes_de_cor()
@@ -141,6 +160,11 @@ func _paint_active_color(col: Color) -> void:
 		_color_marker.light(0, col)
 
 func _start_new_game() -> void:
+	if _landing:
+		_landing.kill()
+	_landing = null
+	$UI/Actions.show()
+	_strip.scroll_horizontal = 0
 	game_over = false
 	waiting_color_pick = false
 	pending_wild4 = false
@@ -200,7 +224,7 @@ func _spawn_top_discard_3d(card: Card) -> void:
 	cards_root.add_child(c_3d)
 	discard_cards_3d.append(c_3d)
 	
-	c_3d.deal_to(target_pos, rot_y, 0.35)
+	c_3d.deal_to(target_pos, rot_y, DEAL_TIME)
 	if AudioManager:
 		AudioManager.play_card_flip()
 
@@ -219,7 +243,8 @@ func _draw_from_deck() -> Card:
 
 func _update_ui() -> void:
 	_drag.cancel()
-	set_duel_score(player_hand.size(), ai_hand.size(), "SCORE_YOURS", "SCORE_AI_CARDS")
+	btn_draw.disabled = game_over or waiting_color_pick or not is_player_turn or _landing != null
+	set_duel_score(_count(player_hand), _count(ai_hand), "SCORE_YOURS", "SCORE_AI_CARDS")
 	shell.set_level(DifficultyManager.label_for(game_id))
 	
 	# A cor sai da propria arte da carta: uma definicao so de "vermelho de UNO"
@@ -233,7 +258,9 @@ func _update_ui() -> void:
 	_pintar_mao_da_ia()
 
 	# Mão do jogador
-	for c in player_cards_container.get_children(): c.queue_free()
+	for c in player_cards_container.get_children():
+		player_cards_container.remove_child(c)
+		c.queue_free()
 	var top_card := discard_pile.peek()
 	
 	for i in range(player_hand.size()):
@@ -243,10 +270,56 @@ func _update_ui() -> void:
 		view.accessibility_name = "%s %s" % [tr(COLOR_NAMES[card.color_type]), UnoCardArt2D.label_for(view.kind)]
 		view.playable = is_player_turn and not game_over and not waiting_color_pick \
 			and UnoRules.can_play_card(card, top_card, active_color)
-		if view.playable:
+		if view.playable and not _landing:
 			_drag.bind_source(view, i, player_cards_container.get_parent())
 		player_cards_container.add_child(view)
 	_size_hand()
+
+
+func _count(hand: CardHand) -> String:
+	return "1!" if hand.size() == 1 else str(hand.size())
+
+
+func _layout_actions() -> void:
+	var compact := size.y < 900 and size.x >= 900
+	$UI/Actions.alignment = BoxContainer.ALIGNMENT_END if compact else BoxContainer.ALIGNMENT_CENTER
+	_schedule_refit()
+
+
+# Em paisagem curta, as ações ocupam a lateral livre do descarte.
+func measure_hud_bands() -> Vector2:
+	var bands := super.measure_hud_bands()
+	if $UI/Actions.alignment == BoxContainer.ALIGNMENT_END:
+		bands.y = size.y - $UI/PlayerArea.get_global_rect().position.y + HUD_GAP
+	return bands
+
+
+func _hidden_cards() -> Array[Control]:
+	var hidden: Array[Control] = []
+	var bounds := _strip.get_global_rect()
+	var left: Array[Control] = []
+	for card in player_cards_container.get_children():
+		if card.playable and not bounds.encloses(card.get_global_rect()):
+			if card.global_position.x < bounds.position.x:
+				left.append(card)
+			else:
+				hidden.append(card)
+	hidden.append_array(left)
+	return hidden
+
+
+func _refresh_jump() -> void:
+	var hidden := _hidden_cards()
+	_jump.visible = not hidden.is_empty() and not game_over
+	if _jump.visible:
+		_jump.text = "%d %s" % [hidden.size(), "→" if hidden[0].global_position.x >= _strip.global_position.x else "←"]
+		_jump.accessibility_name = "%s · %s" % [_jump.text, hidden[0].accessibility_name]
+
+
+func _show_hidden() -> void:
+	var hidden := _hidden_cards()
+	if not hidden.is_empty():
+		_strip.ensure_control_visible(hidden[0])
 
 
 ## A mão inicial cabe inteira. A partir da oitava, a faixa rola sem apertar os alvos.
@@ -254,11 +327,13 @@ func _size_hand() -> void:
 	if not player_hand:
 		return
 	var count := maxi(1, player_hand.size())
-	var gap := player_cards_container.get_theme_constant("separation")
+	var gap := 6
+	player_cards_container.add_theme_constant_override("separation", gap)
 	var available: float = player_cards_container.get_parent().size.x
-	var width := clampf(floorf((available - gap * (count - 1)) / count), UIKit.TOQUE_MIN, 108)
+	var width := clampf(floorf((available - gap * (count - 1)) / count), UIKit.TOQUE_MIN, 100)
 	for view in player_cards_container.get_children():
-		view.custom_minimum_size = Vector2(width, 148.0)
+		view.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		view.custom_minimum_size = Vector2(width, 8 + width * 1.4)
 
 
 func _on_card_dropped(idx: int, point: Vector2) -> void:
@@ -273,13 +348,17 @@ func _on_card_dropped(idx: int, point: Vector2) -> void:
 
 
 func _on_player_card_clicked(idx: int) -> void:
-	if not is_player_turn or game_over or waiting_color_pick: return
+	if not is_player_turn or game_over or waiting_color_pick or _landing: return
 	
 	var card := player_hand.get_card(idx)
 	var top_card := discard_pile.peek()
 	
 	if not UnoRules.can_play_card(card, top_card, active_color): return
 	
+	# Vincule só depois da queda. Um gesto iniciado antes continua sendo rolagem.
+	_landing = create_tween()
+	_landing.tween_interval(Quality3D.duration(DEAL_TIME))
+	_landing.tween_callback(_arm_hand)
 	player_hand.remove_at(idx)
 	discard_pile.push(card)
 	_spawn_top_discard_3d(card)
@@ -294,6 +373,16 @@ func _on_player_card_clicked(idx: int) -> void:
 		
 	active_color = card.color_type
 	_handle_card_effects_and_advance(card, true)
+
+func _arm_hand() -> void:
+	_landing = null
+	if game_over or waiting_color_pick or not is_player_turn:
+		return
+	btn_draw.disabled = false
+	for card in player_cards_container.get_children():
+		if card.playable:
+			_drag.bind_source(card, card.get_index(), _strip)
+
 
 func _on_color_chosen(col_type: Card.ColorType) -> void:
 	if not waiting_color_pick:
@@ -315,73 +404,29 @@ func _handle_card_effects_and_advance(card: Card, was_player: bool) -> void:
 		_end_game(tr("UNO_LOSE"), false)
 		return
 		
-	if was_player and player_hand.size() == 1:
-		set_status(tr("UNO_YOU_ONE_CARD"))
-	elif not was_player and ai_hand.size() == 1:
-		set_status(tr("UNO_AI_ONE_CARD"))
-		
-	var skip_next: bool = false
+	var effect := ""
 	match card.special_type:
-		Card.SpecialType.DRAW_TWO:
-			if was_player:
-				for i in range(2):
-					var d: Card = _draw_from_deck()
-					if d != null:
-						ai_hand.add(d)
-				set_status(tr("UNO_AI_DREW_TWO"))
-				skip_next = true
-			else:
-				for i in range(2):
-					var d: Card = _draw_from_deck()
-					if d != null:
-						player_hand.add(d)
-				set_status(tr("UNO_YOU_DREW_TWO"))
-				skip_next = true
-				
-		Card.SpecialType.WILD_DRAW_FOUR:
-			if was_player:
-				for i in range(4):
-					var d: Card = _draw_from_deck()
-					if d != null:
-						ai_hand.add(d)
-				set_status(tr("UNO_AI_DREW_FOUR"))
-				skip_next = true
-			else:
-				for i in range(4):
-					var d: Card = _draw_from_deck()
-					if d != null:
-						player_hand.add(d)
-				set_status(tr("UNO_YOU_DREW_FOUR"))
-				skip_next = true
-				
-		Card.SpecialType.SKIP, Card.SpecialType.REVERSE:
-			skip_next = true
-			set_status(tr("UNO_TURN_SKIPPED"))
-			
+		Card.SpecialType.DRAW_TWO, Card.SpecialType.WILD_DRAW_FOUR:
+			var hand := ai_hand if was_player else player_hand
+			var before := hand.size()
+			for i in range(2 if card.special_type == Card.SpecialType.DRAW_TWO else 4):
+				var drawn := _draw_from_deck()
+				if drawn:
+					hand.add(drawn)
+			effect = "%s +%d" % [tr("SCORE_AI" if was_player else "SCORE_YOU").to_upper(), hand.size() - before]
+		Card.SpecialType.SKIP:
+			effect = tr("UNO_TURN_SKIPPED")
+		Card.SpecialType.REVERSE:
+			effect = "⇄ " + tr("UNO_TURN_SKIPPED")
+
+	is_player_turn = was_player if not effect.is_empty() else not was_player
+	var turn := tr("YOUR_TURN" if is_player_turn else "AI_TURN_SHORT")
+	set_status(turn if effect.is_empty() else "%s · %s" % [effect, turn])
 	_update_ui()
-	
-	if was_player:
-		if skip_next:
-			is_player_turn = true
-			set_status(tr("UNO_YOUR_TURN_AGAIN"))
-			_update_ui()
-		else:
-			is_player_turn = false
-			set_status(tr("AI_TURN_SHORT"))
-			_update_ui()
-			await get_tree().create_timer(0.9).timeout
-			_play_ai_turn()
-	else:
-		if skip_next:
-			is_player_turn = false
-			set_status(tr("UNO_AI_TURN_AGAIN"))
-			_update_ui()
-			await get_tree().create_timer(0.9).timeout
-			_play_ai_turn()
-		else:
-			is_player_turn = true
-			set_status(tr("UNO_YOUR_TURN"))
-			_update_ui()
+	if not is_player_turn:
+		await get_tree().create_timer(0.9).timeout
+		_play_ai_turn()
+
 
 func _play_ai_turn() -> void:
 	var top_card := discard_pile.peek()
@@ -426,7 +471,7 @@ func _play_ai_turn() -> void:
 		_handle_card_effects_and_advance(card, false)
 
 func _on_btn_draw_pressed() -> void:
-	if not is_player_turn or game_over or waiting_color_pick: return
+	if not is_player_turn or game_over or waiting_color_pick or _landing: return
 	var drawn: Card = _draw_from_deck()
 	if drawn != null:
 		player_hand.add(drawn)
@@ -441,8 +486,10 @@ func _on_btn_draw_pressed() -> void:
 		_play_ai_turn()
 
 func _end_game(msg: String, is_player_win: bool) -> void:
+	$UI/Actions.hide()
 	shell.timer.stop()
 	finish_game(msg, is_player_win, {"time": shell.timer.get_time()})
+	btn_restart.hide()
 
 
 ## O veu escurece a mesa junto com o modal: sem ele o modal de 420x340 flutuava

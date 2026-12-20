@@ -350,4 +350,25 @@ func test_em_dupla_o_fim_anuncia_o_lado_e_nao_voce() -> void:
 	var jogo := _cena_em_dupla()
 	jogo._end_game(2)
 	assert_true(jogo.game_over, "a partida fechou")
-	assert_eq(jogo.status_label.text, tr("PLAYER_WINS") % 2, "quem venceu foi o jogador 2")
+	assert_eq(jogo.status_label.text, (tr("PLAYER_WINS") % 2) + " · 0/5 × 0/5", "quem venceu foi o jogador 2")
+
+
+func test_preview_agua_e_retorno_usam_a_mesma_casa_livre() -> void:
+	var jogo := _cena_em_dupla()
+	jogo.board[14] = 2
+	jogo.board[15] = 2
+	jogo.board[24] = 1
+	assert_eq(jogo._route_text(24, 27), "24 → ≈27 → 13")
+	jogo._execute_move(1, 24, 27)
+	assert_eq(jogo.board[13], 1)
+	assert_eq(jogo.board[27], 0)
+
+
+func test_reinicio_durante_espera_da_ia_preserva_primeiro_lance() -> void:
+	var jogo := _jogo()
+	jogo._handle_end_of_turn()
+	jogo._on_modo_trocado(false)
+	await get_tree().create_timer(1.2).timeout
+	assert_eq(jogo.current_throw, 0)
+	assert_true(jogo.can_throw)
+	assert_false(jogo.btn_cast_sticks.disabled)

@@ -54,8 +54,11 @@ var _drag_peg: int = -1
 @onready var disks_root: Node3D = $DisksRoot
 @onready var halos_root: Node3D = $HalosRoot
 
-@onready var min_moves_label: Label = $UI/VBoxContainer/InfoCards/MinMovesCard/VBox/MinMovesValue
-@onready var stars_label: Label = $UI/VBoxContainer/InfoCards/StarsCard/VBox/StarsValue
+var _manual_pegs: Array[Array]
+var _resume_clock := false
+var _stars := Label.new()
+var _motion: Tween
+var _advance: Tween
 
 @onready var btn_undo: Button = $UI/Actions/BtnUndo
 @onready var btn_hint: Button = $UI/Actions/BtnHint
@@ -70,7 +73,7 @@ func _ready() -> void:
 	# quando `finish_game()` o mostrava ele ficava atras dos botoes de disco:
 	# visivel pela metade e sem receber toque nenhum.
 	btn_restart = $UI/Actions/BtnRestart
-	shell.restart_requested.connect(_on_btn_restart_pressed)
+	shell.restart_requested.connect(_stop_demo_or_restart)
 	menu_scene_path = BaseGame.MENU_TABULEIRO
 	
 	_setup_difficulty_buttons()
@@ -83,6 +86,31 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 # Configuração 3D do Tabuleiro, Pinos e Discos
 # ---------------------------------------------------------------------------
+
+func measure_hud_bands() -> Vector2:
+	var vp := get_viewport_rect().size
+	var pins: HBoxContainer = $UI/PegTouchArea
+	var actions: HBoxContainer = $UI/Actions
+	actions.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	pins.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	var side_by_side := vp.x >= 940 and vp.x > vp.y
+	btn_auto_solve.add_theme_font_size_override("font_size", 26)
+	for i in pins.get_child_count():
+		var btn := pins.get_child(i) as Button
+		var caption := tr("HANOI_BTN_PEG_" + ["A", "B", "C"][i])
+		btn.text = caption.get_slice("\n", 0) if side_by_side else caption
+		btn.accessibility_name = caption.replace("\n", " ")
+		btn.add_theme_font_size_override("font_size", 26 if side_by_side else 28)
+	var width := vp.x - 24.0
+	var split := minf(floorf(width * 0.49), width - actions.get_combined_minimum_size().x - 10)
+	var height := maxf(96, pins.get_combined_minimum_size().y)
+	actions.size = Vector2(width - split - 10 if side_by_side else width, 96)
+	actions.position = Vector2(split + 22 if side_by_side else 12, vp.y - 108)
+	pins.size = Vector2(split if side_by_side else width, height)
+	pins.position = Vector2(12, vp.y - height - (12 if side_by_side else 116))
+	var bands := super()
+	return Vector2(bands.x, vp.y - pins.position.y + HUD_GAP)
+
 
 func _setup_3d_tabletop() -> void:
 	for c in board_root.get_children(): c.queue_free()
@@ -169,7 +197,7 @@ func _setup_3d_tabletop() -> void:
 	tema.camera_max_tilt = 42.0
 	env_3d.apply_theme(tema)
 
-	fit_table(Vector2(6.8, 4.0), Vector3(0, 0.8, 0))
+	fit_table(Vector2(6.8, 7.0), Vector3(0, 1.15, 0))
 
 	picker = DragPicker3D.new()
 	add_child(picker)
@@ -187,13 +215,18 @@ func _setup_difficulty_buttons() -> void:
 		
 	for d in range(Rules.MIN_DISKS, Rules.MAX_DISKS + 1):
 		var btn := Button.new()
-		btn.text = tr("HANOI_DISC_COUNT") % d
-		btn.custom_minimum_size = Vector2(150, UIKit.TOQUE_MIN)
+		btn.text = str(d)
+		btn.tooltip_text = tr("HANOI_DISC_COUNT") % d
+		btn.custom_minimum_size = Vector2(88, 88)
 		btn.clip_text = true
 		btn.focus_mode = Control.FOCUS_NONE
-		UIKit.rolavel(btn)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(_on_difficulty_selected.bind(d))
 		diff_buttons_container.add_child(btn)
+	_stars.add_theme_font_size_override("font_size", 26)
+	_stars.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	diff_buttons_container.add_child(_stars)
 
 
 ## Quantos discos cada degrau da escada vale: um disco a mais por degrau, da
@@ -220,7 +253,7 @@ static func degrau_dos_discos(discos: int) -> int:
 ## O botao de discos empurra a escada, e a escada e quem grava. Antes o numero
 ## escolhido morria ao fechar a cena.
 func _on_difficulty_selected(new_disk_count: int) -> void:
-	if new_disk_count == disk_count or is_animating:
+	if new_disk_count == disk_count or is_animating or is_auto_solving:
 		return
 	if not game_over and not move_history.is_empty() and not _used_auto_solver:
 		_confirm_restart(_change_disks.bind(new_disk_count))
@@ -238,7 +271,19 @@ func _change_disks(new_disk_count: int) -> void:
 # Ciclo da Partida
 # ---------------------------------------------------------------------------
 
+func _stop_demo_or_restart() -> void:
+	if is_auto_solving:
+		_cancel_auto_solver()
+		return
+	_on_btn_restart_pressed()
+
+
 func _start_new_game() -> void:
+	_cancel_auto_solver()
+	if _motion: _motion.kill()
+	_drag_node = null
+	_drag_peg = -1
+	picker.cancel_drag()
 	game_over = false
 	is_animating = false
 	is_auto_solving = false
@@ -420,11 +465,21 @@ func _on_peg_pressed(peg_idx: int) -> void:
 		_animate_invalid_move(selected_disk_node, from_peg, to_peg)
 
 
+func _begin_motion() -> Tween:
+	if _motion: _motion.kill()
+	_motion = create_tween()
+	return _motion
+
+
 func _animate_disk_lift(disk_node: Node3D, _peg_idx: int) -> void:
+	_sync_disks_position_instant()
 	if not disk_node: return
 	_play_place_sound()
-	
-	var tw := create_tween().set_parallel(true)
+	if AppSettings.reduced_motion():
+		disk_node.position.y = LIFT_Y
+		return
+
+	var tw := _begin_motion().set_parallel(true)
 	tw.tween_property(disk_node, "position:y", LIFT_Y, 0.22)\
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(disk_node, "rotation_degrees:y", disk_node.rotation_degrees.y + 20.0, 0.22)\
@@ -434,8 +489,11 @@ func _animate_disk_lift(disk_node: Node3D, _peg_idx: int) -> void:
 func _animate_disk_lower(disk_node: Node3D, peg_idx: int, stack_idx: int) -> void:
 	if not disk_node: return
 	var target_pos := _get_disk_stack_pos(peg_idx, stack_idx)
+	if AppSettings.reduced_motion():
+		disk_node.position = target_pos
+		return
 	
-	var tw := create_tween().set_parallel(true)
+	var tw := _begin_motion().set_parallel(true)
 	tw.tween_property(disk_node, "position", target_pos, 0.20)\
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(disk_node, "rotation_degrees:y", 0.0, 0.20)
@@ -446,17 +504,21 @@ func _execute_move_with_animation(from_peg: int, to_peg: int, disk_node: Node3D,
 	is_animating = true
 	var res: Dictionary = Rules.execute_move(pegs, from_peg, to_peg)
 	
-	if not is_undo:
+	if not is_undo and not is_auto_solving:
 		move_history.append(res)
 		move_count += 1
 	_update_ui_stats()
 	
 	var target_stack_idx: int = pegs[to_peg].size() - 1
 	var target_pos := _get_disk_stack_pos(to_peg, target_stack_idx)
+	if AppSettings.reduced_motion():
+		disk_node.position = target_pos
+		_move_finished()
+		return
 	var peak_pos := Vector3((_get_peg_base_pos(from_peg).x + _get_peg_base_pos(to_peg).x) * 0.5, LIFT_Y + 0.3, 0.0)
 	var above_target := Vector3(target_pos.x, LIFT_Y, target_pos.z)
 	
-	var tw := create_tween()
+	var tw := _begin_motion()
 	# 1. Arco horizontal de translação no ar
 	tw.tween_property(disk_node, "position", peak_pos, custom_duration * 0.45)\
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -466,22 +528,36 @@ func _execute_move_with_animation(from_peg: int, to_peg: int, disk_node: Node3D,
 	tw.tween_property(disk_node, "position", target_pos, custom_duration * 0.45)\
 		.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 		
-	tw.tween_callback(func():
-		_play_place_sound()
-		is_animating = false
-		_check_game_over()
-	)
+	tw.tween_callback(_move_finished)
+
+
+func _move_finished() -> void:
+	_play_place_sound()
+	is_animating = false
+	if is_auto_solving:
+		_advance = create_tween()
+		_advance.tween_interval(0.45 if AppSettings.reduced_motion() else 0.12)
+		_advance.tween_callback(_run_next_auto_step)
+		return
+	set_status(tr("HANOI_START"))
+	_check_game_over()
 
 
 func _animate_invalid_move(disk_node: Node3D, from_peg: int, to_peg: int) -> void:
 	if not disk_node: return
 	is_animating = true
 	
+	if AppSettings.reduced_motion():
+		_sync_disks_position_instant()
+		selected_peg = -1
+		selected_disk_node = null
+		is_animating = false
+		return
 	var target_base := _get_peg_base_pos(to_peg)
 	var return_stack_idx: int = pegs[from_peg].size() - 1
 	var return_pos := _get_disk_stack_pos(from_peg, return_stack_idx)
 	
-	var tw := create_tween()
+	var tw := _begin_motion()
 	tw.tween_property(disk_node, "position:x", target_base.x * 0.5 + disk_node.position.x * 0.5, 0.14)
 	tw.tween_property(disk_node, "position:x", disk_node.position.x + 0.15, 0.05)
 	tw.tween_property(disk_node, "position:x", disk_node.position.x - 0.15, 0.05)
@@ -527,8 +603,12 @@ func _on_btn_undo_pressed() -> void:
 		var target_stack_idx: int = pegs[from_peg].size() - 1
 		var target_pos := _get_disk_stack_pos(from_peg, target_stack_idx)
 		
+		if AppSettings.reduced_motion():
+			disk_node.position = target_pos
+			set_status(tr("HANOI_UNDONE"))
+			return
 		is_animating = true
-		var tw := create_tween()
+		var tw := _begin_motion()
 		tw.tween_property(disk_node, "position:y", LIFT_Y, 0.15)\
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_property(disk_node, "position", Vector3(target_pos.x, LIFT_Y, target_pos.z), 0.18)
@@ -561,26 +641,30 @@ func _on_btn_hint_pressed() -> void:
 
 
 func _on_btn_auto_solve_pressed() -> void:
-	if is_animating or game_over:
-		return
-	play_click()
-	
 	if is_auto_solving:
 		_cancel_auto_solver()
 		return
-		
-	if not move_history.is_empty() and not _used_auto_solver:
-		_confirm_restart(_start_demo)
+	if is_animating or game_over or _drag_node:
 		return
+	play_click()
 	_start_demo()
 
 
 func _start_demo() -> void:
-	restart_game()
+	if _motion: _motion.kill()
+	_resume_clock = shell.timer.active
+	shell.timer.stop()
+	_manual_pegs = pegs
+	pegs = Rules.clone_pegs(pegs)
+	selected_peg = -1
+	selected_disk_node = null
+	_hide_all_halos()
+	_sync_disks_position_instant()
 	is_auto_solving = true
 	_used_auto_solver = true
 	btn_auto_solve.text = tr("HANOI_BTN_STOP")
-	auto_solution_steps = Rules.generate_optimal_solution(disk_count)
+	auto_solution_steps.clear()
+	_plan_demo(disk_count, Rules.PEG_DESTINO)
 	auto_step_index = 0
 	set_status(tr("HANOI_AUTO_RUNNING") % auto_solution_steps.size())
 	_run_next_auto_step()
@@ -602,22 +686,40 @@ func _run_next_auto_step() -> void:
 	var disk_node: Node3D = disk_nodes.get(disk_val)
 	
 	_execute_move_with_animation(f, t, disk_node, false, 0.28)
-	
-	var round_id := _round_serial
-	await get_tree().create_timer(0.32).timeout
-	if _same_round(round_id) and is_auto_solving:
-		_run_next_auto_step()
+
+
+# O maior disco só precisa se mover se ainda estiver fora do destino.
+func _plan_demo(disk: int, target: int) -> void:
+	if disk == 0: return
+	for source in range(3):
+		if not pegs[source].has(disk): continue
+		if source == target:
+			_plan_demo(disk - 1, target)
+		else:
+			var spare := 3 - source - target
+			_plan_demo(disk - 1, spare)
+			auto_solution_steps.append({"from": source, "to": target})
+			if disk > 1:
+				auto_solution_steps.append_array(Rules.generate_optimal_solution(disk - 1, spare, target, source))
+		return
 
 
 func _cancel_auto_solver() -> void:
+	if not is_auto_solving: return
+	if _advance: _advance.kill()
+	if _motion: _motion.kill()
+	is_animating = false
 	is_auto_solving = false
+	_used_auto_solver = false
+	if _manual_pegs.is_empty(): return
+	pegs = _manual_pegs
+	_manual_pegs = []
+	_sync_disks_position_instant()
+	_update_ui_stats()
+	if _resume_clock: shell.timer.start()
 	btn_auto_solve.text = tr("HANOI_BTN_AUTO")
-	set_status(tr("HANOI_AUTO_STOPPED"))
+	set_status(tr("HANOI_START"))
 
-
-# ---------------------------------------------------------------------------
-# Verificação de Vitória e Gamificação
-# ---------------------------------------------------------------------------
 
 func _check_game_over() -> void:
 	if Rules.is_won(pegs, disk_count, Rules.PEG_DESTINO):
@@ -700,10 +802,6 @@ func _get_peg_name(peg_idx: int) -> String:
 ## mesma razao -- uma jogada aconteceu.
 func _update_ui_stats() -> void:
 	_refazer_alvos_de_toque()
-	var optimal: int = Rules.get_optimal_moves(disk_count)
-	min_moves_label.text = str(optimal)
-	var stars: int = Rules.calculate_stars(move_count, disk_count)
-	stars_label.text = _get_stars_string(stars)
 	_pintar_placar()
 
 
@@ -714,8 +812,9 @@ func _update_time_display() -> void:
 ## Jogadas e cronometro na barra de cima. O minimo e as estrelas ficam nos
 ## cartoes: sao a nota da partida, nao o placar dela.
 func _pintar_placar() -> void:
+	_stars.text = _get_stars_string(Rules.calculate_stars(move_count, disk_count))
 	set_counters([
-		{"value": move_count, "label": "SCORE_PLAYS"},
+		{"value": "%d/%d" % [move_count, Rules.get_optimal_moves(disk_count)], "label": "SCORE_PLAYS"},
 		{"value": _format_time(shell.timer.get_time()), "label": "SCORE_TIME"},
 	])
 
@@ -747,8 +846,9 @@ func _hide_all_halos() -> void:
 
 
 func _highlight_active_difficulty_button() -> void:
-	for btn: Button in diff_buttons_container.get_children():
-		var is_active: bool = (btn.text.begins_with(str(disk_count)))
+	for btn in diff_buttons_container.get_children():
+		if not btn is Button: continue
+		var is_active: bool = btn.text == str(disk_count)
 		btn.modulate = Color(1.0, 1.0, 1.0, 1.0) if is_active else Color(0.7, 0.7, 0.7, 0.7)
 
 
@@ -815,6 +915,8 @@ func _on_disco_pego(id: Variant) -> void:
 	if not shell.timer.active:
 		shell.timer.start()
 
+	if _motion: _motion.kill()
+	_sync_disks_position_instant()
 	_drag_peg = peg
 	_drag_node = disk_nodes.get(Rules.get_top_disk(pilha_peg))
 	_play_place_sound()

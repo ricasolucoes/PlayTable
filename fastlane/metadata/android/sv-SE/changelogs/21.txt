@@ -1,0 +1,1 @@
+I dam markeras nu obligatoriska slag. Vi har förbättrat resultatvyn för två spelare och gesterna i poker.

@@ -159,6 +159,12 @@ func deal_to(target_pos: Vector3, target_rot_y: float = 0.0,
 	arc.tween_property(self, "position:y", target_pos.y, d * 0.58) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
+func reject() -> void:
+	# A raiz ainda pode estar indo para o novo lugar na mão.
+	if mesh_instance:
+		_shake(mesh_instance, 0.0)
+
+
 ## Deslocamento sem arco: reorganizar a mao, empilhar, encaixar na fundacao.
 func move_to(target_pos: Vector3, duration: float = Tokens3D.DUR_NORMAL) -> void:
 	_kill(_move_tween)

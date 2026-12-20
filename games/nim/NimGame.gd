@@ -55,13 +55,10 @@ var _tweens_pendentes: int = 0
 # Referências de Nós UI
 
 @onready var heap_buttons_container: HBoxContainer = $UI/HeapControls/HeapButtons
-@onready var take_controls_container: HBoxContainer = $UI/TakeControls
-@onready var take_label: Label = $UI/TakeControls/TakeLabel
-@onready var btn_take_1: Button = $UI/TakeControls/BtnTake1
-@onready var btn_take_2: Button = $UI/TakeControls/BtnTake2
-@onready var btn_take_3: Button = $UI/TakeControls/BtnTake3
-@onready var btn_take_all: Button = $UI/TakeControls/BtnTakeAll
-@onready var btn_confirm_move: Button = $UI/TakeControls/BtnConfirm
+@onready var take_controls_container: VBoxContainer = $UI/TakeControls
+@onready var amounts: HBoxContainer = $UI/TakeControls/Amounts
+@onready var btn_take_all: Button = $UI/TakeControls/Commands/BtnTakeAll
+@onready var btn_confirm_move: Button = $UI/TakeControls/Commands/BtnConfirm
 
 @onready var btn_undo: Button = $UI/Actions/BtnUndo
 @onready var btn_hint: Button = $UI/Actions/BtnHint
@@ -103,6 +100,7 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 
 func _setup_ui_events() -> void:
+	$UI/Actions/Options.toggled.connect(_set_options_visible)
 	btn_confirm_move.pressed.connect(_on_btn_confirm_move_pressed)
 	btn_undo.pressed.connect(_on_btn_undo_pressed)
 	btn_hint.pressed.connect(_on_btn_hint_pressed)
@@ -114,9 +112,7 @@ func _setup_ui_events() -> void:
 	btn_restart_actions.pressed.connect(_on_btn_rematch_pressed)
 
 	# Botões de retirada rápida
-	btn_take_1.pressed.connect(func(): _set_take_count(1))
-	btn_take_2.pressed.connect(func(): _set_take_count(2))
-	btn_take_3.pressed.connect(func(): _set_take_count(3))
+	$UI/TakeControls/Commands/Cancel.pressed.connect(_cancel_selection)
 	btn_take_all.pressed.connect(func():
 		if selected_heap >= 0 and selected_heap < heaps.size():
 			_set_take_count(heaps[selected_heap])
@@ -147,6 +143,13 @@ func _setup_ui_events() -> void:
 		UIKit.rolavel(btn)
 		btn.pressed.connect(func(): _on_difficulty_selected(d))
 		diff_buttons_container.add_child(btn)
+
+
+func _set_options_visible(open: bool) -> void:
+	$UI/Presets.visible = open
+	$UI/DiffContainer.visible = open and is_vs_ai
+	_recompute_mobile_hud_metrics()
+	_schedule_refit()
 
 
 func _setup_3d_tabletop() -> void:
@@ -205,6 +208,7 @@ func _setup_3d_tabletop() -> void:
 
 
 func _start_new_game() -> void:
+	$UI/Actions/Options.button_pressed = false
 	game_over = false
 	current_turn = Rules.PLAYER_HUMAN
 	ai_level = DifficultyManager.get_level(game_id)
@@ -221,6 +225,7 @@ func _start_new_game() -> void:
 	# indice de um tabuleiro que ja nao existe.
 	_geracao += 1
 
+	_tweens_pendentes = 0
 	shell.timer.reset()
 	shell.timer.start()
 
@@ -232,7 +237,9 @@ func _start_new_game() -> void:
 	_update_hud_stats()
 	_highlight_active_settings_buttons()
 	
-	if is_misere:
+	if not is_vs_ai:
+		_show_turn()
+	elif is_misere:
 		set_status(tr("NIM_TURN_MISERE"))
 	else:
 		set_status(tr("NIM_TURN_NORMAL"))
@@ -249,6 +256,9 @@ func _start_new_game() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_3d_heaps_and_tokens() -> void:
+	for discarded in discard_tray.get_children():
+		if discarded is Node3D and discarded.name.begins_with("Piece_"):
+			discarded.queue_free()
 	var heaps_parent: Node3D = $TabletopEnvironment3D/BoardRoot/HeapsParent
 	if heaps_parent and heaps_parent.is_queued_for_deletion():
 		heaps_parent.name = "HeapsParent_morto"
@@ -373,7 +383,7 @@ func _rebuild_heap_ui_buttons() -> void:
 		var count: int = heaps[h]
 		var btn := Button.new()
 		btn.name = "BtnHeap_%d" % h
-		btn.text = tr("NIM_HEAP_COUNT") % [65 + h, count]
+		btn.text = "%c · %d" % [65 + h, count]
 		btn.custom_minimum_size = Vector2(110, UIKit.TOQUE_MIN)
 		btn.disabled = (count <= 0)
 		UIKit.rolavel(btn)
@@ -381,6 +391,43 @@ func _rebuild_heap_ui_buttons() -> void:
 		heap_buttons_container.add_child(btn)
 		
 	take_controls_container.visible = (selected_heap != -1)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
+			return
+	elif not (event is InputEventScreenTouch and event.pressed):
+		return
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	var hit = Plane(Vector3.UP, TOKEN_HEIGHT).intersects_ray(
+		camera.project_ray_origin(event.position), camera.project_ray_normal(event.position))
+	if hit == null:
+		return
+	for i in heap_roots.size():
+		var point := heap_roots[i].to_local(hit)
+		if absf(point.x) <= 0.55 and absf(point.z) <= 2.25:
+			_on_heap_selected(i)
+			get_viewport().set_input_as_handled()
+			return
+
+
+func _cancel_selection() -> void:
+	if selected_heap < 0 or is_animating or (is_vs_ai and current_turn == Rules.PLAYER_AI):
+		return
+	_lower_pieces_in_heap(selected_heap)
+	selected_heap = -1
+	selected_take_count = 1
+	_update_heap_halos()
+	take_controls_container.hide()
+	_show_turn()
+
+
+func _show_turn() -> void:
+	var rule := tr("NIM_RULE_SHORT_MISERE" if is_misere else "NIM_RULE_SHORT_NORMAL")
+	set_status("%s · %s" % [tr("SEAT_PLAYER_N") % current_turn, rule])
 
 
 func _on_heap_selected(heap_idx: int) -> void:
@@ -397,6 +444,7 @@ func _on_heap_selected(heap_idx: int) -> void:
 	if selected_heap != -1 and selected_heap != heap_idx:
 		_lower_pieces_in_heap(selected_heap)
 		
+	$UI/Actions/Options.button_pressed = false
 	selected_heap = heap_idx
 	var max_available: int = heaps[heap_idx]
 	selected_take_count = clampi(selected_take_count, 1, max_available)
@@ -406,7 +454,7 @@ func _on_heap_selected(heap_idx: int) -> void:
 	_update_heap_halos()
 	
 	take_controls_container.visible = true
-	set_status(tr("NIM_HEAP_PICKED") % (65 + heap_idx))
+	_show_turn()
 
 
 func _set_take_count(count: int) -> void:
@@ -426,19 +474,20 @@ func _update_take_buttons_state() -> void:
 		
 	var available: int = heaps[selected_heap]
 	# A quantidade na própria ação evita comprimir o botão para fora da mesa.
-	take_label.hide()
-	btn_confirm_move.text = tr("NIM_CONFIRM_COUNT") % selected_take_count
-	
-	btn_take_1.disabled = (available < 1)
-	btn_take_2.disabled = (available < 2)
-	btn_take_3.disabled = (available < 3)
-	btn_take_all.text = tr("NIM_BTN_ALL")
-	
-	# Destaca o botão da quantidade selecionada
-	btn_take_1.modulate = Color(1.2, 1.2, 1.2) if selected_take_count == 1 else Color(0.8, 0.8, 0.8)
-	btn_take_2.modulate = Color(1.2, 1.2, 1.2) if selected_take_count == 2 else Color(0.8, 0.8, 0.8)
-	btn_take_3.modulate = Color(1.2, 1.2, 1.2) if selected_take_count == 3 else Color(0.8, 0.8, 0.8)
-	btn_take_all.modulate = Color(1.2, 1.2, 1.2) if selected_take_count == available and selected_take_count > 3 else Color(0.8, 0.8, 0.8)
+	while amounts.get_child_count() < available:
+		var count := amounts.get_child_count() + 1
+		var button := Button.new()
+		button.text = str(count)
+		button.custom_minimum_size = Vector2(88, 88)
+		button.clip_text = true
+		button.toggle_mode = true
+		button.pressed.connect(func(): _set_take_count(count))
+		amounts.add_child(button)
+	for button: Button in amounts.get_children():
+		var count := button.get_index() + 1
+		button.visible = count <= available
+		button.set_pressed_no_signal(count == selected_take_count)
+	btn_confirm_move.text = "%s · %c" % [tr("NIM_CONFIRM_COUNT") % selected_take_count, 65 + selected_heap]
 
 
 func _lift_selected_pieces() -> void:
@@ -453,7 +502,10 @@ func _lift_selected_pieces() -> void:
 		var is_picked: bool = (i >= total - selected_take_count)
 		var target_y: float = LIFT_Y if is_picked else TOKEN_HEIGHT * 0.5
 		
-		var tw := create_tween().set_parallel(true)
+		if (AppSettings.reduced_motion() or Quality3D.reduced_motion()):
+			piece.position.y = target_y
+			continue
+		var tw := piece.create_tween().set_parallel(true)
 		tw.tween_property(piece, "position:y", target_y, 0.18)\
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		if is_picked:
@@ -465,7 +517,10 @@ func _lower_pieces_in_heap(heap_idx: int) -> void:
 		return
 	var pieces: Array = piece_nodes[heap_idx]
 	for piece: Node3D in pieces:
-		var tw := create_tween()
+		if (AppSettings.reduced_motion() or Quality3D.reduced_motion()):
+			piece.position.y = TOKEN_HEIGHT * 0.5
+			continue
+		var tw := piece.create_tween()
 		tw.tween_property(piece, "position:y", TOKEN_HEIGHT * 0.5, 0.16)\
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
@@ -536,21 +591,20 @@ func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void
 
 	_play_place_sound()
 
+	var reduced := (AppSettings.reduced_motion() or Quality3D.reduced_motion())
 	for idx in range(total_tweens):
 		var piece: Node3D = moving_pieces[idx]
 		# Reparenta temporariamente para o BoardRoot para movimentação global
-		var glob_pos: Vector3 = piece.global_position
-		piece.get_parent().remove_child(piece)
-		$TabletopEnvironment3D/BoardRoot.add_child(piece)
-		piece.global_position = glob_pos
-		
-		# Destino na cesta com leve espalhamento aleatório
+		piece.reparent(discard_tray)
 		var dest_offset := Vector3(randf_range(-0.35, 0.35), float(idx) * 0.04, randf_range(-0.35, 0.35))
-		var final_dest := DISCARD_POS + dest_offset
+		var final_dest := dest_offset
+		if reduced:
+			piece.position = final_dest
+			continue
 		var mid_point := (piece.position + final_dest) * 0.5 + Vector3(0.0, 1.4, 0.0)
 		
 		var delay: float = float(idx) * 0.08
-		var tw := create_tween()
+		var tw := piece.create_tween()
 		tw.tween_interval(delay)
 		# Arco parabólico
 		tw.tween_property(piece, "position", mid_point, 0.24)\
@@ -567,6 +621,11 @@ func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void
 			if _tweens_pendentes <= 0:
 				_on_move_animation_finished(player)
 		)
+
+
+	if reduced:
+		_tweens_pendentes = 0
+		_on_move_animation_finished(player)
 
 
 func _on_move_animation_finished(last_player: int) -> void:
@@ -586,15 +645,8 @@ func _on_move_animation_finished(last_player: int) -> void:
 		set_status(tr("NIM_AI_THINKING"))
 		_trigger_ai_turn()
 	else:
-		if is_vs_ai:
-			set_status(tr("NIM_YOUR_TURN"))
-		else:
-			set_status(tr("NIM_PLAYER_TURN") % current_turn)
+		_show_turn()
 
-
-# ---------------------------------------------------------------------------
-# Turno e Raciocínio da IA
-# ---------------------------------------------------------------------------
 
 func _trigger_ai_turn() -> void:
 	# Pequeno timer antes de agir para sensação orgânica de tomada de decisão
@@ -683,7 +735,8 @@ func _handle_game_over(last_player: int) -> void:
 		else:
 			finish_game(tr("NIM_LOSE"), false, result)
 	else:
-		finish_game(tr("NIM_LOCAL_WIN") % winner, true, result)
+		var reason := tr("NIM_LAST_LOSES" if is_misere else "NIM_LAST_WINS") % last_player
+		finish_game("%s\n%s" % [tr("NIM_LOCAL_WIN") % winner, reason], true, result)
 
 
 # ---------------------------------------------------------------------------
@@ -707,8 +760,7 @@ func _on_btn_undo_pressed() -> void:
 		var count: int = last_move["take"]
 		Rules.undo_move_inplace(heaps, h_idx, count)
 		turn_count = maxi(0, turn_count - 1)
-		
-	current_turn = Rules.PLAYER_HUMAN
+		current_turn = last_move["player"]
 	selected_heap = -1
 	take_controls_container.visible = false
 	
@@ -716,11 +768,11 @@ func _on_btn_undo_pressed() -> void:
 	_build_3d_heaps_and_tokens()
 	_rebuild_heap_ui_buttons()
 	_update_hud_stats()
-	set_status(tr("NIM_UNDONE"))
+	_show_turn()
 
 
 func _on_btn_hint_pressed() -> void:
-	if is_animating or game_over:
+	if is_animating or game_over or (is_vs_ai and current_turn == Rules.PLAYER_AI):
 		return
 	play_click()
 	
@@ -761,6 +813,7 @@ const DEGRAUS_DO_BOTAO := [2, 4, 6, 8, 10]
 ## O botao empurra a escada. Quem grava e o DifficultyManager, entao a escolha
 ## sobrevive a fechar a cena -- coisa que o campo `ai_difficulty` nunca fez.
 func _on_difficulty_selected(degrau: int) -> void:
+	$UI/Actions/Options.button_pressed = false
 	play_click()
 	DifficultyManager.set_level(game_id, degrau)
 	ai_level = DifficultyManager.get_level(game_id)

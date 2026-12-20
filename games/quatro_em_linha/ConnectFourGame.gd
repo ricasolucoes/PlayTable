@@ -14,6 +14,8 @@ const PIECE_RADIUS = ConnectFourLayout.HOLE_RADIUS
 ## Estado da partida. As jogadas passam por ConnectFourRules, que e o que a
 ## suite exercita -- antes havia um ConnectFourBoard com a mesma logica escrita
 ## de novo sobre um Array de Arrays.
+var _full_column := -1
+var _aim := -1
 var board: Grid2D = null
 var is_player_turn: bool = true
 var vs_ai: bool = true
@@ -62,11 +64,23 @@ func _ready() -> void:
 	_ler_modo_de_rede()
 	
 	_setup_board_visuals()
+	# Exibe a recompensa com o resultado, depois do destaque da linha.
+	win_modal.visibility_changed.connect(func():
+		if win_modal.visible:
+			$RewardToast.show()
+	)
 	_setup_column_buttons()
+	$BoardArea.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	$BoardArea.size = Vector2(COLS, ROWS) * CELL_SIZE
+	board_front.draw.connect(_draw_marker)
+	$VBoxContainer.item_rect_changed.connect(_fit_board)
+	$VBoxContainer/StatusCard.resized.connect(_fit_board)
+	_fit_board.call_deferred()
 	btn_mode_toggle.pressed.connect(_on_mode_toggle_pressed)
 	_update_mode_button()
 	_update_turn_ui()
 	win_modal.visible = false
+	$RewardToast.show()
 	_started_at = Time.get_ticks_msec() / 1000.0
 	begin_match(_modo())
 
@@ -97,13 +111,50 @@ func _setup_board_visuals() -> void:
 	board_back.queue_redraw()
 	board_front.queue_redraw()
 
+func _fit_board() -> void:
+	var area: Rect2 = $VBoxContainer.get_rect().intersection(Rect2(Vector2.ZERO, size))
+	if mobile_hud_metrics != null:
+		area = area.intersection(mobile_hud_metrics.content_rect)
+	var card: Control = $VBoxContainer/StatusCard
+	var side := area.size.x > area.size.y and area.size.x >= 840
+	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if side else Control.SIZE_FILL
+	card.custom_minimum_size.x = clampf(area.size.x * 0.26, 210, 340) if side else 0.0
+	if side:
+		area.position.x += card.custom_minimum_size.x + 12
+		area.size.x -= card.custom_minimum_size.x + 12
+	else:
+		area.position.y += card.size.y + 12
+		area.size.y -= card.size.y + 12
+	var panel: Control = $BoardArea
+	var factor := minf(area.size.x / (panel.size.x + 36), area.size.y / (panel.size.y + 58))
+	panel.scale = Vector2.ONE * maxf(0.1, factor)
+	panel.position = (area.get_center() - panel.size * panel.scale / 2).round()
+
+
+func _draw_marker() -> void:
+	var col := _aim if _aim >= 0 else _full_column
+	if col < 0:
+		return
+	var point := Vector2((col + 0.5) * CELL_SIZE, 4)
+	var color := Color.WHITE if _aim >= 0 else Color.ORANGE
+	board_front.draw_colored_polygon(PackedVector2Array([
+		point, point + Vector2(-15, -24), point + Vector2(15, -24)]), color)
+
+
+func _set_aim(col: int) -> void:
+	_aim = col if not game_over and not is_animating and (not vs_ai or is_player_turn) else -1
+	board_front.queue_redraw()
+
+
 func _setup_column_buttons() -> void:
 	for child in col_buttons_container.get_children():
 		child.queue_free()
 		
 	for c in range(COLS):
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(maxf(CELL_SIZE - 4.0, UIKit.TOQUE_MIN), ROWS * CELL_SIZE + 40.0)
+		btn.custom_minimum_size = Vector2(CELL_SIZE, ROWS * CELL_SIZE)
+		btn.button_down.connect(_set_aim.bind(c))
+		btn.button_up.connect(_set_aim.bind(-1))
 		btn.flat = true
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.pressed.connect(_on_col_pressed.bind(c))
@@ -112,14 +163,17 @@ func _setup_column_buttons() -> void:
 func _on_col_pressed(col: int) -> void:
 	if game_over or is_animating or (vs_ai and not is_player_turn):
 		return
+	if em_rede and not NetworkManager.is_my_turn(_lado_da_vez()):
+		return
 	if not ConnectFourRules.can_drop(board, col):
+		_full_column = col
+		board_front.queue_redraw()
+		set_status(tr("CONNECT4_COLUMN_FULL") % (col + 1))
 		return
 		
 	# No modo local, os dois jogadores usam as mesmas colunas e o lado ativo
 	# define a cor da ficha que cai.
 	var player_id := 1 if vs_ai or is_player_turn else 2
-	if em_rede and not NetworkManager.is_my_turn(player_id):
-		return
 	if em_rede:
 		net_send({"col": col})
 	_make_move(col, player_id)
@@ -143,11 +197,27 @@ func _make_move(col: int, player_id: int) -> void:
 	if row < 0:
 		return
 	is_animating = true
+	if _full_column >= 0:
+		_full_column = -1
+		_update_turn_ui()
+	_set_aim(-1)
 		
 	var piece := PIECE_SCENE.instantiate()
 	piece.is_red = (player_id == 1)
 	piece.radius = PIECE_RADIUS
 	pieces_layer.add_child(piece)
+	var mark := Label.new()
+	mark.text = str(player_id)
+	mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mark.add_theme_font_size_override("font_size", 26)
+	mark.add_theme_color_override("font_color", Color.WHITE if player_id == 1 else Color.BLACK)
+	mark.add_theme_color_override("font_outline_color", Color.DARK_RED if player_id == 1 else Color.GOLD)
+	mark.add_theme_constant_override("outline_size", 4)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.size = Vector2(48, 48)
+	mark.position = -mark.size / 2
+	piece.add_child(mark)
 	
 	var center_x := col * CELL_SIZE + (CELL_SIZE * 0.5)
 	var spawn_y := -60.0
@@ -160,7 +230,7 @@ func _make_move(col: int, player_id: int) -> void:
 	var has_won := win_cells.size() >= 4
 	var is_board_full := ConnectFourRules.is_full(board)
 	
-	piece.drop_to(target_y, func():
+	var landed := func():
 		if not _same_round(round_id):
 			return
 		is_animating = false
@@ -183,7 +253,13 @@ func _make_move(col: int, player_id: int) -> void:
 			else:
 				is_player_turn = true
 				_update_turn_ui()
-	)
+	if WalletService.animations_enabled():
+		piece.drop_to(target_y, landed)
+	else:
+		piece.position.y = target_y
+		AudioManager.play_chip_drop()
+		# Preserve a trava contra toques consecutivos sem animar a queda.
+		piece.create_tween().tween_callback(landed).set_delay(0.18)
 
 ## Pensa fora da linha principal, durante a pausa de encenacao que ja existia.
 ##
@@ -192,7 +268,7 @@ func _make_move(col: int, player_id: int) -> void:
 ## fechada com a busca ainda rodando.
 func _do_ai_turn() -> void:
 	var round_id := _round_serial
-	if game_over:
+	if game_over or not vs_ai or is_player_turn or em_rede:
 		return
 
 	var plano := ConnectFourAI.achatar(board)
@@ -212,7 +288,7 @@ func _do_ai_turn() -> void:
 	if not _same_round(round_id):
 		return
 
-	if not is_inside_tree() or game_over:
+	if game_over or not vs_ai or is_player_turn or em_rede:
 		return
 
 	var ai_col: int = int(saida[0]) if not saida.is_empty() else -1
@@ -224,6 +300,7 @@ func _do_ai_turn() -> void:
 
 func _handle_game_won(winner_id: int, win_cells: Array[Vector2i]) -> void:
 	game_over = true
+	$RewardToast.hide()
 
 	# O 4 em Linha terminava direto no modal e nunca publicava a partida: nem a
 	# vitoria nem a derrota chegavam na gamificacao. `close_call` marca a
@@ -252,7 +329,7 @@ func _handle_game_won(winner_id: int, win_cells: Array[Vector2i]) -> void:
 		win_modal_sub.text = tr("CONNECT4_WIN_DESC") if venceu else tr("CONNECT4_LOSE_DESC")
 	_set_score_ui()
 	if AudioManager:
-		if venceu or not em_rede:
+		if venceu or (not em_rede and not vs_ai):
 			AudioManager.play_win()
 		else:
 			AudioManager.play_lose()
@@ -261,11 +338,14 @@ func _handle_game_won(winner_id: int, win_cells: Array[Vector2i]) -> void:
 	for cell in win_cells:
 		if piece_instances.has(cell):
 			piece_instances[cell].set_winning(true)
+			if not WalletService.animations_enabled():
+				piece_instances[cell].set_process(false)
 			
 	reveal_result_modal(win_modal, 0.8)
 
 func _handle_game_draw() -> void:
 	game_over = true
+	$RewardToast.hide()
 	report_match_result(false, {
 		"draw": true,
 		"time": Time.get_ticks_msec() / 1000.0 - _started_at,
@@ -306,6 +386,9 @@ func _set_score_ui() -> void:
 
 func _start_new_game() -> void:
 	win_modal.visible = false
+	$RewardToast.show()
+	_full_column = -1
+	_set_aim(-1)
 	board.fill(0)
 	for child in pieces_layer.get_children():
 		child.queue_free()

@@ -23,6 +23,7 @@ var vs_ai: bool = true
 ## significa nada: contra a maquina quem toca e sempre as pretas, e em rede
 ## quem manda e o assento da sala.
 var _lado_local: int = 1
+var _pressed_cell := Vector2i(-1, -1)
 
 @onready var board_3d: Board3D = $Board3D
 
@@ -41,7 +42,10 @@ func _ready() -> void:
 	ai_level = DifficultyManager.get_level(game_id)
 	board_3d.setup_board(8, 8, 0.75, "reversi_green")
 	# O toque entra pelo proprio tabuleiro: a casa tocada e a casa desenhada.
-	board_3d.cell_clicked.connect(_on_cell_clicked)
+	board_3d.cell_clicked.connect(_preview_cell)
+	board_3d.cell_released.connect(_release_cell)
+	board_3d.picker.mouse_exited.connect(_cancel_preview)
+	get_window().focus_exited.connect(_cancel_preview)
 	# Sem tema proprio a cena herda o `casino_green`, mesa de carteado, cujo teto de
 	# inclinacao de camera e 56 graus para a face da carta nao achatar. Isto aqui e
 	# tabuleiro: em retrato quem manda e a largura, a camera quer deitar mais para
@@ -57,6 +61,7 @@ func _ready() -> void:
 	_start_new_game()
 
 func _start_new_game() -> void:
+	_pressed_cell = Vector2i(-1, -1)
 	game_over = false
 	em_rede = net_active()
 	_lado_local = 1
@@ -76,7 +81,7 @@ func _start_new_game() -> void:
 	if em_rede and not is_player_turn:
 		set_status(tr("NET_THEIR_TURN") % net_opponent_name())
 	elif not vs_ai:
-		set_status(tr("TURN_PLAYER") % _lado_local)
+		set_status(_turn_text())
 	else:
 		set_status(tr("REVERSI_YOUR_TURN_LONG"))
 
@@ -141,6 +146,40 @@ func _highlight_valid_moves() -> void:
 	destinos.assign(ReversiRules.get_valid_moves(grid_data, _meu()))
 	board_3d.set_cells_state(destinos, Board3D.CellState.VALID)
 
+func _turn_text() -> String:
+	var turn := tr("NET_YOUR_TURN") if em_rede else tr("TURN_PLAYER") % _lado_local
+	if vs_ai and not em_rede:
+		return tr("REVERSI_YOUR_TURN")
+	return turn + " • " + tr("REVERSI_BLACK" if _meu() == 1 else "REVERSI_WHITE")
+
+
+func _preview_cell(r: int, c: int) -> void:
+	_cancel_preview()
+	if game_over or not is_player_turn:
+		return
+	_pressed_cell = Vector2i(r, c)
+	if not ReversiRules.get_flipped_pieces(grid_data, _pressed_cell, _meu()).is_empty():
+		board_3d.set_cell_state(r, c, Board3D.CellState.SELECTED)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_cancel_preview()
+
+
+func _cancel_preview() -> void:
+	if _pressed_cell.x >= 0:
+		_pressed_cell = Vector2i(-1, -1)
+		_highlight_valid_moves()
+
+
+func _release_cell(r: int, c: int) -> void:
+	var same_cell := _pressed_cell == Vector2i(r, c)
+	_cancel_preview()
+	if same_cell:
+		_on_cell_clicked(r, c)
+
+
 func _on_cell_clicked(r: int, c: int) -> void:
 	if game_over or not is_player_turn: return
 	
@@ -150,6 +189,7 @@ func _on_cell_clicked(r: int, c: int) -> void:
 	if flipped.size() == 0:
 		# Recusar calado e o que faz o jogo parecer quebrado: quem nao conhece a
 		# regra do flanqueio conclui que o toque nao esta chegando.
+		level_label.text = _turn_text()
 		set_status(tr("REVERSI_INVALID"))
 		if AudioManager:
 			AudioManager.play_error()
@@ -214,7 +254,7 @@ func _after_remote_move() -> void:
 		return
 	if minhas.size() > 0:
 		is_player_turn = true
-		set_status(tr("NET_YOUR_TURN"))
+		set_status(_turn_text())
 	else:
 		is_player_turn = false
 		set_status(tr("NET_YOU_PASS") % net_opponent_name())
@@ -264,7 +304,7 @@ func _after_player_move() -> void:
 	if not vs_ai and not em_rede:
 		if rival_moves.size() > 0:
 			_lado_local = _rival()
-			set_status(tr("TURN_PLAYER") % _lado_local)
+			set_status(_turn_text())
 		else:
 			set_status(tr("PLAYER_PASSES") % _rival())
 		_highlight_valid_moves()
@@ -279,7 +319,7 @@ func _after_player_move() -> void:
 		set_status(tr("REVERSI_AI_TURN"))
 		_highlight_valid_moves()
 		await get_tree().create_timer(0.6).timeout
-		if not _same_round(round_id):
+		if not _ai_turn_active(round_id):
 			return
 		_play_ai_turn()
 	else:
@@ -312,12 +352,14 @@ func _pensar_jogada_ia() -> Vector2i:
 	return Vector2i(idx / ReversiRules.COLS, idx % ReversiRules.COLS)
 
 
+func _ai_turn_active(round_id: int) -> bool:
+	return _same_round(round_id) and vs_ai and not em_rede and not game_over and not is_player_turn
+
+
 func _play_ai_turn() -> void:
 	var round_id := _round_serial
 	var ai_move: Vector2i = await _pensar_jogada_ia()
-	if not _same_round(round_id):
-		return
-	if not is_inside_tree() or game_over:
+	if not _ai_turn_active(round_id):
 		return
 	if ai_move != Vector2i(-1, -1):
 		_aplicar_jogada(ai_move, 2)
@@ -337,7 +379,7 @@ func _play_ai_turn() -> void:
 	else:
 		set_status(tr("REVERSI_YOU_NO_MOVES"))
 		await get_tree().create_timer(0.6).timeout
-		if not _same_round(round_id):
+		if not _ai_turn_active(round_id):
 			return
 		_play_ai_turn()
 
@@ -350,18 +392,20 @@ func _on_modo_trocado(novo_vs_ai: bool) -> void:
 
 func _end_game() -> void:
 	# get_winner devolve {"winner", "black", "white"}, nao o id do vencedor.
-	var winner: int = ReversiRules.get_winner(grid_data)["winner"]
+	var result := ReversiRules.get_winner(grid_data)
+	var winner: int = result["winner"]
+	var score := "\n%s %d × %d %s" % [tr("REVERSI_BLACK"), result.black, result.white, tr("REVERSI_WHITE")]
 	if not vs_ai and not em_rede:
 		# Os dois estao na mesma mesa: o cartao anuncia o lado, nao "voce".
 		if winner == 0:
-			finish_game(tr("DRAW_TITLE"), false, {"draw": true, "mode": "versus"})
+			finish_game(tr("DRAW_TITLE") + score, false, {"draw": true, "mode": "versus"})
 		else:
-			finish_game(tr("PLAYER_WINS") % winner, winner == 1, {"mode": "versus"})
+			finish_game(tr("PLAYER_WINS") % winner + score, winner == 1, {"mode": "versus"})
 		return
 	if winner == _meu():
-		finish_game(tr("RESULT_YOU_WIN"), true, {"mode": "online" if em_rede else "ai"})
+		finish_game(tr("RESULT_YOU_WIN") + score, true, {"mode": "online" if em_rede else "ai"})
 	elif winner == _rival():
 		var msg := tr("NET_OPPONENT_WINS") % net_opponent_name() if em_rede else tr("RESULT_AI_WINS")
-		finish_game(msg, false, {"mode": "online" if em_rede else "ai"})
+		finish_game(msg + score, false, {"mode": "online" if em_rede else "ai"})
 	else:
-		finish_game(tr("DRAW_TITLE"), false, {"draw": true, "mode": "online" if em_rede else "ai"})
+		finish_game(tr("DRAW_TITLE") + score, false, {"draw": true, "mode": "online" if em_rede else "ai"})

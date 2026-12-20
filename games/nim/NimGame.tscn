@@ -33,6 +33,8 @@ layout_mode = 1
 
 [node name="Presets" type="ScrollContainer" parent="UI"]
 metadata/mobile_hud_band = "content_header"
+metadata/collapse_when_hidden = true
+visible = false
 metadata/mobile_hud_margin = 12.0
 layout_mode = 1
 anchors_preset = 10
@@ -53,6 +55,8 @@ theme_override_constants/separation = 8
 
 [node name="DiffContainer" type="ScrollContainer" parent="UI"]
 metadata/mobile_hud_band = "content_header"
+metadata/collapse_when_hidden = true
+visible = false
 metadata/mobile_hud_margin = 12.0
 layout_mode = 1
 anchors_preset = 10
@@ -94,7 +98,8 @@ size_flags_horizontal = 3
 alignment = 1
 theme_override_constants/separation = 10
 
-[node name="TakeControls" type="HBoxContainer" parent="UI"]
+[node name="TakeControls" type="VBoxContainer" parent="UI"]
+custom_minimum_size = Vector2(0, 184)
 metadata/mobile_hud_band = "bottom"
 metadata/mobile_hud_margin = 12.0
 visible = false
@@ -112,31 +117,27 @@ grow_vertical = 0
 alignment = 1
 theme_override_constants/separation = 8
 
-[node name="TakeLabel" type="Label" parent="UI/TakeControls"]
+[node name="Amounts" type="HBoxContainer" parent="UI/TakeControls"]
 layout_mode = 2
-text = ""
+alignment = 1
+theme_override_constants/separation = 6
 
-[node name="BtnTake1" type="Button" parent="UI/TakeControls"]
-custom_minimum_size = Vector2(88.0, 88.0)
+[node name="Commands" type="HBoxContainer" parent="UI/TakeControls"]
 layout_mode = 2
-text = "1"
+alignment = 1
+theme_override_constants/separation = 8
 
-[node name="BtnTake2" type="Button" parent="UI/TakeControls"]
-custom_minimum_size = Vector2(88.0, 88.0)
+[node name="Cancel" type="Button" parent="UI/TakeControls/Commands"]
 layout_mode = 2
-text = "2"
+custom_minimum_size = Vector2(88, 88)
+text = "BTN_CANCEL"
 
-[node name="BtnTake3" type="Button" parent="UI/TakeControls"]
-custom_minimum_size = Vector2(88.0, 88.0)
-layout_mode = 2
-text = "3"
-
-[node name="BtnTakeAll" type="Button" parent="UI/TakeControls"]
+[node name="BtnTakeAll" type="Button" parent="UI/TakeControls/Commands"]
 custom_minimum_size = Vector2(88.0, 88.0)
 layout_mode = 2
 text = "NIM_BTN_ALL"
 
-[node name="BtnConfirm" type="Button" parent="UI/TakeControls"]
+[node name="BtnConfirm" type="Button" parent="UI/TakeControls/Commands"]
 custom_minimum_size = Vector2(130.0, 88.0)
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.95, 0.4, 1)
@@ -182,6 +183,12 @@ custom_minimum_size = Vector2(100.0, 88.0)
 layout_mode = 2
 text = "NIM_BTN_MISERE"
 clip_text = true
+
+[node name="Options" type="Button" parent="UI/Actions"]
+layout_mode = 2
+custom_minimum_size = Vector2(88, 88)
+text = "⚙"
+toggle_mode = true
 
 [node name="BtnRestart" type="Button" parent="UI/Actions"]
 custom_minimum_size = Vector2(95.0, 88.0)

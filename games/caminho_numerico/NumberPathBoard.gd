@@ -26,6 +26,7 @@ var _flashing_cell: Vector2i = Vector2i(-1, -1)
 var _flash_tween: Tween = null
 var _active_touch_index: int = -1
 var _is_mouse_down: bool = false
+var return_cell := Vector2i(-1, -1)
 var _pointer_cell := Vector2i(-1, -1)
 var _anim_time: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
@@ -182,6 +183,8 @@ func setup_puzzle(w: int, h: int, puzzle_data_or_clues: Variant) -> void:
 
 
 func _on_model_path_changed(new_path: Array[Vector2i]) -> void:
+	return_cell = Vector2i(-1, -1)
+	_flashing_cell = Vector2i(-1, -1)
 	path_updated.emit(new_path)
 	queue_redraw()
 
@@ -219,8 +222,18 @@ func _spawn_burst(pos: Vector2, max_radius: float, color: Color, duration: float
 
 
 func _on_model_mistake(cell: Vector2i, _reason: String) -> void:
+	return_cell = Vector2i(-1, -1)
 	_flashing_cell = cell
 	mistake_made.emit(cell)
+
+	if is_inside_tree() and AppSettings.reduced_motion():
+		if _shake_tween and _shake_tween.is_valid():
+			_shake_tween.kill()
+		if _flash_tween and _flash_tween.is_valid():
+			_flash_tween.kill()
+		_shake_offset = Vector2.ZERO
+		queue_redraw()
+		return
 
 	# Efeito de tremor (shake)
 	if is_inside_tree():
@@ -253,7 +266,16 @@ func _on_model_mistake(cell: Vector2i, _reason: String) -> void:
 # ENTRADA DO USUÁRIO & TOUCH / DRAG
 # =============================================================================
 
+func lock_input() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_active_touch_index = -1
+	_is_mouse_down = false
+	_pointer_cell = Vector2i(-1, -1)
+
+
 func _gui_input(event: InputEvent) -> void:
+	if mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		return
 	if model == null or model.is_completed:
 		return
 	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
@@ -467,7 +489,7 @@ func _draw() -> void:
 			cell_size,
 			cell_size
 		)
-		draw_rect(flash_rect, COLOR_MISTAKE, true)
+		draw_rect(flash_rect.grow(-4), COLOR_MISTAKE, false, 5.0)
 
 	# 4. Portais Quânticos (Vórtices Cósmicos)
 	_draw_all_portals(offset_x, offset_y, cell_size)
@@ -486,6 +508,8 @@ func _draw() -> void:
 
 	# 9. Pistas Numéricas (Badges, Textos e Indicador do Próximo Alvo)
 	_draw_all_clues(offset_x, offset_y, cell_size)
+	if return_cell != Vector2i(-1, -1):
+		draw_rect(Rect2(_get_cell_center_pos(return_cell) - Vector2.ONE * cell_size * 0.46, Vector2.ONE * cell_size * 0.92), COLOR_CLUE_START, false, 6.0)
 
 
 # =============================================================================

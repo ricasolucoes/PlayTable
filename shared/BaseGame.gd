@@ -63,6 +63,7 @@ var rules_panel: RulesPanel = null
 ## proximo passo ("Proximo nivel" quando a escada subiu). `finish_game()` o
 ## apresenta; jogos com modal proprio de resultado desligam `uses_result_panel`.
 var result_panel: ResultPanel = null
+var _restore_restart_button := false
 var uses_result_panel: bool = true
 
 ## O ultimo fechamento na escada: `{"level": degrau, "delta": +1/-1/0}`. Vazio
@@ -129,6 +130,18 @@ func _montar_resultado() -> void:
 	result_panel.primary_pressed.connect(_on_result_primary)
 	result_panel.menu_pressed.connect(go_back_to_menu)
 	add_child(result_panel)
+	result_panel.visibility_changed.connect(_sync_restart_visibility)
+
+
+func _sync_restart_visibility() -> void:
+	if not is_instance_valid(btn_restart):
+		return
+	if result_panel.visible:
+		_restore_restart_button = btn_restart.visible
+		btn_restart.hide()
+	elif _restore_restart_button:
+		_restore_restart_button = false
+		btn_restart.visible = game_over
 
 
 # ------------------------------------------------------------ partida em rede
@@ -210,10 +223,8 @@ func _on_net_peer_left() -> void:
 	var aviso := tr("NET_OPPONENT_LEFT") % net_opponent_name()
 	set_status(aviso)
 	if result_panel != null and uses_result_panel:
-		var nivel := DifficultyManager.get_level(game_id) if DifficultyManager != null else 1
-		# Nao e empate: ninguem empatou, o outro foi embora. O cartao diz "Fim de
-		# partida", e a linha de baixo conta o que houve.
-		result_panel.present_now(false, false, nivel, 0, aviso)
+		# Após a saída a cena volta ao modo local que manteve durante a partida.
+		result_panel.present_disconnect(aviso, "vs_ai" in self and bool(get("vs_ai")))
 
 
 ## O botao principal do cartao: recomecar no degrau em que a escada ficou. Se
@@ -679,6 +690,9 @@ func _on_restart_pressed() -> void:
 func _begin_round() -> void:
 	_round_serial += 1
 	_result_reported = false
+	var notices := get_node_or_null("RewardToast") as RewardToast
+	if notices:
+		notices.clear_round_notices()
 	if is_instance_valid(_restart_dialog):
 		_restart_dialog.hide()
 	if WalletService != null:
@@ -749,20 +763,21 @@ func finish_game(message: String, player_won: bool = false, extra: Dictionary = 
 		env_3d.celebrate_win()
 	var draw := bool(extra.get("draw", false))
 	# A derrota tinha silencio; a vitoria, cada jogo toca a sua fanfarra.
-	if AudioManager != null and not player_won and not draw:
+	var dupla := str(extra.get("mode", "")) in ["versus", "pass_play"]
+	if AudioManager != null and not player_won and not draw and not dupla:
 		AudioManager.play_lose()
-	_apresentar_resultado(message, player_won, draw)
+	_apresentar_resultado(message, player_won, draw, dupla)
 
 
 ## Mostra o cartao de fim de partida com o degrau que `report_match_result()`
 ## acabou de fechar. Sem DifficultyManager (suite sem autoload) o cartao ainda
 ## aparece, so sem a linha do degrau.
-func _apresentar_resultado(message: String, player_won: bool, draw: bool) -> void:
+func _apresentar_resultado(message: String, player_won: bool, draw: bool, dupla: bool = false) -> void:
 	if not uses_result_panel or result_panel == null:
 		return
 	var nivel := int(last_difficulty.get("level", DifficultyManager.DEFAULT_LEVEL if DifficultyManager else 1))
 	var delta := int(last_difficulty.get("delta", 0))
-	result_panel.present(player_won, draw, nivel, delta, message)
+	result_panel.present(player_won, draw, nivel, delta, message, dupla)
 
 
 ## Anuncia que uma partida comecou.

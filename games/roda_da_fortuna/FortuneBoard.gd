@@ -21,7 +21,7 @@ var _animation: Tween
 func setup(_host: Control, config: Dictionary) -> void:
 	_segments = config.segments
 	_step = TAU / _segments.size()
-	custom_minimum_size.y = 400
+	custom_minimum_size.y = 320
 	mouse_filter = MOUSE_FILTER_PASS
 	_rotor.name = "Rotor"
 	_cover.name = "Pointer"
@@ -45,6 +45,15 @@ func _center() -> void:
 
 func refresh() -> void:
 	_rotor.queue_redraw()
+
+
+func format_results(recent: Label, message: Label, summaries: PackedStringArray, last: Dictionary) -> void:
+	# Duas duplas cabem na lateral mesmo com setores de dois dígitos e 0,5×.
+	if summaries.size() > 2:
+		recent.text = tr("CASINO_RECENT") % "   ·   ".join(summaries.slice(0, 2))
+		recent.text += "\n" + "   ·   ".join(summaries.slice(2))
+	if not last.is_empty() and not summaries.is_empty() and message.text.begins_with(summaries[0]):
+		message.text = message.text.replace(summaries[0] + "  •  ", summaries[0] + "\n")
 
 
 func _multiplier(units: int) -> String:

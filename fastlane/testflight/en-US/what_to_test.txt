@@ -1,3 +1,4 @@
 After updating, check that your balance and history are intact. Once the Casino is unlocked, try the 12 new games and check that your PT balance stays the same. Pass the device between players in Categories. In Liar’s Dice, check that other players’ dice stay hidden until a challenge. In Dragon Tiger, watch for cards shifting as they turn over.
 In Battleship, drag a ship to the edge of the board. During combat, adjust your aim before lifting your finger and check that the shot hits the last square you selected.
 In Chess, play against the computer and a friend, undo a move and open the move list. Switch between Texas Hold’em and Video Poker. In Solitaire and Spider, drag a run and cancel the gesture. Check that the cards return to their original column.
+In Checkers, try moving a blocked piece when a capture is required. Finish a two-player game and check the result and restart button.

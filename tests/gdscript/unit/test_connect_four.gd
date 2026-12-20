@@ -34,6 +34,32 @@ func test_modo_local_alterna_os_dois_jogadores() -> void:
 	assert_true(jogo.is_player_turn, "a vez volta ao Jogador 1")
 
 
+func test_rodada_nova_descarta_resultado_e_ia_pendentes() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	jogo.reveal_result_modal(jogo.win_modal, 0.2)
+	jogo._on_top_bar_mode_pressed(false)
+	jogo._on_col_pressed(3)
+	await wait_seconds(0.9)
+	assert_false(jogo.win_modal.visible)
+	assert_eq(jogo.board.get_cell(ROWS - 1, 3), 1)
+	jogo._on_top_bar_mode_pressed(true)
+	jogo._on_col_pressed(0)
+	await wait_until(func(): return not jogo.is_player_turn, 2.0)
+	jogo._on_top_bar_mode_pressed(false)
+	await wait_seconds(0.8)
+	assert_eq(jogo.piece_instances.size(), 0)
+	assert_true(jogo.is_player_turn)
+
+
+func test_alvos_coincidem_com_as_colunas() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	await wait_frames(3)
+	for c in COLS:
+		var alvo: Control = jogo.col_buttons_container.get_child(c)
+		assert_eq(alvo.position.x, c * jogo.CELL_SIZE)
+		assert_eq(alvo.size, Vector2(jogo.CELL_SIZE, ROWS * jogo.CELL_SIZE))
+
+
 func test_catalogo_marca_quatro_em_linha_como_2_jogadores() -> void:
 	var definicao := GameCatalog.find_by_id("quatro_em_linha")
 	assert_not_null(definicao, "quatro em linha existe no catalogo")

@@ -135,10 +135,10 @@ func jump_to(target: Vector3, height: float = Tokens3D.ARC_LONG, duration: float
 	_move_tween.tween_property(self, "position:x", target.x, d).set_trans(Tween.TRANS_SINE)
 	_move_tween.tween_property(self, "position:z", target.z, d).set_trans(Tween.TRANS_SINE)
 
-	var vertical := create_tween()
-	vertical.tween_property(self, "position:y", peak, d * 0.45) \
+	# O arco pertence ao mesmo movimento para que um reinício cancele os três eixos.
+	_move_tween.tween_property(self, "position:y", peak, d * 0.45) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	vertical.tween_property(self, "position:y", target.y, d * 0.55) \
+	_move_tween.tween_property(self, "position:y", target.y, d * 0.55).from(peak).set_delay(d * 0.45) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 ## Queda vertical: pecas que sao soltas de cima (Quatro em Linha, semeadura).

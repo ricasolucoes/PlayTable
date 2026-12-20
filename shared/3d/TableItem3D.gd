@@ -22,6 +22,7 @@ var reject_settle: float = 0.03
 
 ## Altura atual acima da superfície de apoio.
 var _lift: float = 0.0
+var _reject_tween: Tween
 
 
 # ------------------------------------------------------------------ elevação
@@ -44,15 +45,23 @@ func select(enable: bool) -> void:
 
 ## Tremor lateral de jogada recusada.
 func reject() -> void:
+	if _reject_tween != null and _reject_tween.is_running():
+		return
+	_shake(self, position.x)
+
+
+func _shake(target: Node3D, origin: float) -> void:
+	_kill(_reject_tween)
 	var d := Quality3D.duration(Tokens3D.DUR_FAST, false)
 	if d <= 0.0:
+		target.position.x = origin
 		return
-	var origin := position.x
 	var tw := create_tween()
-	tw.tween_property(self, "position:x", origin - reject_shake, d * 0.25)
-	tw.tween_property(self, "position:x", origin + reject_shake, d * 0.25)
-	tw.tween_property(self, "position:x", origin - reject_settle, d * 0.25)
-	tw.tween_property(self, "position:x", origin, d * 0.25)
+	_reject_tween = tw
+	tw.tween_property(target, "position:x", origin - reject_shake, d * 0.25)
+	tw.tween_property(target, "position:x", origin + reject_shake, d * 0.25)
+	tw.tween_property(target, "position:x", origin - reject_settle, d * 0.25)
+	tw.tween_property(target, "position:x", origin, d * 0.25)
 
 
 ## Encolhe o objeto até sumir. Token3D acrescenta a queda e sobrescreve.

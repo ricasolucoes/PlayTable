@@ -42,27 +42,20 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 8
 
-[node name="TopSpacer" type="Control" parent="UI/VBoxContainer"]
-custom_minimum_size = Vector2(0, 230)
-layout_mode = 2
 mouse_filter = 2
 
 [node name="CenterContainer" type="CenterContainer" parent="UI/VBoxContainer"]
 layout_mode = 2
 size_flags_vertical = 3
+mouse_filter = 2
 
 [node name="NumberPathBoard" type="Control" parent="UI/VBoxContainer/CenterContainer"]
-custom_minimum_size = Vector2(580, 580)
+
 layout_mode = 2
 script = ExtResource("2_numboard")
 
-[node name="BottomBar" type="HBoxContainer" parent="UI/VBoxContainer"]
-custom_minimum_size = Vector2(0, 90)
-layout_mode = 2
-theme_override_constants/separation = 24
-alignment = 1
 
-[node name="BtnHint" type="Button" parent="UI/VBoxContainer/BottomBar"]
+[node name="BtnHint" type="Button" parent="UI"]
 custom_minimum_size = Vector2(160, 56)
 layout_mode = 2
 size_flags_vertical = 4

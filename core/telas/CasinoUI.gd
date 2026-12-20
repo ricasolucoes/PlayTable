@@ -43,7 +43,7 @@ static func payout_cents(entry: Dictionary) -> int:
 static func round_result(entry: Dictionary) -> String:
 	var payout := payout_cents(entry)
 	var net: int = payout - entry.stake * 100
-	return TranslationServer.translate("CASINO_RESULT") % [summary(entry), WalletService.format_cents(payout),
+	return TranslationServer.translate("CASINO_RESULT").replace(" PT", "\u00a0PT") % [summary(entry), WalletService.format_cents(payout),
 		("+" if net > 0 else "") + WalletService.format_cents(net)]
 
 
@@ -63,7 +63,11 @@ static func selection(entry: Dictionary) -> String:
 			hands.append(" ".join(cards))
 		return "%s\n%s" % [" · ".join(sides), "   /   ".join(hands)]
 	if entry.game == "roleta_americana":
-		return str(entry.bets)
+		var table = load("res://games/roleta_americana/RouletteTable.gd")
+		var lines := PackedStringArray()
+		for id: String in entry.bets:
+			lines.append("%s · %s PT" % [table.position_label(id), WalletService.format_coins(entry.bets[id])])
+		return "\n".join(lines)
 	return ""
 
 
@@ -77,7 +81,13 @@ static func connect_action(button: Button, action: Callable) -> void:
 			action.call()
 	UIKit.conectar_toque(button, activate)
 	if button.has_signal(&"tapped"):
-		button.pressed.connect(activate)
+		# Um toque cancelado ou filtrado pelo grupo não pode reaparecer
+		# como pressed nativo. Teclado e acessibilidade continuam ativos.
+		button.pressed.connect(func() -> void:
+			if button is JogosTapButton and button.has_pointer_event():
+				return
+			activate.call()
+		)
 
 
 static func dismiss_panel(host: Node) -> bool:

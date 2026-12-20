@@ -4,8 +4,11 @@ extends "res://shared/social/SocialScreen.gd"
 ## jogador e encaminha o comando associado à carta física ou ao botão.
 const GAP := 8
 const PER_PAGE := 12
+const CARD_TEXT := preload("res://shared/social/CardText.gd")
 
 var _page := 0
+var _controls: VBoxContainer
+var _wide := false
 var _table_scroll: ScrollContainer
 var _meld_targets: Dictionary = {}
 @onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
@@ -60,32 +63,37 @@ func _drop_card(action: String, point: Vector2) -> void:
 		return
 	if not body.get_parent().get_global_rect().has_point(point):
 		return
-	var hand := body.get_node_or_null("Hand") as Control
+	var hand := _controls.get_node_or_null("Hand") as Control
 	if action in ["draw", "take"]:
 		if hand and hand.get_global_rect().has_point(point):
 			act(action)
 		return
-	if not body.get_node("Table").get_global_rect().has_point(point):
+	if not _table_scroll.get_parent().get_global_rect().has_point(point):
 		return
 	if game_id in ["buraco", "cacheta", "pife"]:
 		# Preserva grupos já marcados. Descartar exige uma única carta.
-		var drop_action := "discard"
+		var drop_action := ""
+		if not _table_scroll.get_global_rect().has_point(point):
+			return
 		for target: Control in _meld_targets:
 			if target.get_global_rect().has_point(point):
 				drop_action = _meld_targets[target]
 				if drop_action.is_empty():
 					return
 				break
+		if drop_action.is_empty():
+			return
 		var selected := false
 		for card: Dictionary in state.hand:
 			if card.get("selected", false):
 				if card.get("action", "") != action:
 					return
 				selected = true
-		if not selected and not act(action):
+		if not selected and not play(action):
 			return
 		# Se a carta não encaixar, mantenha a seleção e a vez do jogador.
-		act(drop_action)
+		if not act(drop_action) and not selected:
+			_refresh(action)
 	else:
 		act(action)
 
@@ -106,8 +114,17 @@ func act(action: String) -> bool:
 			if state.hand[index].get("selected", false):
 				_page = floori(float(index) / PER_PAGE)
 				break
+	AudioManager.play_card_flip()
 	_refresh(action)
 	return true
+
+
+func rules() -> String:
+	return CARD_TEXT.rules(game_id, TranslationServer.get_locale().left(2), super.rules())
+
+
+func _text(value: String) -> String:
+	return CARD_TEXT.display(value, TranslationServer.get_locale().left(2))
 
 
 func _refresh(action: String) -> void:
@@ -122,30 +139,56 @@ func _refresh(action: String) -> void:
 		child.queue_free()
 	# O espaço restante admite a barra da rolagem externa em paisagem.
 	var width := size.x - _safe.get_theme_constant("margin_left") - _safe.get_theme_constant("margin_right") - 16
+	_wide = width >= 880 and size.x > size.y
+	var side_score := _wide and game_id in ["buraco", "cacheta", "pife"]
 	var score := UIKit.cartao(false)
 	score.name = "Score"
-	score.add_child(label(state.score, 27 if game_id == "buraco" else 30))
-	body.add_child(score)
+	score.add_child(label(_text(state.score), 27 if game_id == "buraco" or side_score else 30))
+	if not side_score:
+		body.add_child(score)
 	var moving := WalletService.animations_enabled() and action not in ["resize", "clear", "page", "hint"] and not action.begins_with("card:")
-	_table(width, moving)
+	_controls = body
+	var board_parent: Container = body
+	var board_width := width
+	if _wide:
+		var row := UIKit.hbox(14)
+		row.size_flags_vertical = SIZE_EXPAND_FILL
+		body.add_child(row)
+		board_parent = row
+		if side_score:
+			var overview := UIKit.vbox(8)
+			overview.size_flags_horizontal = SIZE_EXPAND_FILL
+			row.add_child(overview)
+			overview.add_child(score)
+			board_parent = overview
+		_controls = UIKit.vbox(10)
+		_controls.alignment = BoxContainer.ALIGNMENT_CENTER
+		var min_width := 568 if game_id == "buraco" else 472
+		width = maxi(min_width, floori(width * 0.50))
+		board_width -= width + 14
+		_controls.custom_minimum_size.x = width
+	_table(board_parent, board_width, moving)
+	if _wide:
+		body.get_child(-1).add_child(_controls)
 	if offset > 0:
 		_table_scroll.set_deferred("scroll_vertical", offset)
-	var status := label(state.status, 32)
+	var status := label(_text(state.status), 27 if side_score else 32)
 	status.name = "Status"
 	status.add_theme_color_override("font_color", UIKit.OURO)
-	body.add_child(status)
+	_controls.add_child(status)
 	_hand(width, moving)
 	_actions(width)
 
 
-func _table(width: float, moving: bool) -> void:
+func _table(parent: Container, width: float, moving: bool) -> void:
 	var frame := UIKit.cartao(false)
 	frame.name = "Table"
 	frame.size_flags_vertical = SIZE_EXPAND_FILL
 	var cloth := frame.get_theme_stylebox("panel") as StyleBoxFlat
 	cloth.bg_color = Color("06382f82")
 	cloth.border_color = Color("cca7619c")
-	body.add_child(frame)
+	frame.size_flags_horizontal = SIZE_EXPAND_FILL
+	parent.add_child(frame)
 	# Nas partidas longas as sequências baixadas rolam separadamente.
 	# As ações e a mão continuam disponíveis enquanto se consulta a mesa.
 	_table_scroll = UIKit.rolagem()
@@ -162,7 +205,7 @@ func _table(width: float, moving: bool) -> void:
 	var rummy := game_id in ["buraco", "cacheta", "pife"]
 	for i in rows.size():
 		var row: Dictionary = rows[i]
-		var caption := label(row.title, 27)
+		var caption := label(_text(row.title), 27)
 		caption.add_theme_color_override("font_color", UIKit.OURO_FRACO)
 		stack.add_child(caption)
 		var cards: Array = row.get("cards", []).duplicate(true)
@@ -177,14 +220,18 @@ func _table(width: float, moving: bool) -> void:
 					cards[-1].label = entry.label
 			cards.push_front(stock)
 		if not cards.is_empty():
-			var compact := rows.size() > 2 and rummy
+			var compact := rows.size() > 2 and (rummy or _wide)
 			var first := stack.get_child_count() - 1
 			_lineup(stack, cards, area, 90.0 if compact else 160.0, false, moving)
+			if rummy and i == 0 and cards.size() > 1:
+				var pile := stack.get_child(-1).get_child(-1) as Control
+				pile.name = "DiscardPile"
+				_meld_targets[pile] = "discard"
 			if game_id == "buraco" and i > 0:
 				for j in range(first, stack.get_child_count()):
 					_meld_targets[stack.get_child(j)] = row.get("drop_action", "")
 	if not state.message.is_empty():
-		stack.add_child(label(state.message, 27))
+		stack.add_child(label(_text(state.message), 27))
 
 
 func _hand(width: float, moving: bool) -> void:
@@ -195,20 +242,25 @@ func _hand(width: float, moving: bool) -> void:
 	_page = clampi(_page, 0, pages - 1)
 	var hand := UIKit.vbox(10)
 	hand.name = "Hand"
-	body.add_child(hand)
+	_controls.add_child(hand)
 	if pages > 1:
 		var pager := UIKit.hbox()
 		var previous := button("‹", _go_to.bind((_page + pages - 1) % pages))
 		previous.name = "PreviousCards"
 		previous.accessibility_name = local_text("Cartas anteriores", "Previous cards", "Cartas anteriores")
 		pager.add_child(previous)
-		pager.add_child(label("%d cartas  ·  %d / %d" % [cards.size(), _page + 1, pages], 27))
+		pager.add_child(label("%d %s  ·  %d / %d" % [cards.size(), local_text("cartas", "cards", "cartas"), _page + 1, pages], 27))
 		var following := button("›", _go_to.bind((_page + 1) % pages))
 		following.name = "NextCards"
 		following.accessibility_name = local_text("Próximas cartas", "Next cards", "Siguientes cartas")
 		pager.add_child(following)
 		hand.add_child(pager)
-	_lineup(hand, cards.slice(_page * PER_PAGE, (_page + 1) * PER_PAGE), width, 205, true, moving)
+	var limit := 205
+	if _wide:
+		limit = 88 if cards.size() > 5 else 148
+	elif size.y < 1080:
+		limit = 134
+	_lineup(hand, cards.slice(_page * PER_PAGE, (_page + 1) * PER_PAGE), width, limit, true, moving)
 
 
 func _go_to(page: int) -> void:
@@ -263,7 +315,7 @@ func _card(data: Dictionary, width: float, moving: bool, slot: int) -> Control:
 		tile = b
 	tile.accessibility_name = data.face if data.face != "?" else local_text("Carta fechada", "Face down", "Boca abajo")
 	if data.has("label"):
-		tile.accessibility_name = data.label
+		tile.accessibility_name = _text(data.label)
 	if selected:
 		tile.accessibility_name += local_text(" selecionada", " selected", " seleccionada")
 	tile.custom_minimum_size = Vector2(width, roundf(width * 1.40))
@@ -277,7 +329,9 @@ func _card(data: Dictionary, width: float, moving: bool, slot: int) -> Control:
 	if selected:
 		tile.add_theme_stylebox_override("focus", tile.get_theme_stylebox("normal"))
 		face.position.y = -6
-	if moving:
+	# As cartas que já aceitam toque aparecem no próprio alvo desde o
+	# primeiro quadro. Só as cartas públicas sem ação entram em movimento.
+	if moving and command.is_empty():
 		face.ready.connect(_deal.bind(face, slot))
 	return tile
 
@@ -302,13 +356,21 @@ func _actions(width: float) -> void:
 		return
 	var container := UIKit.vbox(GAP)
 	container.name = "Actions"
-	body.add_child(container)
+	# Ao selecionar uma carta, Descartar e Desmarcar ocupam uma segunda
+	# linha. Reservá-la desde a compra mantém a mão sob o dedo.
+	if game_id in ["buraco", "cacheta", "pife"] and width < 960.0:
+		for entry: Dictionary in commands:
+			if entry.action == "hint":
+				container.custom_minimum_size.y = 94.0 + GAP + UIKit.TOQUE_MIN
+				container.alignment = BoxContainer.ALIGNMENT_END
+				break
+	_controls.add_child(container)
 	var row: HBoxContainer
 	var used := 0.0
 	for entry: Dictionary in commands:
 		var command: String = entry.action
 		var primary := command in ["next", "draw", "restart", "discard", "finish", "lay", "raise"]
-		var b := button(entry.label, act.bind(command), primary)
+		var b := button(_text(entry.label), act.bind(command), primary)
 		b.name = "Action_" + command.validate_node_name()
 		b.set_meta("action", command)
 		var minimum := b.get_combined_minimum_size().x

@@ -77,9 +77,9 @@ var _levou_dama: bool = false
 var _atirou_na_lua: bool = false
 var _mao_zerada: bool = false
 
-## Aviso que fica na linha de status ate a vez da pessoa daqui ("Voce
-## recebeu: ..."), em vez de ser engolido pelo "Vez de IA 2" seguinte.
 var _aviso: String = ""
+var _marcas := Control.new()
+var _jogaveis: Array = []
 
 var _timer: Timer = null
 
@@ -112,6 +112,9 @@ func _ready() -> void:
 	table.card_dropped.connect(_on_card_dropped)
 	table.set_targets({"center": _amostras_do_centro()})
 
+	_marcas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$UI.add_child(_marcas)
+	_marcas.draw.connect(_desenhar_marcas)
 	btn_passar.pressed.connect(_on_passar_pressed)
 
 	fit_table(table.content_size(), Vector3(0, 0, 0.35), 82)
@@ -150,6 +153,7 @@ func _start_new_game() -> void:
 	_mao_zerada = false
 	_aviso = ""
 	selected_pass.clear()
+	_jogaveis.clear()
 	pending_passes.clear()
 	btn_passar.visible = false
 	btn_restart.hide()
@@ -176,6 +180,7 @@ func _nova_mao() -> void:
 	trick = null
 	pending_passes.clear()
 	selected_pass.clear()
+	_jogaveis.clear()
 	played.clear()
 	moon_attempt.clear()
 	_aviso = ""
@@ -192,7 +197,8 @@ func _nova_mao() -> void:
 	pass_direction = HeartsRules.pass_direction(hand_number)
 	_atualizar_placar()
 	if pass_direction == HeartsRules.Pass.NONE:
-		set_status(tr("COPAS_NO_PASS"))
+		_aviso = tr("COPAS_NO_PASS")
+		shell.set_level(_aviso)
 		_comecar_jogo()
 	else:
 		_iniciar_passe()
@@ -253,10 +259,11 @@ func _resolver_passe() -> void:
 	var eu := _local()
 	var recebidas: Array = pending_passes[HeartsRules.pass_source(eu, pass_direction)]
 	_aviso = tr("COPAS_PASS_RECEIVED") % _nomes_curtos(recebidas)
-	set_status(_aviso)
+	shell.set_level(_aviso)
 	for c in recebidas:
 		table.set_selected(0, table.index_of(0, c), true)
 	selected_pass.clear()
+	_jogaveis.clear()
 	btn_passar.visible = false
 	if AudioManager:
 		AudioManager.play_draw()
@@ -297,9 +304,10 @@ func _fechar_vaza() -> void:
 	var nome := seats.display_name(vencedor, self)
 	_aviso = ""
 	if pontos > 0:
-		set_status(tr("COPAS_TRICK_WON_POINTS") % [nome, pontos])
+		var penalidades := cartas.filter(func(c): return HeartsRules.card_points(c) > 0)
+		_aviso = "%s +%d  ·  %s" % [nome, pontos, _nomes_curtos(penalidades)]
 	else:
-		set_status(tr("COPAS_TRICK_WON") % nome)
+		_aviso = tr("COPAS_TRICK_WON") % nome
 	trick_number += 1
 	_atualizar_placar()
 	if trick_number >= HeartsRules.TRICKS_PER_HAND:
@@ -307,7 +315,7 @@ func _fechar_vaza() -> void:
 		return
 	trick = HeartsRules.new_trick()
 	trick.begin(vencedor)
-	_anunciar_vez(false)
+	_anunciar_vez()
 	_continuar(DELAY_SAIDA)
 
 
@@ -324,6 +332,7 @@ func _fim_da_mao() -> void:
 	hand_number += 1
 	fase = Fase.FIM_DA_MAO
 	_atualizar_placar()
+	_jogaveis.clear()
 	table.set_playable(0, [])
 	if lua != -1:
 		set_status(tr("COPAS_MOON") % seats.display_name(lua, self))
@@ -357,12 +366,18 @@ func _fim_de_partida() -> void:
 		"flags": flags,
 	}
 	var msg := ""
-	if venci:
+	if vencedores.size() > 1:
+		var nomes := PackedStringArray()
+		for seat in vencedores:
+			nomes.append(seats.display_name(seat, self))
+		msg = "🏆 %s  ·  %d" % [" + ".join(nomes), totals[vencedores[0]]]
+	elif venci:
 		msg = tr("COPAS_WIN") % totals[eu]
 	else:
 		var v: int = vencedores[0]
 		msg = tr("COPAS_LOSE") % [seats.display_name(v, self), totals[v]]
 	btn_passar.visible = false
+	_jogaveis.clear()
 	table.set_playable(0, [])
 	finish_game(msg, venci, extra)
 
@@ -512,36 +527,36 @@ func _aplicar_jogada(seat: int, id: String) -> bool:
 	if HeartsRules.is_heart(card) and not hearts_broken:
 		hearts_broken = true
 		_aviso = tr("COPAS_HEARTS_BROKEN")
-		set_status(_aviso)
+		shell.set_level(_aviso)
 	var vista := _vista(seat)
 	if vista == 0:
+		_jogaveis.clear()
 		table.set_playable(0, [])
 	table.play_to_center(vista, table.index_of(vista, card), true)
 	if trick.is_complete():
 		table.set_active_seat(-1)
 		_continuar(DELAY_VAZA)
 	else:
-		_anunciar_vez(false)
+		_anunciar_vez()
 		_continuar(DELAY_IA)
 	return true
 
 
 ## De quem e a vez: acende a cadeira, o lado do placar e, quando e a pessoa
 ## daqui, levanta as cartas que ela pode jogar.
-func _anunciar_vez(escrever: bool = true) -> void:
+func _anunciar_vez() -> void:
 	if trick == null:
 		return
 	var seat := trick.current_seat()
 	table.set_active_seat(_vista(seat))
 	set_active_side(seats.is_local(seat))
 	if seats.is_local(seat):
-		_aviso = ""
 		set_status(tr("COPAS_YOUR_LEAD") if not trick.has_started() else tr("COPAS_YOUR_TURN"))
 		_preparar_vez_local()
 		return
+	_jogaveis.clear()
 	table.set_playable(0, [])
-	if escrever or _aviso == "":
-		set_status(tr("COPAS_TURN_OF") % seats.display_name(seat, self))
+	set_status(tr("COPAS_TURN_OF") % seats.display_name(seat, self))
 
 
 func _preparar_vez_local() -> void:
@@ -552,6 +567,7 @@ func _preparar_vez_local() -> void:
 		var i := table.index_of(0, c)
 		if i != -1:
 			indices.append(i)
+	_jogaveis = indices
 	table.set_playable(0, indices)
 
 
@@ -578,6 +594,10 @@ func _on_card_tapped(_seat: int, index: int, card: Card) -> void:
 ## Arrastou ate o centro: vale como toque. Fora do centro a mesa ja devolveu
 ## a carta ao leque.
 func _on_card_dropped(seat: int, index: int, card: Card, target: Variant) -> void:
+	if fase == Fase.PASSE and selected_pass.has(card):
+		table.set_selected(0, index, true)
+	elif fase == Fase.JOGO and _jogaveis.has(index):
+		table.card_at(0, index).set_lift(Tokens3D.LIFT_HOVER)
 	if target is String and str(target) == "center":
 		_on_card_tapped(seat, index, card)
 
@@ -595,6 +615,8 @@ func _marcar_para_passe(index: int, card: Card) -> void:
 		_recusar(index, tr("COPAS_PASS_FULL"))
 		return
 	play_click()
+	set_status(tr("COPAS_PASS_PROMPT") % tr(_chave_da_direcao()))
+	_atualizar_faixa()
 	btn_passar.disabled = selected_pass.size() != HeartsRules.PASS_COUNT
 	btn_passar.text = tr("COPAS_BTN_PASS_N") % selected_pass.size()
 
@@ -688,4 +710,44 @@ func _atualizar_placar() -> void:
 			t += " +%d" % taken[s]
 		partes.append(t)
 	totals_label.text = "  ·  ".join(partes)
-	shell.set_level("%s  ·  %s" % [DifficultyManager.label_for(game_id), tr("COPAS_LIMIT") % limite])
+	_atualizar_faixa()
+
+
+func _atualizar_faixa() -> void:
+	if not _aviso.is_empty():
+		shell.set_level(_aviso)
+	elif not selected_pass.is_empty():
+		shell.set_level("✓ " + _nomes_curtos(selected_pass))
+	else:
+		var objetivo := tr("RULES_COPAS_S3_2").get_slice(".", 0)
+		shell.set_level("%s · %s · %s" % [DifficultyManager.label_for(game_id), tr("COPAS_LIMIT") % limite, objetivo])
+
+
+func _process(_delta: float) -> void:
+	if _marcas.is_inside_tree():
+		_marcas.queue_redraw()
+
+
+## A moldura segue a malha durante o arrasto, o tremor e a reorganização.
+func _desenhar_marcas() -> void:
+	if game_over or table == null:
+		return
+	var camera := env_3d.camera
+	var local := _marcas.get_global_transform_with_canvas().affine_inverse()
+	var w := Tokens3D.CARD_WIDTH * 0.48
+	var h := Tokens3D.CARD_LENGTH * 0.48
+	for i in table.hand_size(0):
+		var marcada := fase == Fase.PASSE and selected_pass.has(table.model_at(0, i))
+		if not marcada and not _jogaveis.has(i):
+			continue
+		var mesh := table.card_at(0, i).mesh_instance
+		var pontos := PackedVector2Array()
+		for canto in [Vector3(-w, 0, -h), Vector3(w, 0, -h), Vector3(w, 0, h), Vector3(-w, 0, h), Vector3(-w, 0, -h)]:
+			pontos.append(local * camera.unproject_position(mesh.to_global(canto)))
+		var cor := Color("#ffca38") if marcada else Color("#33ffe1")
+		_marcas.draw_polyline(pontos, Color("#063637"), 7.0, true)
+		_marcas.draw_polyline(pontos, cor, 4.0, true)
+		if marcada:
+			var centro := pontos[2] + Vector2(-8, -8)
+			_marcas.draw_circle(centro, 13, Color("#063637"), true, -1, true)
+			_marcas.draw_polyline(PackedVector2Array([centro + Vector2(-7, 0), centro + Vector2(-2, 5), centro + Vector2(7, -5)]), cor, 4.0, true)

@@ -32,6 +32,31 @@ func _mount(scene: PackedScene) -> void:
 	await wait_process_frames(5)
 
 
+func test_rolagem_rapida_considera_a_soltura_no_mesmo_quadro(
+		finger = use_parameters([-1, 0])) -> void:
+	var strip := ScrollContainer.new()
+	strip.size = Vector2(400, 200)
+	vp.add_child(strip)
+	DragScroll.attach(strip)
+	var content := Control.new()
+	content.custom_minimum_size = Vector2(350, 700)
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(content)
+	await wait_process_frames(3)
+	var start := Vector2(160, 170)
+	var end := Vector2(160, 30)
+	Pointer.press(vp, start, finger)
+	Pointer.press(vp, end, finger, false)
+	assert_eq(strip.scroll_vertical, 140)
+	Pointer.press(vp, start, finger)
+	Pointer.move(vp, start, Vector2(160, 130), finger)
+	Pointer.press(vp, end, finger, false)
+	assert_eq(strip.scroll_vertical, 280)
+	Pointer.press(vp, start, finger)
+	Pointer.press(vp, end, finger, false, true)
+	assert_eq(strip.scroll_vertical, 280)
+
+
 func _domino() -> void:
 	await _mount(DOMINO)
 	game._round += 1 # invalida somente o timer da abertura aleatória substituída
@@ -52,6 +77,15 @@ func _tile(index: int) -> Vector2:
 func _end(left: bool) -> Vector2:
 	var tile: Node3D = game.table_tiles_root.get_child(0 if left else -1)
 	return vp.get_camera_3d().unproject_position(tile.global_position)
+
+
+func test_domino_rapido_sem_movimento_intermediario(finger = use_parameters([-1, 0])) -> void:
+	await _domino()
+	Pointer.press(vp, _tile(0), finger)
+	Pointer.press(vp, _end(false), finger, false)
+	assert_eq(game.board_chain.back(), {"a": 6, "b": 2})
+	assert_eq(game.player_hand.size(), 2)
+	assert_false(game.is_player_turn)
 
 
 func test_domino_mouse_esquerda() -> void:
@@ -113,14 +147,17 @@ func test_domino_revela_jogada_fora_da_faixa_e_permite_rolar_a_mao() -> void:
 	await wait_process_frames(4)
 	var strip: Rect2 = game.hand_scroll.get_global_rect()
 	assert_true(strip.has_point(_tile(10)), "a única opção aparece ao receber a vez")
-	var start := strip.get_center()
+	var start := _tile(5)
 	Pointer.press(vp, start, 4)
 	game.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	Pointer.drag(vp, start, start + Vector2.RIGHT * 240, 1)
+	# O percurso inclui as onze pedras com a largura mínima de toque.
+	var distance: float = game.player_hand_container.size.x - strip.size.x
+	Pointer.drag(vp, start, start + Vector2.RIGHT * distance, 1)
 	await wait_process_frames(4)
 	assert_true(strip.has_point(_tile(0)))
 	Pointer.press(vp, start, 4, false)
-	Pointer.drag(vp, start, start + Vector2.LEFT * 280, -1)
+	start = _tile(5)
+	Pointer.drag(vp, start, start + Vector2.LEFT * distance, -1)
 	await wait_process_frames(4)
 	assert_true(strip.has_point(_tile(10)))
 	Pointer.drag(vp, _tile(10), _end(true), -1)

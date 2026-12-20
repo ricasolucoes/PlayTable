@@ -146,8 +146,10 @@ func test_ia_nunca_perde_contra_jogo_perfeito() -> void:
 # -------------------------------------------------------------- TicTacToeGame
 
 func _novo_jogo() -> Node:
-	var jogo = add_child_autofree(GameScene.instantiate())
-	jogo.vs_ai = false  # evita o await do turno da IA dentro de _place_move
+	var jogo = GameScene.instantiate()
+	# A partida deve nascer em dupla para o placar pertencer a esse modo.
+	jogo.vs_ai = false
+	add_child_autofree(jogo)
 	return jogo
 
 
@@ -214,6 +216,15 @@ func test_ia_da_cena_fecha_e_bloqueia() -> void:
 	assert_eq(RulesScript.get_best_move(jogo.board, 2), 4, "prefere o centro")
 	jogo.board.cells.assign([1,2,1, 1,2,2, 2,1,1])
 	assert_eq(RulesScript.get_best_move(jogo.board, 2), -1, "sem jogada possivel")
+
+
+func test_mudar_o_adversario_inicia_outro_placar() -> void:
+	var jogo := _novo_jogo()
+	jogo.score_x = 3
+	jogo.score_o = 2
+	jogo._on_top_bar_mode_pressed(true)
+	assert_eq(jogo.score_x, 0)
+	assert_eq(jogo.score_o, 0)
 
 
 func test_reiniciar_limpa_o_tabuleiro_e_preserva_o_placar() -> void:

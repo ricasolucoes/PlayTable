@@ -349,6 +349,7 @@ func _get_bear_off_pos(player: int, index: int) -> Vector3:
 # ---------------------------------------------------------------------------
 
 func _setup_ui_events() -> void:
+	$UI/Actions/BtnRestart.pressed.connect(_on_btn_rematch_pressed)
 	btn_roll_dice.pressed.connect(_on_btn_roll_dice_pressed)
 	btn_end_turn.pressed.connect(_on_btn_end_turn_pressed)
 	btn_undo.pressed.connect(_on_btn_undo_pressed)
@@ -361,7 +362,7 @@ func _setup_ui_events() -> void:
 ## Antes isto era uma fileira de 12 botoes em cima e outra embaixo, esticadas
 ## pela largura da tela; depois, 26 botoes reposicionados pela projecao de cada
 ## ponta a cada reenquadramento. O `DragPicker3D` faz a projecao sozinho e
-## acrescenta o arrasto. Cada ponta tem TRES amostras, da base ao topo da
+## acrescenta o arrasto. Cada ponta tem cinco amostras, da base ao topo da
 ## pilha: com um ponto so no centro, tocar a peca encostada na borda da mesa
 ## caia fora do raio.
 func _setup_picker() -> void:
@@ -372,7 +373,9 @@ func _setup_picker() -> void:
 	for pt in range(1, 25):
 		alvos[pt] = [
 			board_root.to_global(_get_checker_stack_pos(pt, 0)),
+			board_root.to_global(_get_checker_stack_pos(pt, 1)),
 			board_root.to_global(_get_checker_stack_pos(pt, 2)),
+			board_root.to_global(_get_checker_stack_pos(pt, 3)),
 			board_root.to_global(_get_checker_stack_pos(pt, 4)),
 		]
 	alvos[Rules.BAR_POS] = [
@@ -400,22 +403,29 @@ func _setup_picker() -> void:
 func _paint_halos() -> void:
 	if point_halos == null:
 		return
-	point_halos.clear()
+	_clear_all_highlights()
 	var destinos := {}
 	for dest in valid_destinations:
 		destinos[int(dest["to"])] = true
-	var board: Array = game_state.get("board", [])
 	var na_barra := has_rolled_dice \
 		and Rules.has_checkers_on_bar(game_state, current_player)
 	var minha_vez := not (is_vs_ai and current_player == Rules.PLAYER_BLACK)
 
+	var origins := {}
+	if has_rolled_dice and minha_vez:
+		for move in Rules.get_all_legal_single_moves(game_state, current_player, available_moves):
+			origins[move.from] = true
 	for pt in range(1, 25):
 		var cor := Color.TRANSPARENT
 		if pt == selected_pos:
 			cor = Tokens3D.COLOR_SELECTED
 		elif destinos.has(pt):
+			var target := _get_checker_stack_pos(pt, 0)
+			target.z = signf(target.z) * 2.26
+			if absi(int(game_state.board[pt])) <= 5:
+				_board_label("◆", target, true)
 			cor = Tokens3D.COLOR_VALID
-		elif has_rolled_dice and minha_vez and not na_barra and _has_own_checker(board, pt):
+		elif origins.has(pt):
 			cor = Tokens3D.COLOR_HINT
 		if cor.a > 0.0:
 			point_halos.light(pt - 1, cor)
@@ -432,28 +442,31 @@ func _paint_halos() -> void:
 			cor_barra = Tokens3D.COLOR_HINT
 		bar_halo.light(0, cor_barra)
 	if bear_halo:
+		bear_halo.position.z = 0.0 if current_player == Rules.PLAYER_WHITE else -2.6
 		bear_halo.light(0, Tokens3D.COLOR_VALID if destinos.has(Rules.BEAR_OFF_POS) else Color.TRANSPARENT)
 
 
-func _has_own_checker(board: Array, pt: int) -> bool:
-	if pt == Rules.BAR_POS:
-		return Rules.has_checkers_on_bar(game_state, current_player)
-	if pt == Rules.BEAR_OFF_POS or pt < 1 or pt >= board.size():
-		return false
-	var val: int = int(board[pt])
-	return val > 0 if current_player == Rules.PLAYER_WHITE else val < 0
+func _clear_dice() -> void:
+	available_moves.clear()
+	dice_roll_result.clear()
+	_render_dice_ui()
+	for die in dice_nodes:
+		die.cancel_roll()
+		die.hide()
 
 
 func _start_new_game() -> void:
 	game_over = false
 	is_animating = false
-	for die in dice_nodes:
-		die.cancel_roll()
+	btn_mode_toggle.add_theme_font_size_override("font_size", 26)
+	btn_diff_toggle.add_theme_font_size_override("font_size", 26)
+	btn_mode_toggle.text = tr("MODE_VS_AI") if is_vs_ai else "2P"
+	btn_diff_toggle.visible = is_vs_ai
 	current_player = Rules.PLAYER_WHITE
 	has_rolled_dice = false
 	selected_pos = -99
 	valid_destinations.clear()
-	available_moves.clear()
+	_clear_dice()
 	turn_history.clear()
 	move_step_history.clear()
 	turn_count = 0
@@ -479,10 +492,35 @@ func _start_new_game() -> void:
 # Sincronização 3D das Peças
 # ---------------------------------------------------------------------------
 
+func _board_label(value: String, pos: Vector3, hint := false) -> void:
+	var label := Label3D.new()
+	label.text = value
+	label.font_size = 48
+	label.pixel_size = 0.005
+	label.outline_size = 16
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.position = pos
+	if hint:
+		highlights_root.add_child(label)
+	else:
+		pieces_root.add_child(label)
+
+
 func _sync_all_checkers_3d() -> void:
 	for c in pieces_root.get_children():
 		c.queue_free()
 	checker_nodes.clear()
+	for player in [Rules.PLAYER_WHITE, Rules.PLAYER_BLACK]:
+		var tray := _get_bear_off_pos(player, 0)
+		tray.z = signf(tray.z) * 2.24
+		_board_label("%d/15" % Rules.get_borne_count(game_state, player), tray)
+	for pt in range(1, 25):
+		var count := absi(int(game_state.board[pt]))
+		if count > 5:
+			var edge := _get_checker_stack_pos(pt, 0)
+			edge.z = signf(edge.z) * 2.26
+			_board_label(str(count), edge)
 
 	var board: Array = game_state["board"]
 
@@ -563,7 +601,12 @@ func _on_btn_roll_dice_pressed() -> void:
 	btn_undo.disabled = true
 
 	# Animação de rolagem 3D dos dados
-	if dice_nodes.size() >= 2:
+	for die in dice_nodes:
+		die.show()
+	if not WalletService.animations_enabled():
+		dice_nodes[0].set_value_immediate(dice_roll_result.d1)
+		dice_nodes[1].set_value_immediate(dice_roll_result.d2)
+	elif dice_nodes.size() >= 2:
 		dice_nodes[0].roll(dice_roll_result["d1"], 0.75)
 		dice_nodes[1].roll(dice_roll_result["d2"], 0.85)
 		await dice_nodes[1].roll_finished
@@ -583,13 +626,11 @@ func _on_btn_roll_dice_pressed() -> void:
 			return
 		_finish_turn()
 	else:
-		if current_player == Rules.PLAYER_WHITE:
-			if Rules.has_checkers_on_bar(game_state, current_player):
-				set_status(tr("BACKGAMMON_ON_BAR"))
-				_on_position_touched(Rules.BAR_POS)
-			else:
-				set_status(tr("BACKGAMMON_PICK_CHECKER"))
-		btn_end_turn.show()
+		btn_roll_dice.hide()
+		if Rules.has_checkers_on_bar(game_state, current_player):
+			_select_position(Rules.BAR_POS)
+		else:
+			set_status(tr("BACKGAMMON_PICK_CHECKER"))
 
 
 func _render_dice_ui() -> void:
@@ -648,6 +689,7 @@ func _select_position(pt: int) -> void:
 		has_piece = (val > 0) if current_player == Rules.PLAYER_WHITE else (val < 0)
 
 	if not has_piece:
+		set_status(tr("BACKGAMMON_PICK_CHECKER"))
 		_paint_halos()
 		return
 
@@ -739,6 +781,9 @@ func _on_peca_solta(_from_id: Variant, to: Variant) -> void:
 func _clear_all_highlights() -> void:
 	if point_halos:
 		point_halos.clear()
+	for child in highlights_root.get_children():
+		if child is Label3D:
+			child.queue_free()
 	if bar_halo:
 		bar_halo.clear()
 	if bear_halo:
@@ -752,7 +797,6 @@ func _clear_all_highlights() -> void:
 func _execute_player_move(from_pos: int, move_data: Dictionary) -> void:
 	var die: int = int(move_data["die"])
 	var to_pos: int = int(move_data["to"])
-	var is_hit: bool = bool(move_data["is_hit"])
 
 	_clear_all_highlights()
 	selected_pos = -99
@@ -761,7 +805,7 @@ func _execute_player_move(from_pos: int, move_data: Dictionary) -> void:
 
 	# Registra histórico para desfazer
 	turn_history.append(Rules.clone_state(game_state))
-	move_step_history.append({"from": from_pos, "die": die, "to": to_pos})
+	move_step_history.append({"from": from_pos, "die": die, "to": to_pos, "dice": available_moves.duplicate()})
 	btn_undo.disabled = false
 
 	# Aplica nas regras
@@ -804,7 +848,7 @@ func _finish_turn() -> void:
 	_clear_all_highlights()
 	selected_pos = -99
 	valid_destinations.clear()
-	available_moves.clear()
+	_clear_dice()
 	has_rolled_dice = false
 	btn_end_turn.hide()
 	btn_undo.disabled = true
@@ -826,7 +870,7 @@ func _finish_turn() -> void:
 	else:
 		btn_roll_dice.disabled = false
 		btn_roll_dice.show()
-		var player_name := tr("BACKGAMMON_P1") if current_player == Rules.PLAYER_WHITE else tr("BACKGAMMON_P2")
+		var player_name := tr("BACKGAMMON_P1") if is_vs_ai else tr("SCORE_PLAYER_%d" % current_player)
 		set_status(tr("BACKGAMMON_YOUR_TURN") % player_name)
 
 
@@ -846,7 +890,12 @@ func _play_ai_turn() -> void:
 	available_moves = (dice_roll_result["moves"] as Array).duplicate()
 	_render_dice_ui()
 
-	if dice_nodes.size() >= 2:
+	for die in dice_nodes:
+		die.show()
+	if not WalletService.animations_enabled():
+		dice_nodes[0].set_value_immediate(dice_roll_result.d1)
+		dice_nodes[1].set_value_immediate(dice_roll_result.d2)
+	elif dice_nodes.size() >= 2:
 		dice_nodes[0].roll(dice_roll_result["d1"], 0.7)
 		dice_nodes[1].roll(dice_roll_result["d2"], 0.8)
 		await dice_nodes[1].roll_finished
@@ -868,6 +917,13 @@ func _play_ai_turn() -> void:
 				tr("BACKGAMMON_BAR") if mv["from"] == 0 else str(mv["from"]),
 				tr("BACKGAMMON_BEAR_OFF") if mv["to"] == 25 else str(mv["to"])
 			])
+			var piece := _top_checker_node(mv.from)
+			var end := _get_bear_off_pos(current_player, 0) if mv.to == Rules.BEAR_OFF_POS else _get_checker_stack_pos(mv.to, 0)
+			if piece:
+				_board_label(str(mv.from), piece.position + Vector3.UP * 0.3)
+				_board_label("➜ %d" % mv.to, end + Vector3.UP * 0.3)
+				if WalletService.animations_enabled():
+					piece.create_tween().tween_property(piece, "position", end + Vector3.UP * 0.25, 0.55)
 			await get_tree().create_timer(0.65).timeout
 			if not _same_round(round_id):
 				return
@@ -898,19 +954,12 @@ func _play_ai_turn() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_btn_end_turn_pressed() -> void:
-	if not has_rolled_dice or is_animating or game_over:
-		return
-	if is_vs_ai and current_player == Rules.PLAYER_BLACK:
-		return
-
-	if AudioManager:
-		AudioManager.play_click()
-
-	_finish_turn()
+	# Sem lances a passagem já é automática.
+	btn_end_turn.hide()
 
 
 func _on_btn_undo_pressed() -> void:
-	if turn_history.size() <= 1 or is_animating:
+	if game_over or not has_rolled_dice or turn_history.size() <= 1 or is_animating:
 		return
 
 	if AudioManager:
@@ -921,7 +970,7 @@ func _on_btn_undo_pressed() -> void:
 	game_state = Rules.clone_state(prev_state)
 
 	var last_mv: Dictionary = move_step_history.pop_back()
-	available_moves.append(int(last_mv["die"]))
+	available_moves.assign(last_mv.dice)
 
 	_sync_all_checkers_3d()
 	_clear_all_highlights()
@@ -933,14 +982,25 @@ func _on_btn_undo_pressed() -> void:
 	btn_undo.disabled = (turn_history.size() <= 1)
 	_paint_halos()
 
-	set_status(tr("BACKGAMMON_UNDONE"))
+	if Rules.has_checkers_on_bar(game_state, current_player):
+		_select_position(Rules.BAR_POS)
+	else:
+		set_status(tr("BACKGAMMON_UNDONE"))
 
 
 func _on_btn_mode_toggle_pressed() -> void:
-	is_vs_ai = not is_vs_ai
-	var modo := tr("MODE_VS_AI") if is_vs_ai else tr("MODE_TWO_PLAYERS")
-	btn_mode_toggle.text = tr("MODE_LABEL") % modo
-	restart_game()
+	_request_reset(true)
+
+
+func _request_reset(change_mode: bool) -> void:
+	var action := func():
+		if change_mode:
+			is_vs_ai = not is_vs_ai
+		restart_game()
+	if not game_over and (has_rolled_dice or turn_count > 0 or is_animating):
+		_confirm_restart(action)
+	else:
+		action.call()
 
 
 ## Degraus em que o botao para. Um por faixa de `DifficultyManager.tier_name()`:
@@ -968,19 +1028,22 @@ func _on_btn_diff_toggle_pressed() -> void:
 
 func _pintar_degrau() -> void:
 	if btn_diff_toggle != null:
-		btn_diff_toggle.text = tr("AI_TIER") % tr(DifficultyManager.tier_name(ai_level))
+		btn_diff_toggle.text = "%d/10" % ai_level
 
 
 func _on_btn_rematch_pressed() -> void:
-	restart_game()
+	_request_reset(false)
 
 
 func _update_ui_stats() -> void:
 	var white_pip := Rules.calculate_pip_count(game_state, Rules.PLAYER_WHITE)
 	var black_pip := Rules.calculate_pip_count(game_state, Rules.PLAYER_BLACK)
-	set_duel_score(white_pip, black_pip)
+	if is_vs_ai:
+		set_duel_score(white_pip, black_pip)
+	else:
+		set_duel_score(white_pip, black_pip, "SCORE_PLAYER_1", "SCORE_PLAYER_2")
 	var time_str := "%d:%02d" % [shell.timer.get_time() / 60, shell.timer.get_time() % 60]
-	shell.set_level("T: %d  •  %s  •  %s" % [turn_count, time_str, DifficultyManager.label_for(game_id)])
+	shell.set_level("T: %d  •  %s  •  %s" % [turn_count, time_str, DifficultyManager.label_for(game_id) if is_vs_ai else tr("MODE_TWO_PLAYERS")])
 
 
 # ---------------------------------------------------------------------------
@@ -1008,7 +1071,9 @@ func _handle_game_over(winner: int) -> void:
 		multiplier = 3
 
 	var msg := ""
-	if is_player_win:
+	if not is_vs_ai:
+		msg = tr("PLAYER_WINS") % winner + " · " + win_type_title
+	elif is_player_win:
 		msg = tr("BACKGAMMON_YOU_WIN") % win_type_title
 	else:
 		msg = tr("BACKGAMMON_AI_WIN") % win_type_title
@@ -1016,6 +1081,7 @@ func _handle_game_over(winner: int) -> void:
 	var xp_reward: int = (60 * multiplier) if is_player_win else 15
 	finish_game(msg, is_player_win, {
 		"xp": xp_reward,
+		"mode": "solo" if is_vs_ai else "versus",
 		"win_type": win_type,
 		"turns": turn_count,
 		"time": shell.timer.get_time(),

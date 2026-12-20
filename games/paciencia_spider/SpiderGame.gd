@@ -27,6 +27,7 @@ var stock_deals := 0
 var invalid_attempts := 0
 var selected_col := -1
 var selected_start := -1
+var _selected_row := -1
 var history: Array[Dictionary] = []
 var current_suit_count := 4
 var daily_mode := false
@@ -65,6 +66,7 @@ func _ready() -> void:
 	_picker.attach(env_3d)
 	_picker.move_requested.connect(_move_sequence)
 	_picker.lifting.connect(_select_run)
+	_picker.draw.connect(_draw_column_numbers)
 	for col in range(TABLEAU_COUNT):
 		_picker.bind_projected(col, tableau_buttons[col])
 		tableau_buttons[col].pressed.connect(_on_tableau_pressed.bind(col))
@@ -180,13 +182,33 @@ func _select_run(col: int, row: int) -> void:
 		start = row
 	selected_col = col
 	selected_start = start
+	_selected_row = row
 	var moving := tableau[col].get_all().slice(start)
 	var targets := []
 	for dest in tableau.size():
 		if dest != col and SpiderRules.can_place_sequence_on_tableau(moving, tableau[dest]):
 			targets.append(dest)
 	_picker.mark(col, start, targets)
-	set_status(tr("SPIDER_SELECTED") % [moving.size(), col + 1])
+	var span := tableau[col].get_card(start).get_short_name()
+	if moving.size() > 1:
+		span += "–" + tableau[col].peek().get_short_name()
+	set_status("C%d · %s\n%s" % [col + 1, span, tr("SPIDER_BLOCK") % moving.size()])
+
+
+func _draw_column_numbers() -> void:
+	for col in tableau.size():
+		var area := tableau_buttons[col].get_rect()
+		if area.size.x < 10:
+			continue
+		var px := clampi(roundi(area.size.x * 0.16), 10, 22)
+		var box := Rect2(area.position, Vector2(px * 2.3, px * 1.3))
+		box.position.x = area.get_center().x - box.size.x * 0.5
+		box.position.y += area.size.y * (0.10 if tableau[col].is_empty() else 0.31)
+		var ink := Color("#152039")
+		var color := _picker.MINT if col in _picker._legal else _picker.PAPER
+		_picker.draw_rect(box, ink)
+		_picker.draw_string(ThemeDB.fallback_font, box.position + Vector2(0, px),
+			"C%d" % (col + 1), HORIZONTAL_ALIGNMENT_CENTER, box.size.x, px, color)
 
 
 func _update_ui() -> void:
@@ -197,6 +219,11 @@ func _update_ui() -> void:
 	])
 	stock_button.text = tr("SPIDER_STOCK") % stock.size()
 	stock_button.disabled = stock.size() < CARDS_PER_DEAL or not SpiderRules.can_deal_stock(tableau)
+	if stock.size() >= CARDS_PER_DEAL and stock_button.disabled:
+		for col in tableau.size():
+			if tableau[col].is_empty():
+				stock_button.text += "\n" + (tr("SPIDER_COL_EMPTY") % (col + 1)).replace("\n", " · ")
+				break
 	btn_undo.disabled = history.is_empty()
 	btn_daily.text = tr("SPIDER_EXIT_DAILY") if daily_mode else tr("SPIDER_DAILY")
 	progress.text = tr("SPIDER_PROGRESS").get_slice("•", 0).strip_edges() % [completed_runs, COMPLETE_RUNS]
@@ -214,6 +241,7 @@ func _update_ui() -> void:
 
 func _on_mode_selected(index: int) -> void:
 	if index < 0 or index >= SUIT_COUNTS.size() or daily_mode:
+		mode_option.select(SUIT_COUNTS.find(current_suit_count))
 		return
 	current_suit_count = SUIT_COUNTS[index]
 	restart_game()
@@ -237,7 +265,7 @@ func _on_tableau_pressed(col: int) -> void:
 		_select_run(col, _picker.pressed_row)
 		return
 	if selected_col == col:
-		if _picker.pressed_row > selected_start:
+		if _picker.pressed_row != _selected_row and _picker.pressed_row > selected_start:
 			_select_run(col, _picker.pressed_row)
 			return
 		selected_col = -1
@@ -248,7 +276,7 @@ func _on_tableau_pressed(col: int) -> void:
 	var moving: Array = tableau[selected_col].get_all().slice(selected_start)
 	if not SpiderRules.can_place_sequence_on_tableau(moving, tableau[col]):
 		invalid_attempts += 1
-		set_status(tr("SPIDER_BAD_MOVE"))
+		set_status(tr("SPIDER_KING_ONLY") % (col + 1) if tableau[col].is_empty() else tr("SPIDER_BAD_MOVE"))
 		return
 	_push_history()
 	var source := tableau[selected_col]
@@ -259,10 +287,7 @@ func _on_tableau_pressed(col: int) -> void:
 	moves_count += 1
 	selected_col = -1
 	selected_start = -1
-	_remove_completed_runs()
-	_update_ui()
-	set_status(tr("SPIDER_MOVED"))
-	_check_win()
+	_finish_action("SPIDER_MOVED")
 
 
 func _on_stock_pressed() -> void:
@@ -282,11 +307,21 @@ func _on_stock_pressed() -> void:
 		tableau[col].push(card)
 	stock_deals += 1
 	moves_count += 1
+	_finish_action("SPIDER_DEALT")
+
+
+func _finish_action(message: String) -> void:
 	selected_col = -1
 	selected_start = -1
+	var previous := completed_runs
 	_remove_completed_runs()
 	_update_ui()
-	set_status(tr("SPIDER_DEALT"))
+	if completed_runs > previous:
+		set_status(tr("SPIDER_COLLECTED") % [completed_runs, COMPLETE_RUNS])
+		AudioManager.play_card_match()
+	else:
+		set_status(tr(message))
+		AudioManager.play_card_flip()
 	_check_win()
 
 

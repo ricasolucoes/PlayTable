@@ -243,9 +243,14 @@ func _select_pile(id: Variant, row: int) -> void:
 	var first := source.get_card(row)
 	_picker.mark(id, row, _destinations(id, row))
 	if id is int:
-		set_status(tr("KLONDIKE_PICKED_COL") % [first.get_display_value(), first.get_suit_symbol(), id + 1])
+		var message := tr("KLONDIKE_PICKED_COL") % [first.get_display_value(), first.get_suit_symbol(), id + 1]
+		set_status(message + _run_count(source.size() - row))
 	else:
 		set_status(tr("KLONDIKE_PICKED_WASTE") % [first.get_display_value(), first.get_suit_symbol()])
+
+
+func _run_count(count: int) -> String:
+	return " (×%d)" % count if count > 1 else ""
 
 
 func _on_hint_pressed() -> void:
@@ -290,7 +295,7 @@ func _show_hint(id: Variant, row: int, destination: Variant) -> void:
 	if destination is int:
 		var top := tableau[destination].peek()
 		to = top.get_short_name() if top else tr("KLONDIKE_COL_EMPTY").replace("\n", " ") % (destination + 1)
-	set_status("%s   →   %s" % [card.get_short_name(), to])
+	set_status("%s%s   →   %s" % [card.get_short_name(), _run_count(_pile_for(id).size() - row), to])
 
 
 func _on_foundation_pressed(f_idx: int) -> void:
@@ -323,12 +328,14 @@ func _commit_move(id: Variant, target: CardPile) -> void:
 			set_status(tr("KLONDIKE_BAD_FOUNDATION"))
 		return
 	_push_history()
+	var moved := source.get_card(selected_card_idx).get_short_name() + _run_count(source.size() - selected_card_idx)
 	target.push_many(source.slice_from(selected_card_idx))
 	if not source.is_empty():
 		source.peek().is_face_up = true
 	moves_count += 1
 	_clear_selection_and_update()
-	set_status(tr("SPIDER_MOVED") if id is int else tr("KLONDIKE_TO_FOUNDATION"))
+	var destination := tr("SPIDER_COL_EMPTY").get_slice("\n", 0) % (id + 1) if id is int else tr("KLONDIKE_TO_FOUNDATION")
+	set_status("✓ %s → %s" % [moved, destination])
 	_check_win()
 
 

@@ -27,10 +27,12 @@ var _info: HBoxContainer
 var _wide := false
 var _low: Label
 var _balance: Button
+var _history: Button
 var _recent: Label
 var _message: Label
 var _total: Label
 var _submit: Button
+var _next_submit_ms := 0
 var _plus: Button
 var _minus: Button
 var _other: Button
@@ -68,7 +70,8 @@ func _ready() -> void:
 	_balance.add_theme_color_override("font_color", UIKit.OURO)
 	_balance.clip_text = true
 	_info.add_child(UIKit.expandir(_balance))
-	_info.add_child(UIKit.expandir(button("History", tr("ROULETTE_HISTORY"), WalletService.show_history.bind(self))))
+	_history = button("History", tr("ROULETTE_HISTORY"), WalletService.show_history.bind(self))
+	_info.add_child(UIKit.expandir(_history))
 	_recent = UIKit.rotulo("", 26, UIKit.TEXTO_FRACO)
 	_recent.name = "Recent"
 	_recent.clip_text = true
@@ -111,7 +114,8 @@ func _layout() -> void:
 	_margin.add_theme_constant_override("margin_right", side + ceili(insets.z))
 	_margin.add_theme_constant_override("margin_top", 12 + ceili(insets.y))
 	_margin.add_theme_constant_override("margin_bottom", 14 + ceili(insets.w))
-	var wide := size.x - insets.x - insets.z >= 1160 and size.x > size.y
+	var min_width := 960 if game_id in ["caca_niqueis", "roda_da_fortuna"] else 1160
+	var wide := size.x - insets.x - insets.z >= min_width and size.x > size.y
 	if wide == _wide:
 		return
 	_wide = wide
@@ -223,7 +227,7 @@ func _drop_chip(amount: int, point: Vector2) -> void:
 		return
 	if _cards:
 		var key: String = board.bet_at(point)
-		if not key.is_empty() and _stake() + amount <= WalletService.balance():
+		if not key.is_empty() and _accepts_chip(amount):
 			_chip = amount
 			place(key)
 	elif board.get_global_rect().has_point(point):
@@ -253,8 +257,18 @@ func _can_edit() -> bool:
 	return not locked
 
 
+func _accepts_chip(amount: int) -> bool:
+	var remaining := WalletService.balance() - _stake()
+	if amount <= remaining:
+		return true
+	if game_id == "baccarat":
+		_message.text = tr("CASINO_SMALLER_CHIP") % WalletService.format_coins(remaining) if remaining > 0 else tr("CASINO_UNDO_CHIP")
+		_message.show()
+	return false
+
+
 func place(key: String) -> void:
-	if not _can_edit() or _stake() + _chip > WalletService.balance():
+	if not _can_edit() or not _accepts_chip(_chip):
 		return
 	_placements.append(bets.duplicate())
 	bets[key] = bets.get(key, 0) + _chip
@@ -286,6 +300,8 @@ func repeat() -> void:
 
 
 func selection_changed() -> void:
+	if game_id == "baccarat" and not bets.is_empty():
+		board.begin_selection()
 	_message.text = ""
 	WalletService.play_effect("piece_place")
 	_refresh()
@@ -309,7 +325,13 @@ func _wallet_changed() -> void:
 		_last = {}
 	_recent.visible = not recent.is_empty()
 	_recent.text = tr("CASINO_RECENT") % "   ·   ".join(recent)
+	if board.has_method("format_results"):
+		board.format_results(_recent, _message, recent, _last)
 	_refresh()
+
+
+func _conceal_result() -> bool:
+	return locked
 
 
 func _refresh() -> void:
@@ -317,13 +339,16 @@ func _refresh() -> void:
 	var total := _stake()
 	var healthy := WalletService.is_healthy()
 	var empty: bool = healthy and balance < _config.minimum and not locked
-	_balance.text = "PT   " + WalletService.format_balance()
-	_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_balance()
+	var hidden := _conceal_result()
+	if not hidden:
+		_balance.text = "PT   " + WalletService.format_balance()
+		_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_balance()
 	if not healthy:
 		_balance.text = tr("CASINO_UNAVAILABLE")
 		_balance.accessibility_name = _balance.text
 		_message.text = tr("CASINO_INTEGRITY")
-	_balance.disabled = not healthy
+	_balance.disabled = not healthy or hidden
+	_history.disabled = hidden
 	_total.text = "PT  " + WalletService.format_coins(total)
 	_total.accessibility_name = tr("ROULETTE_TOTAL") % WalletService.format_coins(total)
 	if _submit:
@@ -344,8 +369,11 @@ func _refresh() -> void:
 
 
 func _play() -> void:
-	if not _submit or not _valid() or has_node("CasinoPanel"):
+	var now := Time.get_ticks_msec()
+	if now < _next_submit_ms or not _submit or not _valid() or has_node("CasinoPanel"):
 		return
+	# O mesmo comando pode chegar por toque, teclado e mouse emulado.
+	_next_submit_ms = now + 350
 	locked = true
 	_drag.cancel()
 	_message.text = tr("CASINO_PROCESSING")
@@ -354,7 +382,13 @@ func _play() -> void:
 	if not is_inside_tree():
 		return
 	if receipt.has("error"):
-		_message.text = tr("CASINO_REJECTED")
+		var reason := str(receipt.error)
+		if reason == "Invalid":
+			_message.text = tr("CASINO_REJECTED")
+		elif WalletService.network:
+			_message.text = tr("CASINO_RECONNECT")
+		else:
+			_message.text = tr("CASINO_NOT_STARTED")
 	else:
 		_message.text = ""
 		_message.visible = false

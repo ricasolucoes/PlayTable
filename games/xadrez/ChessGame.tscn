@@ -31,9 +31,7 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Rodape" type="HBoxContainer" parent="UI"]
-metadata/mobile_hud_band = "bottom"
-metadata/mobile_hud_margin = 12.0
+[node name="Rodape" type="BoxContainer" parent="UI"]
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0

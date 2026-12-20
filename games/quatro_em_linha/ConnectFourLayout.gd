@@ -12,7 +12,7 @@ extends RefCounted
 ## desenho.
 
 ## Lado da casa, em pixels.
-const CELL_SIZE := 86.0
+const CELL_SIZE := 88.0
 
 ## Raio do furo e da ficha, em pixels.
 const HOLE_RADIUS := 34.0

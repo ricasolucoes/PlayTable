@@ -36,8 +36,13 @@ func update_state(chosen: int, remaining: int) -> void:
 
 func _draw() -> void:
 	var radius := minf(size.x, size.y) * 0.48
-	if has_focus():
-		draw_arc(size / 2, radius + 1, 0, TAU, 64, Color.WHITE, 2.5, true)
+	if has_focus() and not selected:
+		draw_rect(Rect2(Vector2.ONE, size - Vector2.ONE * 2), Color.WHITE, false, 2.0)
 	var label := str(value) if value < 1000 else "%dK" % (value / 1000)
 	Table.draw_chip(self, size / 2, radius if selected else radius * 0.92,
 		Table.CHIP_COLORS[value], label, selected)
+	if selected:
+		var badge := size / 2 + Vector2(radius * 0.68, -radius * 0.68)
+		draw_circle(badge, 11, UIKit.OURO)
+		draw_polyline(PackedVector2Array([badge + Vector2(-6, 0), badge + Vector2(-1, 5),
+			badge + Vector2(6, -5)]), Color("#142633"), 3.0, true)

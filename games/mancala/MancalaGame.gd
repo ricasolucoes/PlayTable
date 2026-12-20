@@ -17,6 +17,9 @@ var vs_ai: bool = true
 ## O lado da vez na mesa compartilhada: 0 e quem tem as covas 0..5, 1 e quem
 ## tem as 7..12. Contra a maquina e sempre 0.
 var _lado_local: int = 0
+var _summary := ""
+var _last_move: Array = []
+var _marks: Array[Label3D] = []
 
 ## As doze covas que se semeiam, na ordem dos aneis. As duas Kalahs (6 e 13)
 ## ficam de fora: ninguem semeia a partir do proprio deposito.
@@ -118,7 +121,18 @@ func _ready() -> void:
 	# 74 graus do padrao.
 	env_3d.apply_theme(GameTheme3D.desert_gold())
 
-	fit_table(Vector2(BASE_SIZE.x + 0.2, BASE_SIZE.z + 0.2))
+	for symbol in ["○", "◎"]:
+		var mark := Label3D.new()
+		mark.text = symbol
+		mark.font_size = 96
+		mark.pixel_size = 0.009
+		mark.modulate = Color.GOLD
+		mark.no_depth_test = true
+		mark.render_priority = 2
+		board_root.add_child(mark)
+		_marks.append(mark)
+	get_viewport().size_changed.connect(_layout_board)
+	_layout_board()
 	_start_new_game()
 
 func _setup_3d_mancala_board() -> void:
@@ -187,14 +201,59 @@ func _setup_picker() -> void:
 	picker = DragPicker3D.new()
 	add_child(picker)
 	picker.attach(env_3d, 0.08)
-	var alvos: Dictionary = {}
-	for i in COVAS:
-		alvos[i] = board_root.to_global(PIT_POSITIONS_3D[i])
-	picker.set_targets(alvos)
+	picker.gui_input.connect(_preview)
 	picker.target_tapped.connect(func(id: Variant) -> void: _on_player_pit_clicked(int(id)))
 	picker.drag_ended.connect(func(de: Variant, ate: Variant) -> void:
 		if ate != null and ate == de:
-			_on_player_pit_clicked(int(de)))
+			_on_player_pit_clicked(int(de))
+		else:
+			_show_move(_last_move))
+
+
+func _layout_board() -> void:
+	var size := get_viewport().get_visible_rect().size
+	var wide := size.x > size.y
+	board_root.rotation.y = PI / 2 if wide else 0.0
+	gems_root.rotation.y = board_root.rotation.y
+	for label in count_labels + _marks:
+		label.rotation = Vector3(-PI / 2, -board_root.rotation.y, 0)
+	var bounds := Vector2(BASE_SIZE.x, BASE_SIZE.z) + Vector2(0.2, 0.2)
+	fit_table(Vector2(bounds.y, bounds.x) if wide else bounds)
+	var targets := {}
+	for i in COVAS:
+		targets[i] = [board_root.to_global(PIT_POSITIONS_3D[i]), count_labels[i].global_position]
+	picker.set_targets(targets)
+
+
+func _move_path(origin: int) -> Array:
+	var end := origin
+	var skip := 13 if origin < 6 else 6
+	for seed in pits[origin]:
+		end = (end + 1) % 14
+		if end == skip:
+			end = (end + 1) % 14
+	return [origin, end]
+
+
+func _show_move(path: Array) -> void:
+	for i in _marks.size():
+		_marks[i].visible = not path.is_empty()
+		if not path.is_empty():
+			_marks[i].position = PIT_POSITIONS_3D[path[i]]
+
+
+func _preview(event: InputEvent) -> void:
+	if not picker.enabled or not (event is InputEventScreenTouch or event is InputEventMouseButton):
+		return
+	if event is InputEventMouseButton and (event.button_index != MOUSE_BUTTON_LEFT or event.device == InputEvent.DEVICE_ID_EMULATION):
+		return
+	if event.canceled:
+		_show_move(_last_move)
+	elif event.pressed:
+		var id: Variant = picker.target_at(event.position)
+		if id != null and _dono_da_cova(id) == _lado() and pits[id] > 0:
+			_show_move(_move_path(id))
+
 
 ## De quem sao as covas que o toque semeia agora.
 func _lado() -> int:
@@ -213,6 +272,10 @@ func _on_modo_trocado(novo_vs_ai: bool) -> void:
 
 
 func _start_new_game() -> void:
+	picker.cancel_drag()
+	_summary = ""
+	_last_move = []
+	_show_move(_last_move)
 	game_over = false
 	is_player_turn = true
 	_lado_local = 0
@@ -266,7 +329,7 @@ func _update_ui() -> void:
 		shell.set_level(DifficultyManager.label_for(game_id))
 	else:
 		set_duel_score(pits[6], pits[13], "SCORE_PLAYER_1", "SCORE_PLAYER_2")
-		shell.set_level(tr("MODE_LABEL") % tr("MODE_TWO_PLAYERS"))
+		shell.set_level(_summary if _summary else tr("MANCALA_RING"))
 
 	for i in range(mini(14, count_labels.size())):
 		count_labels[i].text = "%d" % int(pits[i])
@@ -291,15 +354,16 @@ func _update_ui() -> void:
 ## cena de fato jogava.
 func _on_player_pit_clicked(pit_idx: int) -> void:
 	var round_id := _round_serial
-	if game_over or not is_player_turn or pits[pit_idx] == 0: return
+	if game_over or not is_player_turn or pit_idx not in COVAS: return
 	# A cova tem de ser de quem joga agora. Contra a maquina isso quer dizer as
 	# seis de baixo; na mesa compartilhada, as do lado da vez.
 	var lado := _lado()
-	if _dono_da_cova(pit_idx) != lado: return
+	if _dono_da_cova(pit_idx) != lado or pits[pit_idx] == 0:
+		set_status(tr("MANCALA_RING") if _dono_da_cova(pit_idx) != lado else tr("MANCALA_EMPTY"))
+		return
 
 	var ganhou := _semear(pit_idx, lado)
 	if ganhou["capturou"] > 0:
-		set_status(tr("MANCALA_YOU_CAPTURE") % ganhou["capturou"])
 		if AudioManager:
 			AudioManager.play_capture()
 
@@ -318,10 +382,10 @@ func _on_player_pit_clicked(pit_idx: int) -> void:
 		return
 
 	is_player_turn = false
-	set_status(tr("AI_TURN_SHORT"))
+	set_status((_summary + " · " if _summary else "") + tr("AI_TURN_SHORT"))
 	_update_ui()
 	await get_tree().create_timer(0.7).timeout
-	if not _same_round(round_id):
+	if not _ai_active(round_id):
 		return
 	_play_ai_turn()
 
@@ -331,21 +395,35 @@ func _on_player_pit_clicked(pit_idx: int) -> void:
 func _semear(cova: int, lado: int) -> Dictionary:
 	var kalah := MancalaAI.KALAH_JOGADOR if lado == 0 else MancalaAI.KALAH_IA
 	var plano := MancalaAI.achatar(pits)
-	var antes: int = plano[kalah]
+	_last_move = _move_path(cova)
+	_show_move(_last_move)
+	var before := plano[kalah]
+	var deposits := (cova % 7 + int(pits[cova]) + 7) / 13
 	var extra := MancalaAI.semear(plano, cova, lado)
 	for i in range(14):
 		pits[i] = plano[i]
 
-	# Semeadura normal poe no maximo uma gema na propria Kalah; o que passar
-	# disso veio de captura.
-	var ganho: int = plano[kalah] - antes
-	var capturou: int = ganho if ganho > 1 else 0
+	# O depósito também pode receber sementes durante voltas completas.
+	var end: int = _last_move[1]
+	var capturou := 0
+	if end in COVAS and plano[end] == 0:
+		capturou = plano[kalah] - before - deposits
+	_summary = ""
+	if capturou:
+		var actor := tr("SCORE_PLAYER_1" if lado == 0 else "SCORE_PLAYER_2").capitalize()
+		if vs_ai and lado == 1:
+			actor = tr("SCORE_AI").to_upper()
+		_summary = tr("MANCALA_CAPTURE") % [actor, capturou]
 
 	_sync_gems_3d()
 	_update_ui()
 	return {"extra": extra, "capturou": capturou}
 
 ## Pensa fora da linha principal, durante a pausa de encenacao que ja existia.
+func _ai_active(round_id: int) -> bool:
+	return _same_round(round_id) and vs_ai and not is_player_turn and not game_over
+
+
 func _play_ai_turn() -> void:
 	var round_id := _round_serial
 	var plano := MancalaAI.achatar(pits)
@@ -362,9 +440,7 @@ func _play_ai_turn() -> void:
 			break
 		await arvore.process_frame
 	WorkerThreadPool.wait_for_task_completion(tarefa)
-	if not _same_round(round_id):
-		return
-	if not is_inside_tree() or game_over:
+	if not _ai_active(round_id):
 		return
 
 	var cova: int = int(saida[0]) if not saida.is_empty() else -1
@@ -374,20 +450,20 @@ func _play_ai_turn() -> void:
 
 	var ganhou := _semear(cova, 1)
 	if ganhou["capturou"] > 0:
-		set_status(tr("MANCALA_AI_CAPTURE") % ganhou["capturou"])
+		AudioManager.play_capture()
 
 	if _check_game_over(): return
 
 	if ganhou["extra"]:
 		set_status(tr("MANCALA_AI_FREE_TURN"))
 		await get_tree().create_timer(0.7).timeout
-		if not _same_round(round_id):
+		if not _ai_active(round_id):
 			return
 		_play_ai_turn()
 		return
 		
 	is_player_turn = true
-	set_status(tr("MANCALA_YOUR_TURN"))
+	set_status((_summary + " · " if _summary else "") + tr("MANCALA_YOUR_TURN"))
 	_update_ui()
 
 func _check_game_over() -> bool:
@@ -409,9 +485,9 @@ func _check_game_over() -> bool:
 		if not vs_ai:
 			# Os dois estao na mesma mesa: o cartao anuncia o lado, nao "voce".
 			if pits[6] > pits[13]:
-				finish_game(tr("PLAYER_WINS") % 1, true, {"mode": "versus"})
+				finish_game(tr("PLAYER_WINS") % 1 + " · %d × %d" % [pits[6], pits[13]], true, {"mode": "versus"})
 			elif pits[13] > pits[6]:
-				finish_game(tr("PLAYER_WINS") % 2, false, {"mode": "versus"})
+				finish_game(tr("PLAYER_WINS") % 2 + " · %d × %d" % [pits[6], pits[13]], false, {"mode": "versus"})
 			else:
 				finish_game(tr("RESULT_DRAW_SCORE") % [pits[6], pits[13]], false, {"draw": true, "mode": "versus"})
 			return true
@@ -420,6 +496,6 @@ func _check_game_over() -> bool:
 		elif pits[13] > pits[6]:
 			finish_game(tr("RESULT_AI_WINS_SCORE") % [pits[13], pits[6]])
 		else:
-			finish_game(tr("RESULT_DRAW_SCORE") % [pits[6], pits[13]])
+			finish_game(tr("RESULT_DRAW_SCORE") % [pits[6], pits[13]], false, {"draw": true})
 		return true
 	return false

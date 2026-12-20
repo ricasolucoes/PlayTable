@@ -135,6 +135,49 @@ var game_title: String:
 			_label_titulo.text = value
 
 
+var _reward_serial := 0
+
+
+## Mostra o ganho de XP no espaço já reservado ao título.
+func show_xp_reward(text: String) -> bool:
+	if not is_visible_in_tree() or not _label_titulo.is_visible_in_tree():
+		return false
+	var font := _label_titulo.get_theme_font("font")
+	var px := UIKit.FONTE_MIUDA
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > _label_titulo.size.x:
+		return false
+	_label_titulo.text = text
+	_label_titulo.add_theme_font_size_override("font_size", px)
+	_label_titulo.self_modulate.a = 1.0
+	_reward_serial += 1
+	get_tree().create_timer(1.5).timeout.connect(_restore_game_title.bind(_reward_serial), CONNECT_ONE_SHOT)
+	return true
+
+
+func clear_xp_reward() -> void:
+	_reward_serial += 1
+	if _label_titulo:
+		_restore_game_title(_reward_serial)
+
+
+func _restore_game_title(serial: int) -> void:
+	if serial != _reward_serial:
+		return
+	_label_titulo.text = _titulo
+	_ajustar_fonte_do_nome()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		var back := get_node_or_null("Linha/BtnBack") as Button
+		if back:
+			back.text = tr("BTN_BACK")
+			back.accessibility_name = back.text
+		if _btn_ajuda:
+			_btn_ajuda.tooltip_text = tr("RULES_TITLE")
+			_btn_ajuda.accessibility_name = tr("RULES_TITLE")
+
+
 func _ready() -> void:
 	# A barra inteira deixa o toque passar; quem recebe é o botão, filho dela.
 	# Sem isto a faixa de 124 px come o clique de quem entra pelo picking 3D.
@@ -423,7 +466,8 @@ func _ajustar_fonte_do_nome() -> void:
 	# em "Lu" nao e o nome do jogo -- e um toco, e um toco ocupa o lugar que o
 	# placar e os botoes usariam melhor. Quem chegou aqui acabou de tocar no
 	# cartao do jogo: o nome ja foi dito.
-	_label_titulo.visible = preciso <= largura or largura >= preciso * 0.6
+	# O HBox precisa continuar medindo o espaço do título após o primeiro layout.
+	_label_titulo.self_modulate.a = 1.0 if largura >= preciso * 0.6 else 0.0
 
 	if _label_titulo.get_theme_font_size("font_size") != tamanho:
 		_label_titulo.add_theme_font_size_override("font_size", tamanho)
@@ -510,7 +554,7 @@ func _refazer_placar() -> void:
 		# ainda passe texto pronto continua aparecendo igual.
 		rotulo.text = tr(str(_celulas[i]["label"]))
 		var esperando := _duelo and _lado_ativo >= 0 and _lado_ativo != i
-		_nos[i].modulate = Color(0.6, 0.6, 0.6, 0.7) if esperando else Color(1.0, 1.0, 1.0, 1.0)
+		_nos[i].modulate = Color(0.9, 0.9, 0.9, 1.0) if esperando else Color.WHITE
 
 
 ## Célula vazia: número em cima, rótulo embaixo. Quem escreve é `_refazer_placar`.

@@ -80,9 +80,13 @@ func arrange(camera: Camera3D, radar: Board3D, fleet: Board3D, wide: bool) -> vo
 			defense.size.x, attack.end.y - defense.end.y - 50.0)
 	_targets.position = area.position - Vector2(0, 45)
 	var row := area.size.y / _ships.size()
+	var columns := 3 if row < 32 else 1
+	if columns > 1:
+		row = area.size.y / 2
+	var width := area.size.x / columns
 	for i in _ships.size():
-		_ships[i].position = area.position + Vector2(0, i * row)
-		_ships[i].size = Vector2(area.size.x, row)
+		_ships[i].position = area.position + Vector2(i % columns * width, floori(float(i) / columns) * row)
+		_ships[i].size = Vector2(width, row)
 
 
 func _bounds(camera: Camera3D, board: Board3D) -> Rect2:

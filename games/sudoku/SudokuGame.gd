@@ -17,7 +17,15 @@ func _ready() -> void:
 	status_label = shell.status_label
 	btn_restart = shell.btn_restart
 	shell.restart_requested.connect(_on_restart_pressed)
-	register_mobile_band($BoardContainer, &"content", 12.0)
+	register_mobile_band($BoardContainer, &"content", 8.0)
+	# O Sudoku distribui cabeçalho e teclado dentro da área segura da grade.
+	for rail in [$GameShell/VBoxContainer, $GameShell/ActionRail]:
+		rail.set_meta("collapse_when_hidden", true)
+		rail.hide()
+	for item in [shell.level_label, status_label, btn_notes.get_parent(), num_pad]:
+		item.reparent($BoardContainer, false)
+		item.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	btn_notes.add_theme_font_size_override("font_size", 21)
 	
 	_setup_board_ui()
 	_setup_numpad()
@@ -65,24 +73,48 @@ func _ajustar_tabuleiro() -> void:
 	var area: Vector2 = $BoardContainer.size
 	if area.x <= 0.0 or area.y <= 0.0:
 		return
-	var lado := minf(area.x, area.y)
-	var casa := floorf((lado - SEP_BLOCO * 2 - SEP_CASA * 6) / 9.0)
-	casa = clampf(casa, 32.0, 96.0)
+	var wide := area.x >= 890 and area.x > area.y
+	var panel := clampf(area.x * 0.31, 274, 380)
+	var board_width := area.x - panel - 16 if wide else area.x
+	var key_height := clampf(floorf((area.y - 192) / 5), 66, 88) if wide else (74.0 if area.y < 900 else 88.0)
+	var notes_height := 68.0 if area.y < 900 else 88.0
+	num_pad.columns = 2 if wide else 5
+	for key in num_pad.get_children():
+		key.custom_minimum_size = Vector2(80, key_height)
+		key.add_theme_font_size_override("font_size", 17 if key.get_index() == 9 else 29)
+	btn_notes.custom_minimum_size = Vector2(150, notes_height)
+	var pad_height := (key_height + 8) * (5 if wide else 2) - 8
+	var header := 88.0 if wide else 48.0
+	var board_height := area.y if wide else area.y - header - notes_height - pad_height - 24
+	var casa := clampf(floorf((minf(board_width, board_height) - 24) / 9), 32, 96)
 	for linha in cells_2d:
 		for cell: SudokuCell in linha:
 			cell.custom_minimum_size = Vector2(casa, casa)
-			cell.size_flags_horizontal = Control.SIZE_FILL
-			cell.size_flags_vertical = Control.SIZE_FILL
 			cell.clip_text = true
-			# O texto nao pode empurrar a casa: altura da linha (~1.9 x corpo)
-			# mais o respiro de 16 px do estilo tem de caber no quadrado.
-			cell.add_theme_font_size_override("font_size", int(clampf((casa - 18.0) / 1.9, 14.0, 40.0)))
-	var total := casa * 9.0 + SEP_BLOCO * 2 + SEP_CASA * 6
-	main_grid.set_anchors_preset(Control.PRESET_CENTER)
-	main_grid.offset_left = -total * 0.5
-	main_grid.offset_right = total * 0.5
-	main_grid.offset_top = -total * 0.5
-	main_grid.offset_bottom = total * 0.5
+			cell.add_theme_font_size_override("font_size", int(casa * 0.59))
+	var total := casa * 9 + SEP_BLOCO * 2 + SEP_CASA * 6
+	var left := (board_width - total) / 2
+	if wide:
+		left = maxf(0, board_width - total - 16) / 2
+	var top := (board_height - total) / 2 + (0.0 if wide else header)
+	_place(main_grid, Rect2(left, top, total, total))
+	var x := left + total + 32 if wide else 0.0
+	var width := panel if wide else area.x
+	var y := maxf(0, (area.y - header - notes_height - pad_height - 8) / 2) if wide else 0.0
+	for label in [shell.level_label, status_label]:
+		label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		label.clip_text = true
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_font_size_override("font_size", 18 if wide else 20)
+	_place(shell.level_label, Rect2(x, y, width if wide else width * 0.4, 40))
+	_place(status_label, Rect2(x if wide else width * 0.4, y + 40 if wide else y, width if wide else width * 0.6, 40))
+	y = y + header if wide else area.y - pad_height - notes_height - 8
+	_place(btn_notes.get_parent(), Rect2(x, y, width, notes_height))
+	_place(num_pad, Rect2(x, y + notes_height + 8, width, pad_height))
+
+func _place(control: Control, rect: Rect2) -> void:
+	control.size = rect.size
+	control.position = rect.position.round()
 
 func _setup_numpad() -> void:
 	for i in range(1, 10):
@@ -104,6 +136,7 @@ func _setup_numpad() -> void:
 	num_pad.add_child(btn_clear)
 
 func _start_new_game() -> void:
+	btn_restart.hide()
 	notes_mode = false
 	btn_notes.button_pressed = false
 	btn_notes.text = "SUDOKU_NOTES_OFF"
@@ -139,18 +172,26 @@ func _start_new_game() -> void:
 func _on_cell_clicked(r: int, c: int) -> void:
 	if game_over:
 		return
-	var cell = cells_2d[r][c]
-	_select_cell(cell)
+	var cell: SudokuCell = cells_2d[r][c]
+	_select_cell(null if cell.is_fixed else cell)
+	if cell.is_fixed:
+		set_status("SUDOKU_FIXED")
+	else:
+		_refresh_status()
 
 func _select_cell(cell: SudokuCell) -> void:
 	if selected_cell != null:
 		selected_cell.highlight(false, _has_conflict(selected_cell.row, selected_cell.col, selected_cell.value))
 	selected_cell = cell
+	for key in num_pad.get_children():
+		key.disabled = cell == null
+	_update_clear()
 	if selected_cell != null:
 		selected_cell.highlight(true, _has_conflict(selected_cell.row, selected_cell.col, selected_cell.value))
 
 func _on_btn_notes_toggled(button_pressed: bool) -> void:
 	notes_mode = button_pressed
+	_update_clear()
 	if notes_mode:
 		btn_notes.text = "SUDOKU_NOTES_ON"
 	else:
@@ -163,7 +204,10 @@ func _on_numpad_pressed(num: int) -> void:
 	if notes_mode and num != 0:
 		selected_cell.toggle_note(num)
 	else:
+		if num == 0 and selected_cell.value == 0:
+			selected_cell.notes.clear()
 		selected_cell.set_user_value(num)
+		_update_clear()
 		_check_conflicts()
 		if _check_win():
 			_do_win()
@@ -172,9 +216,34 @@ func _check_conflicts() -> void:
 	for r in range(9):
 		for c in range(9):
 			var cell = cells_2d[r][c]
-			if not cell.is_fixed and cell.value != 0:
-				var conflict = _has_conflict(r, c, cell.value)
-				cell.highlight(cell == selected_cell, conflict)
+			cell.highlight(cell == selected_cell, _has_conflict(r, c, cell.value))
+	_refresh_status()
+
+func _update_clear() -> void:
+	var clear_notes := notes_mode and selected_cell != null and selected_cell.value == 0
+	num_pad.get_child(9).text = "SUDOKU_CLEAR_NOTES" if clear_notes else "X"
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+		shell.set_level(difficulty_suffix())
+		if not game_over:
+			_refresh_status()
+
+func _refresh_status() -> void:
+	var cell := selected_cell
+	if cell == null:
+		return
+	if not cell.conflict:
+		set_status("SUDOKU_PLAYING")
+		return
+	for i in 9:
+		if i != cell.col and cells_2d[cell.row][i].value == cell.value:
+			set_status(tr("SUDOKU_ROW") % [cell.value, cell.row + 1])
+			return
+		if i != cell.row and cells_2d[i][cell.col].value == cell.value:
+			set_status(tr("SUDOKU_COL") % [cell.value, cell.col + 1])
+			return
+	set_status(tr("SUDOKU_BOX") % [cell.value, cell.row / 3 * 3 + cell.col / 3 + 1])
 
 func _has_conflict(row: int, col: int, val: int) -> bool:
 	if val == 0:

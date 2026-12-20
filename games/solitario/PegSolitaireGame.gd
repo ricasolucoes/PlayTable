@@ -20,7 +20,37 @@ const DRAG_HEIGHT: float = 0.55
 ## nasceu aqui e virou `DragPicker3D`; esta cena e a primeira a voltar a usa-lo
 ## de fora, porque e a que prova que nada regrediu -- e a unica com arrasto
 ## coberto por teste desde o comeco.
-var picker: DragPicker3D = null
+class MarblePicker extends DragPicker3D:
+	var pieces: Dictionary
+	var dropping := false
+
+	func target_at(point: Vector2) -> Variant:
+		var cam := _camera()
+		if dropping or is_dragging() or not cam:
+			return super.target_at(point)
+		var origin := cam.project_ray_origin(point)
+		var ray := cam.project_ray_normal(point)
+		var nearest := INF
+		var hit: Variant = null
+		for cell in pieces:
+			var piece: Token3D = pieces[cell]
+			var offset := piece.mesh_instance.global_position - origin
+			var depth := offset.dot(ray)
+			var radius := piece.token_radius * 0.86
+			var chord := radius * radius - (offset - ray * depth).length_squared()
+			if chord >= 0 and depth > 0 and depth - sqrt(chord) < nearest:
+				nearest = depth - sqrt(chord)
+				hit = cell
+		return hit if hit != null else super.target_at(point)
+
+	# DragPicker limpa a flag antes de consultar o destino final.
+	func _end(point: Vector2) -> void:
+		dropping = is_dragging()
+		super._end(point)
+		dropping = false
+
+var picker: MarblePicker
+var origin_marker := Node3D.new()
 
 ## Os aneis de destino: o mesmo anel do Board3D e do Mancala, num MultiMesh so.
 ## Antes as 33 cavidades trocavam de material a cada gesto.
@@ -167,11 +197,7 @@ func _update_ui() -> void:
 	var targets := {}
 	for cell: Vector2i in _holes_3d:
 		var base := board_root.to_global(_get_cell_pos_3d(cell.x, cell.y))
-		if marbles_3d.has(cell):
-			var radius: float = marbles_3d[cell].token_radius * 0.86
-			targets[cell] = [base + Vector3.UP * radius, base, base + Vector3.UP * radius * 2.0]
-		else:
-			targets[cell] = base
+		targets[cell] = base
 	picker.set_targets(targets)
 	var pegs_count := PegSolitaireRules.count_pegs(grid_data)
 	var celulas: Array = [{"value": pegs_count, "label": "SCORE_PEGS"}]
@@ -195,7 +221,21 @@ func _update_ui() -> void:
 ## da tela. O tabuleiro e 3D em perspectiva e circular: a grade plana nao
 ## coincidia com os furos, e por isso era dificil acertar a esfera certa.
 func _setup_picker() -> void:
-	picker = DragPicker3D.new()
+	picker = MarblePicker.new()
+	picker.pieces = marbles_3d
+	board_root.add_child(origin_marker)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Tokens3D.COLOR_SELECTED
+	var dash := BoxMesh.new()
+	dash.size = Vector3(0.13, 0.012, 0.05)
+	for i in range(4):
+		var tick := MeshInstance3D.new()
+		tick.mesh = dash
+		tick.material_override = material
+		tick.rotation.y = PI / 4 + i * PI / 2
+		tick.position = tick.basis.z * 0.41
+		origin_marker.add_child(tick)
 	add_child(picker)
 	picker.attach(env_3d, board_root.to_global(_get_cell_pos_3d(0, 0)).y)
 	picker.target_tapped.connect(_on_furo_tocado)
@@ -209,6 +249,9 @@ func _setup_picker() -> void:
 func _paint_targets() -> void:
 	if halos == null:
 		return
+	origin_marker.visible = selected_pos.x >= 0
+	if origin_marker.visible:
+		origin_marker.position = _get_cell_pos_3d(selected_pos.x, selected_pos.y)
 	var destinos: Array = []
 	for vt in valid_targets:
 		destinos.append(_halo_index.get(vt["land"], -1))
@@ -288,7 +331,7 @@ func _on_esfera_solta(_from_id: Variant, to: Variant) -> void:
 	if marble:
 		marble.slide_to(_get_cell_pos_3d(origem.x, origem.y))
 		marble.set_lift(0.0)
-	if alvo != origem:
+	if alvo != origem and not valid_targets.is_empty():
 		set_status(tr("PEG_DROP"))
 	_paint_targets()
 
@@ -306,6 +349,8 @@ func _select(pos: Vector2i) -> void:
 
 
 func _clear_selection() -> void:
+	if not game_over:
+		set_status(tr("PEG_START"))
 	selected_pos = Vector2i(-1, -1)
 	valid_targets.clear()
 	for p in marbles_3d.keys():
@@ -342,7 +387,7 @@ func _execute_jump(from_pos: Vector2i, target_dict: Dictionary) -> void:
 	if not PegSolitaireRules.has_any_valid_moves(grid_data):
 		_end_game()
 	else:
-		set_status(tr("PEG_DRAG_HINT"))
+		set_status(tr("PEG_START"))
 
 func _end_game() -> void:
 	shell.timer.stop()
@@ -354,7 +399,25 @@ func _end_game() -> void:
 	}
 	if remaining == 1:
 		finish_game(tr("PEG_WIN_PERFECT"), true, fatos)
-	elif remaining <= 3:
-		finish_game(tr("PEG_GOOD") % remaining, false, fatos)
 	else:
 		finish_game(tr("PEG_OVER") % remaining, false, fatos)
+
+
+func _apresentar_resultado(message: String, won: bool, draw: bool, dupla: bool = false) -> void:
+	if not uses_result_panel or not result_panel:
+		return
+	result_panel.present(won, draw, 0, 0, message, dupla)
+	if not won:
+		var titles := {"pt": "Sem saltos possíveis", "es": "Sin saltos posibles"}
+		result_panel._titulo.text = titles.get(TranslationServer.get_locale().left(2), "No jumps left")
+	var count := PegSolitaireRules.count_pegs(grid_data)
+	var best := int(PlayerProfile.get_stat("record_solitario", 0))
+	result_panel._degrau.text = "%s · %d" % [tr("SCORE_RECORD").capitalize(), mini(count, best) if best > 0 else count]
+	result_panel._degrau.show()
+	btn_restart.hide()
+	result_panel.dismissed.connect(_restore_restart, CONNECT_ONE_SHOT)
+
+
+func _restore_restart() -> void:
+	if game_over:
+		btn_restart.show()

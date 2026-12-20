@@ -4,6 +4,9 @@ const DIE := preload("res://shared/3d/Dice3D.tscn")
 var _names: Array[String] = []
 var _title: Label
 var _players: HBoxContainer
+@onready var _table := BoxContainer.new()
+@onready var _actions := UIKit.vbox(14)
+var _compact := false
 var _arena: SubViewport
 var _camera: Camera3D
 var _dice: Array[Dice3D] = []
@@ -27,24 +30,46 @@ func _start() -> void:
 	body.add_child(_title)
 	_players = UIKit.hbox(10)
 	body.add_child(_players)
+	_table.vertical = true
+	_table.size_flags_vertical = SIZE_EXPAND_FILL
+	_table.add_theme_constant_override("separation", 14)
+	body.add_child(_table)
 	_make_arena()
+	_actions.custom_minimum_size.y = 312
+	_actions.size_flags_vertical = SIZE_SHRINK_END
+	_table.add_child(_actions)
+	# Keep Next in the instruction area, clear of both rows of previous targets.
+	_advance = button("", _advance_round, true)
+	_advance.name = "Next"
+	_actions.add_child(_advance)
 	_info = label("", 32)
 	_info.custom_minimum_size.y = 96
-	body.add_child(_info)
+	_actions.add_child(_info)
 	_hand = GridContainer.new()
 	_hand.columns = 3
 	_hand.add_theme_constant_override("h_separation", 14)
 	_hand.add_theme_constant_override("v_separation", 14)
-	body.add_child(_hand)
+	_actions.add_child(_hand)
 	for n in range(1, 7):
 		var choice := button(str(n), _choose.bind(n), true)
 		choice.name = "Face%d" % n
 		choice.add_theme_font_size_override("font_size", 42)
 		_hand.add_child(UIKit.expandir(choice))
-	_advance = button("", _advance_round, true)
-	_advance.name = "Next"
-	body.add_child(_advance)
+	body.get_parent().resized.connect(_layout)
+	_layout()
 	_roll()
+
+
+func _layout() -> void:
+	var space: Vector2 = body.get_parent().size
+	var compact := space.y < 760 and space.x >= 800
+	_table.vertical = not compact
+	_actions.custom_minimum_size.x = minf(560, space.x * 0.57) if compact else 0.0
+	_arena.get_parent().custom_minimum_size.y = 180 if space.y < 900 else 300
+	_info.add_theme_font_size_override("font_size", 26 if compact else 32)
+	if compact != _compact:
+		_compact = compact
+		_show_players()
 
 
 func _make_arena() -> void:
@@ -53,7 +78,8 @@ func _make_arena() -> void:
 	frame.custom_minimum_size.y = 300
 	frame.size_flags_vertical = SIZE_EXPAND_FILL
 	frame.mouse_filter = MOUSE_FILTER_IGNORE
-	body.add_child(frame)
+	frame.size_flags_horizontal = SIZE_EXPAND_FILL
+	_table.add_child(frame)
 	_arena = SubViewport.new()
 	_arena.transparent_bg = true
 	_arena.own_world_3d = true
@@ -118,13 +144,29 @@ func _show_players() -> void:
 	for i in 3:
 		var panel := UIKit.cartao()
 		_players.add_child(UIKit.expandir(panel))
-		var col := UIKit.vbox()
+		var col := UIKit.vbox(2 if _compact else 8)
+		if _compact:
+			var style := panel.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
+			style.content_margin_top = 6
+			style.content_margin_bottom = 6
+			panel.add_theme_stylebox_override("panel", style)
 		panel.add_child(col)
 		var who := label(_names[i], 30)
 		who.add_theme_color_override("font_color", UIKit.OURO)
 		col.add_child(who)
 		col.add_child(label("%d pts" % state.score[i], 28))
-		var selected := label("?" if state.picks == null else str(state.picks[i]), 52)
+		var selected := label("?" if state.picks == null else str(state.picks[i]), 40 if _compact else 52)
+		if state.picks != null and state.picks.count(state.picks[i]) > 1:
+			selected.accessibility_name = local_text("%d anulada", "%d cancelled", "%d anulada") % state.picks[i]
+			var strike := ColorRect.new()
+			strike.color = UIKit.TEXTO
+			strike.mouse_filter = MOUSE_FILTER_IGNORE
+			selected.add_child(strike)
+			strike.set_anchors_preset(PRESET_CENTER)
+			strike.offset_left = -24
+			strike.offset_right = 24
+			strike.offset_top = -2
+			strike.offset_bottom = 2
 		if state.winner == i:
 			selected.add_theme_color_override("font_color", UIKit.VERDE)
 		col.add_child(selected)
@@ -139,16 +181,24 @@ func _choose(face: int) -> void:
 	_hand.hide()
 	_show_players()
 	WalletService.play_effect("piece_place")
-	_info.text = (local_text("Empate • zero pontos", "Draw • no points", "Empate • sin puntos")
-		if state.winner == null else "%s    +%d" % [_names[int(state.winner)], state.points])
+	_info.text = local_text("Rodada", "Round", "Ronda") + " · "
+	for face_value in state.picks:
+		var count: int = state.picks.count(face_value)
+		if count > 1:
+			_info.text += local_text("%d×%d anulados", "%d×%d cancelled", "%d×%d anulados") % [count, face_value] + " · "
+			break
+	_info.text += (local_text("sem pontos", "no points", "sin puntos")
+		if state.winner == null else "%s +%d" % [_names[int(state.winner)], state.points])
 	if state.finished:
 		var leaders := PackedStringArray()
 		for i in 3:
 			if state.score[i] == state.score.max():
 				leaders.append(_names[i])
-		_info.text += "\n" + local_text("Vitória", "Winner", "Victoria") + "   " + " • ".join(leaders)
+		var result := local_text("Vitória final", "Winner", "Victoria final") if leaders.size() == 1 else local_text("Empate final", "Final tie", "Empate final")
+		_info.text += "\n%s · %s · %d pts" % [result, " / ".join(leaders), state.score.max()]
 	_advance.text = local_text("Jogar de novo", "Play again", "Jugar de nuevo") if state.finished else (
 		local_text("Próxima rodada", "Next round", "Siguiente ronda"))
+	_advance.accessibility_name = _advance.text
 	_advance.show()
 
 

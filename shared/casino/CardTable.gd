@@ -19,6 +19,7 @@ var _clear: Button
 var _repeat: Button
 var _note: Label
 var _winner := ""
+var _target := ""
 
 
 func setup(host: Control, config: Dictionary) -> void:
@@ -29,7 +30,12 @@ func setup(host: Control, config: Dictionary) -> void:
 	size_flags_vertical = SIZE_EXPAND_FILL
 	mouse_filter = MOUSE_FILTER_PASS
 	add_theme_constant_override("separation", 10)
-	_note = UIKit.paragrafo(tr("BACCARAT_NOTE" if _baccarat else "DRAGON_NOTE"), 26, UIKit.TEXTO)
+	if _baccarat:
+		host._drag.preview_above = true
+		host._drag.moved.connect(_drag_moved)
+		host._drag.canceled.connect(_set_target.bind(""))
+		host._drag.dropped.connect(_set_target.bind("").unbind(2))
+	_note = UIKit.paragrafo(tr("BACCARAT_HINT" if _baccarat else "DRAGON_NOTE"), 26, UIKit.TEXTO)
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_note)
 	_stage = Stage.new()
@@ -53,6 +59,25 @@ func setup(host: Control, config: Dictionary) -> void:
 	_repeat = host.button("Repeat", tr("ROULETTE_REPEAT"), host.repeat)
 	for b: Button in [_undo, _clear, _repeat]:
 		actions.add_child(UIKit.expandir(b))
+
+
+func begin_selection() -> void:
+	if _winner != "":
+		_winner = ""
+		_note.text = tr("BACCARAT_LAST")
+
+
+func _drag_moved(_amount: int, point: Vector2) -> void:
+	_set_target(bet_at(point))
+	if _target != "":
+		var preview: Control = _host._drag._preview
+		preview.global_position.y = _positions[_target].global_position.y - preview.size.y - 12
+
+
+func _set_target(id: String) -> void:
+	if _target != id:
+		_target = id
+		refresh()
 
 
 func bet_at(point: Vector2) -> String:
@@ -113,6 +138,9 @@ func refresh() -> void:
 		b.add_theme_stylebox_override("hover", _style(color.lightened(0.10), frame, 2))
 		b.add_theme_stylebox_override("pressed", _style(color.darkened(0.12), frame, 3))
 		b.add_theme_stylebox_override("focus", _style(Color.TRANSPARENT, Color.WHITE, 3))
+		if _target == id:
+			for state in ["normal", "hover", "pressed"]:
+				b.add_theme_stylebox_override(state, _style(color.lightened(0.20), Color.WHITE, 5))
 		b.accessibility_name = "%s · %s · %s" % [tr("CARD_" + id.to_upper()), _odds(id),
 			tr("ROULETTE_CHIP") % WalletService.format_coins(amount)]
 		b.tooltip_text = b.accessibility_name
@@ -120,6 +148,8 @@ func refresh() -> void:
 
 
 func present(receipt: Dictionary, motion: bool) -> void:
+	if _baccarat:
+		_note.text = tr("BACCARAT_HINT")
 	_winner = ""
 	refresh()
 	var scroll := get_parent() as ScrollContainer
@@ -147,5 +177,5 @@ func rules() -> Array[String]:
 		lines.append(tr("BACCARAT_PAID"))
 	else:
 		lines.append(tr("DRAGON_HAND"))
-	lines.append(_note.text)
+	lines.append(tr("BACCARAT_NOTE") if _baccarat else _note.text)
 	return lines
