@@ -7,7 +7,34 @@
 - [ ] **Overlay de vitória de 3 s com o Veo** — só se o orçamento do APK sobreviver ao lote acima; senão vai para `fastlane/` com `.gdignore`
 - [ ] **Os 70 ids vazios em `core/configs/play_games_ids.json`** — só o Play Console resolve
 
-## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/ios-v0.9.2...develop)
+## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.11.0...develop)
+
+---
+
+## [v0.11.0 (2026-12-20)](https://github.com/ricasolucoes/PlayTable/compare/v0.10.1...v0.11.0)
+
+### ✨ Novidades
+
+- [x] **12 jogos no Cassino sem gastar PT** — Dados do Blefe, Onde está o Ás?, Purrinha, Truco Paulista, Truco Mineiro, Buraco, Cacheta, Pife, Fodinha, Sete e Meio, Batalha de Dados e Stop. No Stop, de duas a seis pessoas jogam no mesmo aparelho.
+- [x] **Mesas compartilhadas** — Dragão x Tigre e Dados do Blefe agora aceitam até seis pessoas quando conectados ao servidor. No Blefe, cada participante só vê os próprios dados até alguém desafiar a aposta.
+
+### 🎨 Melhorias
+
+- [x] **Batalha Naval** — arraste os navios da bandeja para o mapa, ajuste a mira e solte para disparar. Os cascos acompanham o movimento da água e aparecem no mapa inimigo quando afundam.
+- [x] **Fichas de 1 PT e probabilidades** — nos seis jogos com moedas virtuais, a ajuda mostra as chances de ganhar, perder ou manter o saldo. As moedas continuam sem valor monetário.
+- [x] **Carteira por instalação** — a conexão identifica a instalação e preserva o histórico da carteira local ao sincronizar.
+
+### 🐛 Correções
+
+- [x] **Dragão x Tigre** — as cartas entram viradas para baixo antes do fechamento e são reveladas no mesmo lugar. Abrir o histórico não desloca a mesa.
+
+### 🔧 Técnico
+
+- [x] **Versões e notas das lojas** — Android código `20` e iOS build `31`. Os testes conferem se os dois scripts usam a mesma versão e exigem notas próprias para cada idioma do Google Play.
+
+---
+
+## [v0.10.1 (2026-12-15)](https://github.com/ricasolucoes/PlayTable/compare/ios-v0.9.2...v0.10.1)
 
 ### ✨ Novidades
 
@@ -33,7 +60,7 @@
 
 ### 🔧 Técnico
 
-- [x] **Versão em preparação** — PlayTable `0.10.1`, Android código `19` e iOS build `30`.
+- [x] **Versão** — PlayTable `0.10.1`, Android código `19` e iOS build `30`.
 - [x] **Capturas no próprio aparelho** (`core/debug/DeviceShots.gd`) — com `--device-shots` (ou `Documents/device_shots.flag`) o app percorre as 31 telas, grava um PNG de cada em `Documents/device_shots/` e sai; com o gatilho `probe`, `MaterialProbe.gd` desenha um material por vez para achar o que o Metal não compila
 - [x] **Os seis achados da v0.4.0 conferidos no código atual** — cinco já estavam resolvidos em versões anteriores e seguiam com `- [ ]`; agora marcados com a versão e o commit que os resolveu. Testes novos pela cena onde só a regra solta era testada: a cor do curinga da IA do UNO (jogado da mão e comprado, com desempate fixo) e o Quatro em Linha do toque na coluna até a vitória, conferindo que a ficha para no furo desenhado para ela
 - [x] **Ficha da App Store revisada** (`fastlane/`, `export_presets.cfg`) — marketing aponta para o repositório no GitHub e suporte para o contato da RicaSoluções, nos três idiomas; as notas da revisão descrevem o vídeo anexado hoje (iPhone 11, iOS 18) e citam as fontes Noto sob a SIL OFL 1.1, cuja licença (`shared/assets/fonts/OFL.txt`) passa a ir no pacote; `content_rights_contains_third_party_content` vira `true`. Com `IOS_SUBMIT_FOR_REVIEW=true`, o envio para a revisão para com erro enquanto faltar a gravação nova (`playtable_review_demo_latest_ios.mp4`) ou as notas ainda falarem da antiga

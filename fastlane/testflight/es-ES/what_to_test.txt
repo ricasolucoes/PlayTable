@@ -1,0 +1,2 @@
+Tras actualizar, comprueba que se conservan el saldo y el historial. Con el Casino desbloqueado, prueba los 12 juegos nuevos y confirma que el saldo de PT no cambia. En Basta, pasa el dispositivo entre los participantes. En Dados del mentiroso, comprueba que los dados ajenos permanezcan ocultos hasta el desafío. En Dragón contra Tigre, comprueba que las cartas se giren sin desplazarse.
+En Batalla Naval, arrastra un barco hasta el borde del mapa. En combate, ajusta la mira antes de soltar y comprueba que el disparo alcance la última casilla elegida.
