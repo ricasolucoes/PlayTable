@@ -39,7 +39,7 @@ enum Mode {
 	SOLO = 1,    ## Sem oponente — quebra-cabeça, paciência, contra o relógio.
 	AI = 2,      ## Contra o computador.
 	VERSUS = 4,  ## Duas pessoas passando o aparelho.
-	ONLINE = 8,  ## Duas pessoas, cada uma no seu aparelho (`NetworkManager`).
+	ONLINE = 8,  ## Cada pessoa no seu aparelho, no Wi-Fi ou pela internet (`NetworkManager`).
 	TABLE = 16,  ## Até seis participantes sincronizados pelo serviço das mesas.
 }
 
@@ -51,6 +51,14 @@ enum Mode {
 ## Bandeira de `Mode`. Zero é "não classificado", e o filtro do menu deixa a
 ## entrada passar em vez de escondê-la.
 @export_flags("Solo", "IA", "2 Jogadores", "Em rede", "Mesa compartilhada") var modes: int = 0
+
+## Quantos aparelhos uma partida em rede aceita. Zero fora dos jogos em rede.
+@export var net_min: int = 0
+@export var net_max: int = 0
+
+## A máquina ocupa as cadeiras vazias e assume a de quem sair. Sem isso, a
+## saída de alguém encerra a partida.
+@export var net_bots: bool = false
 
 ## Create a GameDefinition with the given parameters
 static func create(p_title: String, p_icon: String, p_scene_path: String, p_category: StringName, p_description: String = "", p_implemented: bool = true) -> GameDefinition:
@@ -69,6 +77,15 @@ static func create(p_title: String, p_icon: String, p_scene_path: String, p_cate
 func tagged(p_genre: String, p_modes: int) -> GameDefinition:
 	genre = p_genre
 	modes = p_modes
+	return self
+
+
+## Liga a partida em rede, para `minimum` a `maximum` aparelhos.
+func networked(minimum: int = 2, maximum: int = 2, bots: bool = false) -> GameDefinition:
+	modes |= Mode.ONLINE
+	net_min = minimum
+	net_max = maximum
+	net_bots = bots
 	return self
 
 

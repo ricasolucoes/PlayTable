@@ -21,6 +21,11 @@ extends Control
 
 const MENU_TABULEIRO := "res://core/telas/MenuTabuleiro.tscn"
 const MENU_CARTAS := "res://core/telas/MenuCartas.tscn"
+const MENU_FESTA := "res://core/telas/MenuFesta.tscn"
+const MENU_CASSINO := "res://core/telas/MenuCassino.tscn"
+
+## Camada do salão pintado, atrás do mundo 3D e de toda a interface.
+const CAMADA_SALAO := -2
 
 ## Menu para onde o botão voltar leva. Os jogos de cartas trocam para MENU_CARTAS.
 var menu_scene_path: String = MENU_TABULEIRO
@@ -36,6 +41,10 @@ var btn_restart: BaseButton = null
 
 ## Mesa 3D, quando o jogo tem uma. `finish_game()` comemora nela.
 var env_3d: TabletopEnvironment3D = null
+
+## O salão atrás da mesa. Jogo 3D ganha o do próprio tema em `fit_table()`; os
+## outros chamam `use_room()`.
+var room: TableRoom = null
 
 ## A barra de cima, montada aqui para os 19 jogos. Nenhuma cena a carrega.
 var top_bar: GameTopBar = null
@@ -65,6 +74,9 @@ var rules_panel: RulesPanel = null
 var result_panel: ResultPanel = null
 var _restore_restart_button := false
 var uses_result_panel: bool = true
+
+## Desligue antes de `fit_table()` no jogo que pinta o próprio cenário.
+var uses_room: bool = true
 
 ## O ultimo fechamento na escada: `{"level": degrau, "delta": +1/-1/0}`. Vazio
 ## antes da primeira partida terminar.
@@ -146,8 +158,8 @@ func _sync_restart_visibility() -> void:
 
 # ------------------------------------------------------------ partida em rede
 
-## Liga esta cena ao NetworkManager. Toda cena liga; so a partida em rede
-## recebe alguma coisa, e so o jogo que implementa `_on_net_move()` faz algo
+## Liga esta cena ao NetworkManager. Toda cena liga; só a partida em rede
+## recebe alguma coisa, e só o jogo que implementa `_on_net_move()` faz algo
 ## com ela.
 func _ligar_rede() -> void:
 	if NetworkManager == null:
@@ -158,50 +170,86 @@ func _ligar_rede() -> void:
 		NetworkManager.restart_received.connect(_on_net_restart)
 	if not NetworkManager.peer_left.is_connected(_on_net_peer_left):
 		NetworkManager.peer_left.connect(_on_net_peer_left)
+	if not NetworkManager.player_left.is_connected(_on_net_player_left):
+		NetworkManager.player_left.connect(_on_net_player_left)
+	# Adiado: as jogadas que já chegaram só podem entrar depois do `_ready` do
+	# jogo, com o tabuleiro montado.
+	_apresentar_na_rede.call_deferred()
+
+
+func _apresentar_na_rede() -> void:
+	if is_inside_tree() and net_active():
+		NetworkManager.attach(self)
 
 
 func _desligar_rede() -> void:
 	if NetworkManager == null:
 		return
+	NetworkManager.detach(self)
 	if NetworkManager.move_received.is_connected(_on_net_move):
 		NetworkManager.move_received.disconnect(_on_net_move)
 	if NetworkManager.restart_received.is_connected(_on_net_restart):
 		NetworkManager.restart_received.disconnect(_on_net_restart)
 	if NetworkManager.peer_left.is_connected(_on_net_peer_left):
 		NetworkManager.peer_left.disconnect(_on_net_peer_left)
+	if NetworkManager.player_left.is_connected(_on_net_player_left):
+		NetworkManager.player_left.disconnect(_on_net_player_left)
 
 
-## Verdadeiro quando esta cena e uma partida em rede: o gerente esta em partida
-## e a partida e deste jogo.
+## Verdadeiro quando esta cena é uma partida em rede: o gerente está em partida
+## e a partida é deste jogo.
 func net_active() -> bool:
 	return NetworkManager != null and NetworkManager.is_active() and NetworkManager.game_id == game_id
 
 
-## Assento local na partida em rede: 1 para quem abriu a sala, 2 para quem
-## entrou. Zero fora da rede.
+## O lugar deste aparelho na partida em rede, de 1 a N. Quem abriu a sala é o 1.
+## Zero fora da rede.
 func net_seat() -> int:
 	return NetworkManager.local_seat if net_active() else 0
 
 
-## Nome de quem esta do outro lado.
+## Quantas pessoas começaram a partida em rede.
+func net_seats() -> int:
+	return NetworkManager.players.size() if net_active() else 0
+
+
+## Nome de quem está num lugar.
+func net_name(seat: int) -> String:
+	return NetworkManager.player_name_of(seat) if NetworkManager != null else tr("NET_OPPONENT")
+
+
+## Nome de quem está do outro lado, nas partidas de duas pessoas.
 func net_opponent_name() -> String:
 	if NetworkManager == null or NetworkManager.opponent_name == "":
 		return tr("NET_OPPONENT")
 	return NetworkManager.opponent_name
 
 
-## Manda a jogada ao outro aparelho. O formato e do jogo.
+## Manda a jogada aos outros aparelhos. O formato é do jogo.
 func net_send(payload: Dictionary) -> void:
 	if net_active():
 		NetworkManager.send_move(payload)
 
 
-## A jogada do outro aparelho chegou. Cada jogo em rede sobrescreve.
+## Segura as jogadas que chegam enquanto a mesa ainda mexe peças. O jogo que
+## anima a jogada antes de aceitar a próxima sobrescreve; sem isso, uma jogada
+## que chegasse no meio da animação seria recusada e os aparelhos discordariam.
+func net_busy() -> bool:
+	return false
+
+
+## A jogada de outro aparelho chegou. Cada jogo em rede sobrescreve.
 func _on_net_move(_payload: Dictionary) -> void:
 	pass
 
 
-## O outro lado pediu para recomecar: recomeca sem devolver o pedido.
+## Alguém saiu e a mesa segue. Os jogos em que a máquina assume a cadeira
+## (`networked(..., true)` no catálogo) sobrescrevem.
+func _on_net_player_left(_seat: int) -> void:
+	pass
+
+
+## A rodada nova começa em todos os aparelhos.
 func _on_net_restart() -> void:
 	if not net_active():
 		return
@@ -214,13 +262,14 @@ func _on_net_restart() -> void:
 	begin_match("online")
 
 
-## O outro lado saiu. A partida trava sem contar na escada, e o cartao oferece
-## jogar de novo -- agora sem rede, no modo local do jogo.
+## Não há mais com quem jogar. A partida trava sem contar na escada, e o cartão
+## oferece jogar de novo -- agora sem rede, no modo local do jogo.
 func _on_net_peer_left() -> void:
 	# Uma animação pendente não pode publicar vitória depois da desconexão.
 	_result_reported = true
 	game_over = true
-	var aviso := tr("NET_OPPONENT_LEFT") % net_opponent_name()
+	var motivo: String = NetworkManager.end_reason_key
+	var aviso := tr(motivo) if motivo != "" else tr("NET_OPPONENT_LEFT") % net_opponent_name()
 	set_status(aviso)
 	if result_panel != null and uses_result_panel:
 		# Após a saída a cena volta ao modo local que manteve durante a partida.
@@ -497,6 +546,57 @@ const HUD_GAP := 10.0
 ## Bandeira de "já leu as regras deste jogo", uma por `game_id`.
 const FLAG_REGRAS := "viu_regras_%s"
 
+## Põe o salão pintado atrás do jogo e devolve a peça, para o jogo ajustar o
+## tampo (`set_felt`, `set_surface`) e quanto do salão aparece (`room_share`).
+func use_room(felt: Color = TableRoom.FELT_GREEN) -> TableRoom:
+	if room == null:
+		var layer := CanvasLayer.new()
+		layer.name = "Salao"
+		layer.layer = CAMADA_SALAO
+		room = TableRoom.new()
+		layer.add_child(room)
+		add_child(layer)
+		move_child(layer, 0)
+		if env_3d != null:
+			env_3d.use_backdrop(CAMADA_SALAO)
+		get_viewport().size_changed.connect(_arrange_room)
+	room.set_felt(felt)
+	_arrange_room()
+	return room
+
+
+func _arrange_room() -> void:
+	if room == null or not is_inside_tree():
+		return
+	var area := get_mobile_hud_metrics().content_rect
+	if not _has_bottom_controls():
+		area.end.y = get_viewport_rect().size.y
+	room.arrange(area)
+
+
+## Sem botão no rodapé, o tampo desce até o fim da tela em vez de deixar uma
+## faixa vazia. A câmera mantém a reserva: só o cenário muda.
+func _has_bottom_controls() -> bool:
+	for binding in _mobile_bands:
+		var control := binding["control"] as Control
+		if binding["band"] != &"bottom" or not is_instance_valid(control) or not control.is_visible_in_tree():
+			continue
+		if control is Button or control.get_child_count() == 0:
+			return true
+		for child in control.find_children("*", "Control", true, false):
+			if child.is_visible_in_tree() and not child is Container:
+				return true
+	return false
+
+
+func _use_theme_room() -> void:
+	var theme_3d := env_3d.theme
+	use_room(theme_3d.room_felt)
+	if theme_3d.room_wood != &"":
+		var wood := MaterialFactory3D.by_name(String(theme_3d.room_wood))
+		room.set_surface(wood.albedo_texture, wood.albedo_color)
+
+
 var _fit_size: Vector2 = Vector2.ZERO
 var _fit_center: Vector3 = Vector3.ZERO
 var _fit_max_tilt: float = -1.0
@@ -522,6 +622,8 @@ func fit_table(content_size: Vector2, center: Vector3 = Vector3.ZERO,
 	_fit_max_tilt = max_tilt
 	if env_3d == null:
 		return
+	if room == null and uses_room:
+		_use_theme_room()
 	_apply_fit()
 	# No `_ready` os Control ainda nao tem retangulo: o container de baixo ainda
 	# mede a tela inteira e a HUD sairia com 1260 px de altura. Refaz a conta
@@ -538,6 +640,7 @@ func _apply_fit() -> void:
 	if env_3d == null or _fit_size == Vector2.ZERO:
 		return
 	var bandas := measure_hud_bands()
+	_arrange_room()
 	env_3d.set_safe_area(bandas.x, bandas.y)
 	env_3d.frame_content(_fit_size, _fit_center, _fit_max_tilt)
 
@@ -730,16 +833,21 @@ func _confirm_restart(action: Callable) -> void:
 
 func restart_game() -> void:
 	play_click()
+	# Em rede quem abre a rodada é o anfitrião, para todos ao mesmo tempo. O
+	# pedido volta por `_on_net_restart()`.
+	if net_active():
+		if game_over or NetworkManager.is_host():
+			NetworkManager.request_restart()
+		else:
+			set_status(tr("NET_RESTART_HOST"))
+		return
 	_begin_round()
 	if result_panel != null:
 		result_panel.dismiss()
 	if top_bar != null:
 		top_bar.mark_win(false)
-	# Em rede os dois aparelhos recomecam juntos: quem tocou avisa o outro.
-	if net_active():
-		NetworkManager.send_restart()
 	_start_new_game()
-	begin_match("online" if net_active() else "solo")
+	begin_match("solo")
 
 
 ## Recomeça a partida. Cada jogo sobrescreve.
@@ -775,7 +883,8 @@ func finish_game(message: String, player_won: bool = false, extra: Dictionary = 
 func _apresentar_resultado(message: String, player_won: bool, draw: bool, dupla: bool = false) -> void:
 	if not uses_result_panel or result_panel == null:
 		return
-	var nivel := int(last_difficulty.get("level", DifficultyManager.DEFAULT_LEVEL if DifficultyManager else 1))
+	# Zero esconde a linha do degrau, que não conta em rede.
+	var nivel := 0 if net_active() else int(last_difficulty.get("level", DifficultyManager.DEFAULT_LEVEL if DifficultyManager else 1))
 	var delta := int(last_difficulty.get("delta", 0))
 	result_panel.present(player_won, draw, nivel, delta, message, dupla)
 
@@ -808,7 +917,12 @@ func report_match_result(player_won: bool, extra: Dictionary = {}) -> void:
 		return
 	var payload := extra.duplicate()
 	payload["win"] = player_won
-	payload.merge(_close_difficulty(player_won, bool(payload.get("draw", false))))
+	# A escada mede a pessoa contra a máquina. Ganhar ou perder de outra pessoa
+	# vale XP, mas não muda o degrau.
+	if payload.get("mode") == "online":
+		last_difficulty = {}
+	else:
+		payload.merge(_close_difficulty(player_won, bool(payload.get("draw", false))))
 	if payload.has("difficulty"):
 		last_difficulty = {"level": int(payload["difficulty"]), "delta": int(payload.get("difficulty_delta", 0))}
 	if WalletService != null:

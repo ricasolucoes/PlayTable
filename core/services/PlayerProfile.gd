@@ -204,6 +204,81 @@ func has_won(game_id: String) -> bool:
 	return int(game_stats(game_id).get("wins", 0)) > 0
 
 
+# ------------------------------------------------- identidade, favoritos, histórico
+
+## Quantas partidas a lista guarda. As mais antigas saem.
+const HISTORY_MAX := 40
+const NICKNAME_MAX := 18
+
+
+## Nome escolhido na tela de perfil. Só aparece neste aplicativo: as salas usam
+## `NetworkManager.player_name()`, que não lê daqui.
+func nickname() -> String:
+	return str(get_stat("nickname", ""))
+
+
+func set_nickname(raw: String) -> void:
+	set_stat("nickname", NetworkManager.Wire.clean_name(raw).left(NICKNAME_MAX).strip_edges())
+
+
+func is_favorite(game_id: String) -> bool:
+	return game_id in get_stat("favorite_games", [])
+
+
+## Marca ou desmarca, e devolve como ficou.
+func toggle_favorite(game_id: String) -> bool:
+	var ids: Array = (get_stat("favorite_games", []) as Array).duplicate()
+	if game_id in ids:
+		ids.erase(game_id)
+	else:
+		ids.push_front(game_id)
+	set_stat("favorite_games", ids)
+	return game_id in ids
+
+
+## Guarda o resultado de uma partida: "win", "draw" ou "loss".
+func remember_match(game_id: String, outcome: String) -> void:
+	var entries: Array = (get_stat("match_history", []) as Array).duplicate()
+	entries.push_front({"game": game_id, "result": outcome, "at": int(Time.get_unix_time_from_system())})
+	set_stat("match_history", entries.slice(0, HISTORY_MAX))
+
+
+## Da mais nova para a mais velha. Com `game_id`, só as daquele jogo.
+func match_history(game_id: String = "", limit: int = HISTORY_MAX) -> Array:
+	var out: Array = []
+	for entry in get_stat("match_history", []):
+		if entry is Dictionary and (game_id == "" or str(entry.get("game", "")) == game_id):
+			out.append(entry)
+			if out.size() == limit:
+				break
+	return out
+
+
+## Jogos do catálogo na ordem em que foram jogados por último. O perfil de
+## antes do histórico entra depois, do mais jogado para o menos.
+func recent_games(limit: int = 6) -> Array[String]:
+	var known := GameCatalog.all_game_ids()
+	var out: Array[String] = []
+	for entry in match_history():
+		var id := str(entry.get("game", ""))
+		if id in known and id not in out:
+			out.append(id)
+	for id in most_played(known.size()):
+		if id not in out:
+			out.append(id)
+	return out.slice(0, limit)
+
+
+func most_played(limit: int = 3) -> Array[String]:
+	var out: Array[String] = []
+	for id in GameCatalog.all_game_ids():
+		if int(per_game.get(id, {}).get("matches", 0)) > 0:
+			out.append(id)
+	out.sort_custom(func(a: String, b: String) -> bool:
+		return int(per_game[a]["matches"]) > int(per_game[b]["matches"]))
+	return out.slice(0, limit)
+
+
 # -------------------------------------------------------------------- flags
 
 ## Flags sao eventos de acontecer uma vez ("fez royal flush", "jogou depois da

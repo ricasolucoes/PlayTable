@@ -1,33 +1,59 @@
 class_name BackgammonGame
 extends BaseGame
 
-## BackgammonGame: Gamão 3D Nobre com Dados Físicos, Tabuleiro em Nogueira e Mogno, IA Tática e Gamificação.
-##
-## Implementa tabuleiro clássico 3D com 24 pontas entalhadas em bordo e mogno,
-## 30 peças em marfim e obsidiana com friso chanfrado, barra de captura central,
-## bandejas de bear-off, movimentação suave em arco parabólico via tweens,
-## rolagem de dados 3D, suporte a 1P (vs IA) e 2P Local, e integração com gamificação.
+## Gamão num estojo aberto de madeira e couro: 24 pontas marchetadas, 30 peças
+## torneadas, barra de captura, canaleta das retiradas e dados que rolam no campo.
 
 const Rules = preload("res://games/gamao/BackgammonRules.gd")
 
-const CHECKER_RADIUS: float = 0.20
-const CHECKER_HEIGHT: float = 0.08
-const CHECKER_SPACING: float = 0.36
-const LIFT_Y: float = 0.75
+const Checker = preload("res://games/gamao/Checker.gd")
+const Case = preload("res://games/gamao/Case.gd")
 
-# Dimensões e Coordenadas do Tabuleiro 3D
-const BOARD_WIDTH: float = 7.6
-const BOARD_DEPTH: float = 5.2
-const BOARD_THICKNESS: float = 0.22
-const BAR_WIDTH: float = 0.55
-const POINT_PITCH_X: float = 0.47
-const POINT_OUTER_Z: float = 2.05
-const POINT_INNER_Z: float = 0.35
+const CHECKER_RADIUS: float = Checker.RADIUS
+const CHECKER_HEIGHT: float = Checker.HEIGHT
+const CHECKER_SPACING: float = 0.475
+
+# Medidas do estojo, em coordenadas locais: x corre pelas pontas, z pela pilha.
+const HALF_Z: float = 2.85
+const BAR_WIDTH: float = 0.56
+const BAR_HEIGHT: float = 0.16
+const POINT_PITCH_X: float = 0.485
+const POINT_TIP_Z: float = 0.42
+const HALF_X: float = BAR_WIDTH * 0.5 + POINT_PITCH_X * 6.0 + 0.04
+const TRAY_WIDTH: float = 0.56
+const TRAY_X: float = HALF_X + 0.10 + TRAY_WIDTH * 0.5
+const RAIL: float = 0.17
+const BASE: float = 0.16
+const SURFACE_Y: float = 0.012
+const DICE_SIZE: float = 0.50
+## Do meio da barra ao meio do estojo, que tem a canaleta de um lado so.
+const CENTER_X: float = (TRAY_X + TRAY_WIDTH * 0.5 - HALF_X) * 0.5
+const CASE_SIZE := Vector2(TRAY_X + TRAY_WIDTH * 0.5 + HALF_X + RAIL * 2.0, (HALF_Z + RAIL) * 2.0)
+
+const INCLINACAO := 56.0
+## Com a tela deitada quem falta e altura: a camera sobe.
+const INCLINACAO_DEITADO := 76.0
+const ASSENTO_MAX := 300.0
+const ASSENTO_MIN := 150.0
+const ELENCO: Array[String] = ["", "Yumi", "Léo", "Clara", "Raul"]
+const TAMPO := Color(0.34, 0.205, 0.155)
+const DADO_GASTO := Color("6d5b4c")
 
 # Estado da Partida
 var game_state: Dictionary = {}
 var current_player: int = Rules.PLAYER_WHITE # 1: Brancas (Você/P1), 2: Pretas (IA/P2)
 var is_vs_ai: bool = true
+## O nome que o `BaseGame` procura para dizer contra quem se joga sem a rede.
+var vs_ai: bool:
+	get:
+		return is_vs_ai
+
+## Partida com outro aparelho. Quem abriu a sala joga de brancas e começa: o
+## lugar na sala e o jogador das regras são o mesmo número.
+var em_rede: bool = false
+## A vez sem jogada ainda está à mostra antes de passar.
+var _passando: bool = false
+
 ## Degrau de 1 a 10 do DifficultyManager, o mesmo dos outros jogos.
 ##
 ## Antes eram tres botoes -- Facil, Medio, Mestre -- num campo proprio que
@@ -51,13 +77,17 @@ var pieces_root: Node3D = null
 var highlights_root: Node3D = null
 var dice_nodes: Array[Dice3D] = []
 var checker_nodes: Array[Node3D] = []
+var assento := TableSeat.new()
+var _dado_gasto: StandardMaterial3D
+var _dice_tweens: Array[Tween] = []
+var _erguida: Node3D = null
+var _solta_em := Vector3.INF
+var _deitado := false
 
 @onready var shell: GameShell = $GameShell
 
 # Referências de Nós UI
-@onready var dice_container: HBoxContainer = $UI/DiceControls/DiceHBox
-@onready var btn_roll_dice: Button = $UI/DiceControls/BtnRoll
-@onready var btn_end_turn: Button = $UI/DiceControls/BtnEndTurn
+@onready var btn_roll_dice: Button = $UI/Actions/RollSlot/BtnRoll
 @onready var btn_undo: Button = $UI/Actions/BtnUndo
 @onready var btn_mode_toggle: Button = $UI/Actions/BtnModeToggle
 @onready var btn_diff_toggle: Button = $UI/Actions/BtnDiffToggle
@@ -111,24 +141,12 @@ func _setup_3d_hierarchy() -> void:
 	theme.surface_color = Color(0.08, 0.28, 0.20) # Feltro verde nobre
 	theme.accent = Color(0.92, 0.78, 0.35)
 	theme.camera_tilt = Tokens3D.CAM_TILT_TRACK
-	theme.camera_max_tilt = 80.0
+	theme.camera_max_tilt = INCLINACAO_DEITADO
 	env_3d.apply_theme(theme)
 
 	board_root = $TabletopEnvironment3D/BoardRoot
 	for c in board_root.get_children():
 		c.queue_free()
-
-	# Em retrato o percurso corre na vertical. O tabuleiro e 7,6 x 5,2, mais
-	# largo que fundo, e deitado na tela de um telefone ocupava um terco da
-	# altura util com a camera ja no teto de 80 graus: a folga que sobrava era
-	# geometrica, nao de enquadramento. Girado um quarto de volta, a casa do
-	# jogador (pontas 1 a 6) fica embaixo a esquerda, a saida dele na borda de
-	# perto, e a peca sobe pela coluna da direita, cruza em cima e desce pela da
-	# esquerda -- o mesmo anti-horario de sempre, visto de pe. Tudo o que e
-	# posicionado em coordenadas locais do tabuleiro (pontas, pecas, dados,
-	# molduras, alvos do toque) gira junto sem saber disso.
-	board_root.rotation.y = -PI * 0.5
-	fit_table(Vector2(BOARD_DEPTH + 0.25, BOARD_WIDTH + 0.35))
 
 	pieces_root = Node3D.new()
 	pieces_root.name = "PiecesRoot"
@@ -140,152 +158,178 @@ func _setup_3d_hierarchy() -> void:
 
 	_build_board_3d()
 	_build_dice_3d()
+	assento.name = "Adversario"
+	assento.set_meta("allow_overlay", true)
+	assento.hide()
+	_orientar()
+	fit_table(_fit_size, Vector3.ZERO, _fit_max_tilt)
+	room.set_surface(MaterialFactory3D.get_wood_maple().albedo_texture, TAMPO, 1.7)
+	env_3d.table_felt.position.y -= BASE
+	room.add_child(assento)
+	_acomodar()
+
+
+func _lateral() -> bool:
+	return size.x > size.y and size.x - size.y >= 220.0
+
+
+## Em retrato o percurso corre na vertical: a casa do jogador (pontas 1 a 6)
+## fica embaixo a esquerda e a saida dele na borda de perto. Com a tela deitada
+## o estojo deita junto. Tudo que esta em coordenadas locais gira sem saber.
+func _orientar() -> void:
+	_deitado = _lateral()
+	board_root.rotation.y = 0.0 if _deitado else -PI * 0.5
+	board_root.position = -(board_root.basis * Vector3(CENTER_X, 0.0, 0.0))
+	_fit_max_tilt = INCLINACAO_DEITADO if _deitado else INCLINACAO
+	_fit_size = CASE_SIZE if _deitado else Vector2(CASE_SIZE.y, CASE_SIZE.x)
+
+
+func _apply_fit() -> void:
+	if board_root != null and _fit_size != Vector2.ZERO and _deitado != _lateral():
+		_orientar()
+		if picker != null:
+			picker.cancel_drag()
+			_apontar_picker()
+	super()
+	_acomodar()
+
+
+## A largura da tela limita o estojo em retrato; a altura que sobra vai para o
+## adversario, sem encolher a mesa.
+func measure_hud_bands() -> Vector2:
+	var bandas := super()
+	var tela := get_viewport_rect().size
+	if _lateral() or tela.y <= 0.0 or _fit_size == Vector2.ZERO:
+		return bandas
+	var inclinacao := deg_to_rad(INCLINACAO)
+	var vertical := tan(deg_to_rad(Tokens3D.CAM_FOV) * 0.5)
+	var meia := _fit_size * 0.5 * Tokens3D.CAM_MARGIN
+	var perto := meia.x / (vertical * tela.x / tela.y)
+	var longe := perto + 2.0 * meia.y * cos(inclinacao)
+	var mesa := Vector2(1.0 / longe, 1.0 / perto) * meia.y * sin(inclinacao) / vertical * tela.y * 0.5
+	var sobra := tela.y - bandas.x - bandas.y - mesa.x - mesa.y
+	if sobra <= 0.0:
+		return bandas
+	var fundo := tela.y - bandas.y
+	var centro := clampf(bandas.x + ASSENTO_MAX + mesa.x, (bandas.x + fundo) * 0.5, fundo - mesa.y)
+	return Vector2(centro * 2.0 - fundo, bandas.y)
+
+
+## Senta o adversario na borda distante da mesa, entre a placa e o estojo.
+func _acomodar() -> void:
+	if room == null or env_3d == null or not is_inside_tree():
+		return
+	var camera := env_3d.camera
+	var topo := _game_header_end() + 10.0
+	var altura := 0.0
+	var centro := size.x * 0.5
+	var pe := camera.unproject_position(Vector3(0.0, 0.0, -_fit_size.y * 0.5)).y - 12.0
+	if _lateral():
+		var livre := camera.unproject_position(Vector3(-_fit_size.x * 0.5, 0.0, _fit_size.y * 0.5)).x - 32.0
+		altura = minf(livre + 40.0, ASSENTO_MAX)
+		centro = livre * 0.5 + 12.0
+		pe = topo + altura
+	else:
+		altura = minf(pe - topo, ASSENTO_MAX)
+	assento.visible = (is_vs_ai or em_rede) and altura >= ASSENTO_MIN
+	if assento.visible:
+		assento.size = Vector2(maxf(altura - TableSeat.PLATE * 0.62, 190.0), altura)
+		assento.position = Vector2(centro - assento.size.x * 0.5, pe - altura)
+	var area := get_mobile_hud_metrics().content_rect
+	var borda := pe - TableSeat.PLATE * 0.7 if assento.visible else pe - 24.0
+	room.room_share = clampf((borda - area.position.y) / maxf(area.size.y, 1.0) / 0.9, 0.12, 0.36)
+
+
+func _pintar_assento() -> void:
+	var persona := clampi(ai_level / 3, 0, 3) + 1
+	assento.persona = persona as TableSeat.Persona
+	assento.title = net_opponent_name() if em_rede else ELENCO[persona]
+	assento.caption = "" if em_rede else tr(DifficultyManager.tier_name(ai_level))
+	assento.active = not game_over and not _minha_vez()
 
 
 func _build_board_3d() -> void:
-	# 1. Base principal em nogueira nobre
-	var main_slab := MeshInstance3D.new()
-	main_slab.mesh = MeshBuilder3D.board_slab(BOARD_WIDTH, BOARD_DEPTH, BOARD_THICKNESS)
-	main_slab.position = Vector3(0.0, -BOARD_THICKNESS * 0.5, 0.0)
-	main_slab.material_override = MaterialFactory3D.get_wood_walnut()
-	board_root.add_child(main_slab)
+	var estojo := Case.new()
+	board_root.add_child(estojo)
+	estojo.setup({
+		"half_z": HALF_Z, "half_x": HALF_X, "bar": BAR_WIDTH, "bar_h": BAR_HEIGHT, "rail": RAIL,
+		"base": BASE, "tray_x": TRAY_X, "tray_w": TRAY_WIDTH, "pitch": POINT_PITCH_X, "tip": POINT_TIP_Z,
+	}, _get_point_x_coord)
 
-	# 2. Moldura externa elevada em mogno: quatro reguas em volta da base.
-	#
-	# Era UMA caixa do tamanho do tabuleiro inteiro, com o topo em y=0,06: ela
-	# tapava o feltro (0,02), as vinte e quatro pontas (0,02) e qualquer halo
-	# rente a mesa. O gamao era jogado sobre uma prancha lisa de mogno, sem uma
-	# ponta a vista -- e ninguem reparou porque as pecas continuavam aparecendo.
-	var largura_regua := 0.15
-	for lado in [
-		[Vector3(largura_regua, 0.16, BOARD_DEPTH + 0.3), Vector3(-(BOARD_WIDTH + largura_regua) * 0.5, -0.02, 0.0)],
-		[Vector3(largura_regua, 0.16, BOARD_DEPTH + 0.3), Vector3((BOARD_WIDTH + largura_regua) * 0.5, -0.02, 0.0)],
-		[Vector3(BOARD_WIDTH + 0.3, 0.16, largura_regua), Vector3(0.0, -0.02, -(BOARD_DEPTH + largura_regua) * 0.5)],
-		[Vector3(BOARD_WIDTH + 0.3, 0.16, largura_regua), Vector3(0.0, -0.02, (BOARD_DEPTH + largura_regua) * 0.5)],
-	]:
-		var rim_mesh := BoxMesh.new()
-		rim_mesh.size = lado[0]
-		var rim := MeshInstance3D.new()
-		rim.mesh = rim_mesh
-		rim.position = lado[1]
-		rim.material_override = MaterialFactory3D.get_wood_mahogany()
-		board_root.add_child(rim)
-
-	# 3. Feltro interior (Dois quadrantes: Esquerdo e Direito)
-	var felt_w: float = (BOARD_WIDTH - BAR_WIDTH - 0.8) * 0.5
-	var felt_d: float = BOARD_DEPTH - 0.5
-	for sign_x in [-1.0, 1.0]:
-		var felt := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(felt_w, 0.02, felt_d)
-		felt.mesh = box
-		felt.position = Vector3(sign_x * (BAR_WIDTH * 0.5 + felt_w * 0.5), 0.01, 0.0)
-		felt.material_override = MaterialFactory3D.get_felt_casino(Color(0.07, 0.26, 0.18))
-		board_root.add_child(felt)
-
-	# 4. Barra Central Elevada (Bar) em madeira maciça com friso dourado
-	var bar := MeshInstance3D.new()
-	var bar_mesh := BoxMesh.new()
-	bar_mesh.size = Vector3(BAR_WIDTH, 0.12, BOARD_DEPTH - 0.4)
-	bar.mesh = bar_mesh
-	bar.position = Vector3(0.0, 0.06, 0.0)
-	bar.material_override = MaterialFactory3D.get_wood_mahogany()
-	board_root.add_child(bar)
-
-	# 5. Bandejas Laterais de Recolhimento (Bear-Off Trays)
-	for sign_z in [-1.0, 1.0]:
-		var tray := MeshInstance3D.new()
-		var tray_box := BoxMesh.new()
-		tray_box.size = Vector3(0.65, 0.06, 1.8)
-		tray.mesh = tray_box
-		tray.position = Vector3(BOARD_WIDTH * 0.5 - 0.35, 0.03, sign_z * 1.3)
-		tray.material_override = MaterialFactory3D.get_wood_walnut()
-		board_root.add_child(tray)
-
-	# 6. Criação dos 24 Pontos Triangulares Entalhados
-	_build_triangular_points()
-
-
-func _build_triangular_points() -> void:
-	for pt in range(1, 25):
-		var mesh_inst := _create_point_triangle_mesh(pt)
-		board_root.add_child(mesh_inst)
-
-	# Uma moldura por ponta, no mesmo MultiMesh: selecionada, destino e "da
-	# para pegar" sao a mesma malha em tres cores, sem material novo por estado.
 	point_halos = CellHalo3D.new()
 	highlights_root.add_child(point_halos)
-	point_halos.setup_frames(24, Vector2(POINT_PITCH_X * 0.9, 2.0))
+	point_halos.setup_frames(24, Vector2(POINT_PITCH_X * 0.98, HALF_Z - 0.40))
 	var alvos: Array = []
 	for pt in range(1, 25):
-		var pos_coords := _get_point_center_3d(pt)
-		alvos.append(Vector3(pos_coords.x, 0.04 - CellHalo3D.ALTURA, pos_coords.z * 0.55))
+		var centro := _get_point_center_3d(pt)
+		alvos.append(Vector3(centro.x, 0.0, signf(centro.z) * (HALF_Z + 0.40) * 0.5))
 	point_halos.set_targets(alvos)
 
-	# A barra: a mesma moldura, do tamanho dela, pousada no topo da regua
-	# (0,12), que e mais alta que o feltro.
 	bar_halo = CellHalo3D.new()
 	highlights_root.add_child(bar_halo)
-	bar_halo.setup_frames(1, Vector2(BAR_WIDTH * 0.9, BOARD_DEPTH - 0.5))
-	bar_halo.set_targets([Vector3(0.0, 0.12, 0.0)])
+	bar_halo.setup_frames(1, Vector2(BAR_WIDTH * 0.96, HALF_Z * 2.0 - 0.1))
+	bar_halo.set_targets([Vector3(0.0, BAR_HEIGHT, 0.0)])
 
-	# A saida do jogador: a bandeja de recolhimento das brancas.
 	bear_halo = CellHalo3D.new()
 	highlights_root.add_child(bear_halo)
-	bear_halo.setup_frames(1, Vector2(0.75, 1.9))
-	bear_halo.set_targets([Vector3(BOARD_WIDTH * 0.5 - 0.35, 0.06, 1.3)])
+	bear_halo.setup_frames(1, Vector2(TRAY_WIDTH, HALF_Z - 0.70))
+	bear_halo.set_targets([Vector3(TRAY_X, 0.0, (HALF_Z + 0.68) * 0.5)])
 
 
-func _create_point_triangle_mesh(pt: int) -> MeshInstance3D:
-	var is_top := (pt >= 13 and pt <= 24)
-	var x_pos := _get_point_x_coord(pt)
-	var base_z := -POINT_OUTER_Z if is_top else POINT_OUTER_Z
-	var tip_z := -POINT_INNER_Z if is_top else POINT_INNER_Z
-
-	# Meio centimetro acima do feltro (0,02), senao os dois planos disputam o z.
-	var hw: float = POINT_PITCH_X * 0.46
-	var p0 := Vector3(x_pos - hw, 0.025, base_z)
-	var p1 := Vector3(x_pos + hw, 0.025, base_z)
-	var p2 := Vector3(x_pos, 0.025, tip_z)
-
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)
-
-	# Ordem de enrolamento anti-horário visto de cima
-	if is_top:
-		st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p0)
-		st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p1)
-		st.set_uv(Vector2(0.5, 1.0)); st.add_vertex(p2)
-	else:
-		st.set_uv(Vector2(1.0, 0.0)); st.add_vertex(p1)
-		st.set_uv(Vector2(0.0, 0.0)); st.add_vertex(p0)
-		st.set_uv(Vector2(0.5, 1.0)); st.add_vertex(p2)
-
-	st.generate_tangents()
-	var mesh := st.commit()
-
-	var inst := MeshInstance3D.new()
-	inst.mesh = mesh
-	# Alterna cores clássicas das pontas: Bordo (maple) e Mogno (mahogany)
-	if (pt % 2) == 1:
-		inst.material_override = MaterialFactory3D.get_wood_maple()
-	else:
-		inst.material_override = MaterialFactory3D.get_wood_mahogany()
-
-	return inst
-
-
+## Quatro dados: na dupla o jogador ve as quatro jogadas que tem.
 func _build_dice_3d() -> void:
 	dice_nodes.clear()
-	for i in range(2):
-		var dice_scene: PackedScene = preload("res://shared/3d/Dice3D.tscn")
-		var dice: Dice3D = dice_scene.instantiate()
-		# Um pouco maiores do que a peca: e neles que o jogador le a jogada.
-		dice.dice_size = 0.58
-		dice.position = Vector3(-1.62 + float(i) * 0.95, 0.32, 0.0)
+	_dado_gasto = StandardMaterial3D.new()
+	_dado_gasto.albedo_color = DADO_GASTO
+	_dado_gasto.roughness = 0.8
+	for i in 4:
+		var dice: Dice3D = preload("res://shared/3d/Dice3D.tscn").instantiate()
+		dice.dice_size = DICE_SIZE
+		dice.position = _dice_spot(i, 2)
 		board_root.add_child(dice)
 		dice_nodes.append(dice)
+
+
+## Cada um rola na propria metade: a do jogador e a de perto.
+func _dice_spot(index: int, total: int) -> Vector3:
+	var lado := 1.0 if current_player == Rules.PLAYER_WHITE else -1.0
+	var x := BAR_WIDTH * 0.5 + POINT_PITCH_X * 3.0 + (float(index) - (total - 1) * 0.5) * 0.70
+	return Vector3(lado * x, SURFACE_Y + DICE_SIZE * 0.5, 0.0)
+
+
+func _lancar_dados() -> void:
+	var valores: Array = [dice_roll_result["d1"], dice_roll_result["d2"]]
+	var dupla: bool = valores[0] == valores[1]
+	for tween in _dice_tweens:
+		tween.kill()
+	_dice_tweens.clear()
+	for i in 4:
+		var die := dice_nodes[i]
+		die.cancel_roll()
+		die.mesh_instance.material_override = MaterialFactory3D.get_ivory()
+		die.visible = i < 2
+		die.position = _dice_spot(i, 2)
+		if i >= 2:
+			continue
+		if not WalletService.animations_enabled():
+			die.set_value_immediate(valores[i])
+			continue
+		var parada := die.position
+		if not Quality3D.reduced_motion():
+			die.position.x = signf(parada.x) * (HALF_X - 0.35)
+			die.position.z = 0.32 - i * 0.64
+			var desliza := die.create_tween().set_parallel()
+			desliza.tween_property(die, "position:x", parada.x, 0.62).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			desliza.tween_property(die, "position:z", parada.z, 0.62).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			_dice_tweens.append(desliza)
+		die.roll(valores[i], 0.70 + i * 0.10)
+	if WalletService.animations_enabled():
+		await dice_nodes[1].roll_finished
+	if dupla and not dice_roll_result.is_empty():
+		for i in 4:
+			dice_nodes[i].set_value_immediate(valores[0])
+			dice_nodes[i].position = _dice_spot(i, 4)
+			dice_nodes[i].show()
 
 
 # ---------------------------------------------------------------------------
@@ -312,36 +356,39 @@ func _get_point_x_coord(pt: int) -> float:
 func _get_point_center_3d(pt: int) -> Vector3:
 	var x := _get_point_x_coord(pt)
 	var is_top := (pt >= 13 and pt <= 24)
-	var z := -1.35 if is_top else 1.35
+	var z := -HALF_Z * 0.5 if is_top else HALF_Z * 0.5
 	return Vector3(x, 0.05, z)
 
 
 func _get_checker_stack_pos(pt: int, index: int) -> Vector3:
 	var x := _get_point_x_coord(pt)
 	var is_top := (pt >= 13 and pt <= 24)
-	var base_z := -POINT_OUTER_Z + CHECKER_RADIUS if is_top else POINT_OUTER_Z - CHECKER_RADIUS
+	var base_z := (HALF_Z - CHECKER_RADIUS - 0.02) * (-1.0 if is_top else 1.0)
 	var dir_z := 1.0 if is_top else -1.0
 
 	var visual_idx: int = index % 5
 	var stack_tier: int = index / 5
 
 	var z := base_z + dir_z * (float(visual_idx) * CHECKER_SPACING)
-	var y := 0.05 + float(stack_tier) * CHECKER_HEIGHT
+	var y := SURFACE_Y + float(stack_tier) * CHECKER_HEIGHT
 	return Vector3(x, y, z)
 
 
 func _get_bar_pos(player: int, index: int) -> Vector3:
 	var z_sign := 1.0 if player == Rules.PLAYER_WHITE else -1.0
 	var z := z_sign * (0.45 + float(index % 4) * CHECKER_SPACING)
-	var y := 0.12 + float(index / 4) * CHECKER_HEIGHT
+	var y := BAR_HEIGHT + float(index / 4) * CHECKER_HEIGHT
 	return Vector3(0.0, y, z)
 
 
 func _get_bear_off_pos(player: int, index: int) -> Vector3:
 	var z_sign := 1.0 if player == Rules.PLAYER_WHITE else -1.0
-	var z := z_sign * (0.8 + float(index % 5) * (CHECKER_SPACING * 0.7))
-	var y := 0.06 + float(index / 5) * CHECKER_HEIGHT
-	return Vector3(BOARD_WIDTH * 0.5 - 0.35, y, z)
+	# De pe na canaleta, encostadas umas nas outras a partir da borda.
+	return Vector3(TRAY_X, SURFACE_Y + CHECKER_RADIUS, z_sign * (HALF_Z - 0.03 - float(index) * (CHECKER_HEIGHT + 0.008)))
+
+
+func _bear_tilt(player: int) -> float:
+	return -PI * 0.5 if player == Rules.PLAYER_WHITE else PI * 0.5
 
 
 # ---------------------------------------------------------------------------
@@ -351,10 +398,14 @@ func _get_bear_off_pos(player: int, index: int) -> Vector3:
 func _setup_ui_events() -> void:
 	$UI/Actions/BtnRestart.pressed.connect(_on_btn_rematch_pressed)
 	btn_roll_dice.pressed.connect(_on_btn_roll_dice_pressed)
-	btn_end_turn.pressed.connect(_on_btn_end_turn_pressed)
 	btn_undo.pressed.connect(_on_btn_undo_pressed)
 	btn_mode_toggle.pressed.connect(_on_btn_mode_toggle_pressed)
 	btn_diff_toggle.pressed.connect(_on_btn_diff_toggle_pressed)
+	for botao: Button in [btn_undo, btn_mode_toggle, btn_diff_toggle, $UI/Actions/BtnRestart]:
+		TableStyle.style_button(botao)
+	TableStyle.style_button(btn_roll_dice, true)
+	TableGlyph.apply(btn_undo, TableGlyph.Kind.UNDO, tr("SPIDER_UNDO_BUTTON").trim_prefix("↶ "))
+	TableGlyph.apply($UI/Actions/BtnRestart, TableGlyph.Kind.RESTART, tr("BTN_RESET"))
 
 
 ## Os alvos do toque, projetados da propria mesa.
@@ -369,6 +420,14 @@ func _setup_picker() -> void:
 	picker = DragPicker3D.new()
 	add_child(picker)
 	picker.attach(env_3d, 0.05)
+	_apontar_picker()
+	picker.target_tapped.connect(func(id: Variant) -> void: _on_position_touched(int(id)))
+	picker.drag_started.connect(_on_peca_pega)
+	picker.drag_moved.connect(_on_peca_movida)
+	picker.drag_ended.connect(_on_peca_solta)
+
+
+func _apontar_picker() -> void:
 	var alvos: Dictionary = {}
 	for pt in range(1, 25):
 		alvos[pt] = [
@@ -391,10 +450,6 @@ func _setup_picker() -> void:
 		board_root.to_global(_get_bear_off_pos(Rules.PLAYER_BLACK, 3)),
 	]
 	picker.set_targets(alvos)
-	picker.target_tapped.connect(func(id: Variant) -> void: _on_position_touched(int(id)))
-	picker.drag_started.connect(_on_peca_pega)
-	picker.drag_moved.connect(_on_peca_movida)
-	picker.drag_ended.connect(_on_peca_solta)
 
 
 ## Pinta o tabuleiro com o que da para fazer: a ponta escolhida, os destinos e,
@@ -409,7 +464,7 @@ func _paint_halos() -> void:
 		destinos[int(dest["to"])] = true
 	var na_barra := has_rolled_dice \
 		and Rules.has_checkers_on_bar(game_state, current_player)
-	var minha_vez := not (is_vs_ai and current_player == Rules.PLAYER_BLACK)
+	var minha_vez := _minha_vez()
 
 	var origins := {}
 	if has_rolled_dice and minha_vez:
@@ -420,13 +475,12 @@ func _paint_halos() -> void:
 		if pt == selected_pos:
 			cor = Tokens3D.COLOR_SELECTED
 		elif destinos.has(pt):
-			var target := _get_checker_stack_pos(pt, 0)
-			target.z = signf(target.z) * 2.26
-			if absi(int(game_state.board[pt])) <= 5:
-				_board_label("◆", target, true)
+			_anel(_pouso(pt), Tokens3D.COLOR_VALID)
 			cor = Tokens3D.COLOR_VALID
 		elif origins.has(pt):
-			cor = Tokens3D.COLOR_HINT
+			var topo := _top_checker_node(pt)
+			if topo != null:
+				_anel(topo.position, Tokens3D.COLOR_HINT)
 		if cor.a > 0.0:
 			point_halos.light(pt - 1, cor)
 
@@ -442,8 +496,59 @@ func _paint_halos() -> void:
 			cor_barra = Tokens3D.COLOR_HINT
 		bar_halo.light(0, cor_barra)
 	if bear_halo:
-		bear_halo.position.z = 0.0 if current_player == Rules.PLAYER_WHITE else -2.6
+		bear_halo.position.z = 0.0 if current_player == Rules.PLAYER_WHITE else -(HALF_Z + 0.68)
 		bear_halo.light(0, Tokens3D.COLOR_VALID if destinos.has(Rules.BEAR_OFF_POS) else Color.TRANSPARENT)
+
+
+## Onde a proxima peca de quem joga assenta: numa peca sozinha do rival ela
+## toma o lugar.
+func _pouso(pt: int) -> Vector3:
+	if pt == Rules.BEAR_OFF_POS:
+		return _get_bear_off_pos(current_player, Rules.get_borne_count(game_state, current_player))
+	var valor: int = int(game_state["board"][pt])
+	var minhas := valor > 0 if current_player == Rules.PLAYER_WHITE else valor < 0
+	return _get_checker_stack_pos(pt, absi(valor) if minhas else 0)
+
+
+## Um aro em volta da peca que pode sair ou do lugar onde ela assenta.
+func _anel(centro: Vector3, cor: Color) -> void:
+	var aro := MeshInstance3D.new()
+	var malha := TorusMesh.new()
+	malha.inner_radius = CHECKER_RADIUS * 0.94
+	malha.outer_radius = CHECKER_RADIUS * 1.12
+	malha.rings = 36
+	malha.ring_segments = 6
+	aro.mesh = malha
+	aro.material_override = _tinta(cor)
+	aro.position = centro + Vector3.UP * (CHECKER_HEIGHT * 0.5 if cor == Tokens3D.COLOR_HINT else 0.02)
+	highlights_root.add_child(aro)
+
+
+func _tinta(cor: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = cor
+	return mat
+
+
+## Contra a máquina ela joga de pretas. Em rede quem está do outro lado é gente.
+func _vez_da_ia() -> bool:
+	return is_vs_ai and not em_rede and current_player == Rules.PLAYER_BLACK
+
+
+## O toque daqui vale agora? Na dupla local vale sempre.
+func _minha_vez() -> bool:
+	return current_player == net_seat() if em_rede else not _vez_da_ia()
+
+
+func _frase_da_vez() -> String:
+	return tr("NET_YOUR_TURN") if _minha_vez() else tr("NET_THEIR_TURN") % net_opponent_name()
+
+
+## As jogadas do outro lado esperam o dado parar, a peça pousar e a vez sem
+## jogada passar. Fora de ordem elas seriam recusadas.
+func net_busy() -> bool:
+	return is_animating or _passando
 
 
 func _clear_dice() -> void:
@@ -456,12 +561,21 @@ func _clear_dice() -> void:
 
 
 func _start_new_game() -> void:
+	# Em rede o anfitrião recomeça a rodada com a peça ainda no dedo do outro.
+	picker.cancel_drag()
+	_drag_node = null
+	_drag_from = -99
 	game_over = false
 	is_animating = false
-	btn_mode_toggle.add_theme_font_size_override("font_size", 26)
-	btn_diff_toggle.add_theme_font_size_override("font_size", 26)
-	btn_mode_toggle.text = tr("MODE_VS_AI") if is_vs_ai else "2P"
-	btn_diff_toggle.visible = is_vs_ai
+	_passando = false
+	em_rede = net_active()
+	TableGlyph.apply(btn_mode_toggle, TableGlyph.Kind.MACHINE if is_vs_ai else TableGlyph.Kind.PEOPLE,
+		tr("MODE_VS_AI") if is_vs_ai else tr("MODE_TWO_PLAYERS"))
+	assento.winner = false
+	assento.play(TableSeat.Kind.REST)
+	btn_mode_toggle.visible = not em_rede
+	btn_diff_toggle.visible = is_vs_ai and not em_rede
+	btn_undo.visible = not em_rede
 	current_player = Rules.PLAYER_WHITE
 	has_rolled_dice = false
 	selected_pos = -99
@@ -481,99 +595,56 @@ func _start_new_game() -> void:
 	_update_ui_stats()
 
 	btn_restart.hide()
-	btn_end_turn.hide()
 	btn_undo.disabled = true
-	btn_roll_dice.disabled = false
-	btn_roll_dice.show()
+	btn_roll_dice.disabled = not _minha_vez()
+	btn_roll_dice.visible = _minha_vez()
+	_acomodar()
 
-	set_status(tr("BACKGAMMON_START"))
+	set_status(_frase_da_vez() if em_rede else tr("BACKGAMMON_START"))
 
 # ---------------------------------------------------------------------------
 # Sincronização 3D das Peças
 # ---------------------------------------------------------------------------
 
-func _board_label(value: String, pos: Vector3, hint := false) -> void:
+func _placar_da_canaleta(player: int) -> void:
 	var label := Label3D.new()
-	label.text = value
-	label.font_size = 48
-	label.pixel_size = 0.005
-	label.outline_size = 16
+	label.text = "%d/15" % Rules.get_borne_count(game_state, player)
+	label.font_size = 56
+	label.pixel_size = 0.0044
+	label.outline_size = 0
+	label.modulate = Color("f3e2b8")
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
-	label.position = pos
-	if hint:
-		highlights_root.add_child(label)
-	else:
-		pieces_root.add_child(label)
+	label.position = Vector3(TRAY_X, 0.24, 0.34 if player == Rules.PLAYER_WHITE else -0.34)
+	pieces_root.add_child(label)
+
+
+func _por_peca(player: int, onde: Vector3) -> Node3D:
+	var node := Checker.make(player)
+	node.position = onde
+	pieces_root.add_child(node)
+	checker_nodes.append(node)
+	return node
 
 
 func _sync_all_checkers_3d() -> void:
 	for c in pieces_root.get_children():
 		c.queue_free()
 	checker_nodes.clear()
-	for player in [Rules.PLAYER_WHITE, Rules.PLAYER_BLACK]:
-		var tray := _get_bear_off_pos(player, 0)
-		tray.z = signf(tray.z) * 2.24
-		_board_label("%d/15" % Rules.get_borne_count(game_state, player), tray)
-	for pt in range(1, 25):
-		var count := absi(int(game_state.board[pt]))
-		if count > 5:
-			var edge := _get_checker_stack_pos(pt, 0)
-			edge.z = signf(edge.z) * 2.26
-			_board_label(str(count), edge)
-
+	_erguida = null
 	var board: Array = game_state["board"]
-
-	# 1. Peças nos 24 pontos
 	for pt in range(1, 25):
 		var val: int = int(board[pt])
-		if val != 0:
-			var player := Rules.PLAYER_WHITE if val > 0 else Rules.PLAYER_BLACK
-			var count: int = absi(val)
-			for i in range(count):
-				var node := _instantiate_checker_3d(player)
-				node.position = _get_checker_stack_pos(pt, i)
-				pieces_root.add_child(node)
-				checker_nodes.append(node)
-
-	# 2. Peças na Barra
-	var bar_w: int = int(game_state.get("bar_white", 0))
-	for i in range(bar_w):
-		var node := _instantiate_checker_3d(Rules.PLAYER_WHITE)
-		node.position = _get_bar_pos(Rules.PLAYER_WHITE, i)
-		pieces_root.add_child(node)
-		checker_nodes.append(node)
-
-	var bar_b: int = int(game_state.get("bar_black", 0))
-	for i in range(bar_b):
-		var node := _instantiate_checker_3d(Rules.PLAYER_BLACK)
-		node.position = _get_bar_pos(Rules.PLAYER_BLACK, i)
-		pieces_root.add_child(node)
-		checker_nodes.append(node)
-
-	# 3. Peças no Bear-off
-	var borne_w: int = int(game_state.get("borne_white", 0))
-	for i in range(borne_w):
-		var node := _instantiate_checker_3d(Rules.PLAYER_WHITE)
-		node.position = _get_bear_off_pos(Rules.PLAYER_WHITE, i)
-		pieces_root.add_child(node)
-		checker_nodes.append(node)
-
-	var borne_b: int = int(game_state.get("borne_black", 0))
-	for i in range(borne_b):
-		var node := _instantiate_checker_3d(Rules.PLAYER_BLACK)
-		node.position = _get_bear_off_pos(Rules.PLAYER_BLACK, i)
-		pieces_root.add_child(node)
-		checker_nodes.append(node)
-
-
-func _instantiate_checker_3d(player: int) -> Node3D:
-	var token_scene: PackedScene = preload("res://shared/3d/Token3D.tscn")
-	var token: Token3D = token_scene.instantiate()
-	token.token_type = "cylinder"
-	token.token_radius = CHECKER_RADIUS
-	token.material_name = "ivory" if player == Rules.PLAYER_WHITE else "obsidian"
-	return token
+		for i in absi(val):
+			var node := _por_peca(Rules.PLAYER_WHITE if val > 0 else Rules.PLAYER_BLACK, _get_checker_stack_pos(pt, i))
+			if i == absi(val) - 1 and i >= 5:
+				node.engrave(i + 1)
+	for player in [Rules.PLAYER_WHITE, Rules.PLAYER_BLACK]:
+		_placar_da_canaleta(player)
+		for i in Rules.get_bar_count(game_state, player):
+			_por_peca(player, _get_bar_pos(player, i))
+		for i in Rules.get_borne_count(game_state, player):
+			_por_peca(player, _get_bear_off_pos(player, i)).rotation.x = _bear_tilt(player)
 
 
 # ---------------------------------------------------------------------------
@@ -581,17 +652,26 @@ func _instantiate_checker_3d(player: int) -> Node3D:
 # ---------------------------------------------------------------------------
 
 func _on_btn_roll_dice_pressed() -> void:
-	var round_id := _round_serial
-	if has_rolled_dice or is_animating or game_over:
+	if has_rolled_dice or is_animating or game_over or not _minha_vez():
 		return
 
 	if AudioManager:
 		AudioManager.play_click()
 
+	var rolagem := Rules.roll_dice()
+	if em_rede:
+		net_send({"t": "roll", "d1": rolagem["d1"], "d2": rolagem["d2"]})
+	_rolar(rolagem)
+
+
+## Mostra a rolagem e abre a vez, ou a passa se não houver jogada. É o mesmo
+## caminho para os dados daqui e para os que chegam pela rede.
+func _rolar(rolagem: Dictionary) -> void:
+	var round_id := _round_serial
 	btn_roll_dice.disabled = true
 	is_animating = true
 
-	dice_roll_result = Rules.roll_dice()
+	dice_roll_result = rolagem
 	available_moves = (dice_roll_result["moves"] as Array).duplicate()
 	has_rolled_dice = true
 
@@ -600,18 +680,10 @@ func _on_btn_roll_dice_pressed() -> void:
 	move_step_history.clear()
 	btn_undo.disabled = true
 
-	# Animação de rolagem 3D dos dados
-	for die in dice_nodes:
-		die.show()
-	if not WalletService.animations_enabled():
-		dice_nodes[0].set_value_immediate(dice_roll_result.d1)
-		dice_nodes[1].set_value_immediate(dice_roll_result.d2)
-	elif dice_nodes.size() >= 2:
-		dice_nodes[0].roll(dice_roll_result["d1"], 0.75)
-		dice_nodes[1].roll(dice_roll_result["d2"], 0.85)
-		await dice_nodes[1].roll_finished
-		if not _same_round(round_id):
-			return
+	# A partida em rede pode acabar com o dado no ar.
+	await _lancar_dados()
+	if not _same_round(round_id) or game_over:
+		return
 
 	is_animating = false
 	_render_dice_ui()
@@ -620,45 +692,46 @@ func _on_btn_roll_dice_pressed() -> void:
 	# Verifica se há qualquer jogada legal possível
 	var legal_moves := Rules.get_all_legal_single_moves(game_state, current_player, available_moves)
 	if legal_moves.is_empty():
-		set_status(tr("BACKGAMMON_NO_MOVES"))
+		if em_rede:
+			set_status(tr("NET_YOU_PASS" if _minha_vez() else "NET_THEY_PASS") % net_opponent_name())
+		else:
+			set_status(tr("BACKGAMMON_NO_MOVES"))
+		_passando = true
 		await get_tree().create_timer(1.2).timeout
-		if not _same_round(round_id):
+		if not _same_round(round_id) or game_over:
 			return
+		_passando = false
 		_finish_turn()
 	else:
 		btn_roll_dice.hide()
+		if not _minha_vez():
+			return
 		if Rules.has_checkers_on_bar(game_state, current_player):
 			_select_position(Rules.BAR_POS)
 		else:
 			set_status(tr("BACKGAMMON_PICK_CHECKER"))
 
 
+## Apaga no campo os dados que a vez ja gastou.
 func _render_dice_ui() -> void:
-	for c in dice_container.get_children():
-		c.queue_free()
-
-	for d in available_moves:
-		var pnl := PanelContainer.new()
-		pnl.custom_minimum_size = Vector2(44, 44)
-		var lbl := Label.new()
-		lbl.text = "%d" % d
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 20)
-		pnl.add_child(lbl)
-		dice_container.add_child(pnl)
+	var restantes := available_moves.duplicate()
+	for die in dice_nodes:
+		if not die.visible or die.is_rolling:
+			continue
+		var onde := restantes.find(die.current_value)
+		if onde >= 0:
+			restantes.remove_at(onde)
+		die.mesh_instance.material_override = MaterialFactory3D.get_ivory() if onde >= 0 else _dado_gasto
 
 
 func _on_position_touched(pt: int) -> void:
-	if game_over or is_animating or not has_rolled_dice:
-		return
-	if is_vs_ai and current_player == Rules.PLAYER_BLACK:
+	if game_over or is_animating or not has_rolled_dice or not _minha_vez():
 		return
 
 	# Se clicou em um destino válido para a peça atualmente selecionada
 	for dest in valid_destinations:
 		if dest["to"] == pt:
-			_execute_player_move(selected_pos, dest)
+			_jogar_daqui(selected_pos, dest)
 			return
 
 	# Caso contrário, tenta selecionar a peça na posição tocada
@@ -703,6 +776,9 @@ func _select_position(pt: int) -> void:
 	selected_pos = pt
 	valid_destinations = moves
 	_paint_halos()
+	_erguida = _top_checker_node(pt)
+	if _erguida != null:
+		_erguida.set_lift(true)
 
 	if pt == Rules.BAR_POS:
 		set_status(tr("BACKGAMMON_BAR_PICKED"))
@@ -725,16 +801,19 @@ func _top_checker_node(pt: int) -> Node3D:
 			esperado = _get_checker_stack_pos(pt, quantas - 1)
 	if esperado == Vector3.INF:
 		return null
+	return _peca_em(esperado)
+
+
+func _peca_em(onde: Vector3) -> Node3D:
 	for node in checker_nodes:
-		if is_instance_valid(node) and node.position.distance_to(esperado) < 0.01:
+		if is_instance_valid(node) and node.position.distance_to(onde) < 0.01:
 			return node
 	return null
 
 
 func _on_peca_pega(id: Variant) -> void:
 	var pt: int = int(id)
-	if game_over or is_animating or not has_rolled_dice \
-			or (is_vs_ai and current_player == Rules.PLAYER_BLACK):
+	if game_over or is_animating or not has_rolled_dice or not _minha_vez():
 		picker.cancel_drag()
 		return
 	_select_position(pt)
@@ -749,8 +828,6 @@ func _on_peca_pega(id: Variant) -> void:
 		return
 	_drag_node = node
 	_drag_from = pt
-	if node is Token3D:
-		(node as Token3D).set_lift(Tokens3D.LIFT_DRAG)
 
 
 func _on_peca_movida(_from_id: Variant, _over: Variant, world: Vector3) -> void:
@@ -767,23 +844,29 @@ func _on_peca_solta(_from_id: Variant, to: Variant) -> void:
 	_drag_from = -99
 	if node == null:
 		return
-	if to != null and selected_pos == origem:
+	_solta_em = node.position
+	if to != null and selected_pos == origem and not game_over:
 		var destino: int = int(to)
 		for dest in valid_destinations:
 			if int(dest["to"]) == destino:
-				_execute_player_move(origem, dest)
+				_jogar_daqui(origem, dest)
 				return
 	# Soltou fora de um destino: as pecas voltam ao lugar e a selecao fica de
 	# pe para quem prefere os dois toques.
+	_solta_em = Vector3.INF
 	_sync_all_checkers_3d()
+	_paint_halos()
 
 
 func _clear_all_highlights() -> void:
 	if point_halos:
 		point_halos.clear()
 	for child in highlights_root.get_children():
-		if child is Label3D:
+		if not child is CellHalo3D:
 			child.queue_free()
+	if is_instance_valid(_erguida):
+		_erguida.set_lift(false)
+	_erguida = null
 	if bar_halo:
 		bar_halo.clear()
 	if bear_halo:
@@ -794,9 +877,88 @@ func _clear_all_highlights() -> void:
 # Execução e Animação de Movimento
 # ---------------------------------------------------------------------------
 
-func _execute_player_move(from_pos: int, move_data: Dictionary) -> void:
+## O lance da pessoa daqui. Em rede viajam a origem e o dado gasto: o destino
+## sai dos dois, e o outro lado confere pela própria mesa.
+func _jogar_daqui(from_pos: int, move_data: Dictionary) -> void:
+	if em_rede:
+		net_send({"t": "move", "from": from_pos, "die": int(move_data["die"])})
+	_execute_player_move(from_pos, move_data)
+
+
+func _on_net_move(payload: Dictionary) -> void:
+	if not em_rede or game_over or net_busy() or _minha_vez():
+		return
+	match payload.get("t"):
+		"roll":
+			var d1: Variant = payload.get("d1")
+			var d2: Variant = payload.get("d2")
+			if not has_rolled_dice and _dado_valido(d1) and _dado_valido(d2):
+				_rolar(Rules.roll_of(d1, d2))
+		"move":
+			var de: Variant = payload.get("from")
+			var dado: Variant = payload.get("die")
+			if not has_rolled_dice or not de is int or not dado is int:
+				return
+			for lance in Rules.get_all_legal_single_moves(game_state, current_player, available_moves):
+				if lance["from"] == de and lance["die"] == dado:
+					_jogar_de_la(lance)
+					return
+
+
+func _dado_valido(valor: Variant) -> bool:
+	return valor is int and valor >= 1 and valor <= 6
+
+
+## O lance de quem está do outro lado: a peça anda à vista antes de a mesa mudar.
+func _jogar_de_la(lance: Dictionary) -> void:
+	var round_id := _round_serial
+	is_animating = true
+	_animar_lance(lance)
+	await get_tree().create_timer(0.65).timeout
+	if not _same_round(round_id) or game_over:
+		return
+	_execute_player_move(lance["from"], lance, false)
+
+
+func _animar_lance(lance: Dictionary) -> void:
+	_clear_all_highlights()
+	var piece := _top_checker_node(lance.from)
+	if piece == null:
+		return
+	var fim := _pouso(lance.to)
+	_anel(fim, Tokens3D.COLOR_VALID)
+	if WalletService.animations_enabled():
+		piece.fly(piece.position, fim, 0.0, _bear_tilt(current_player) if lance.to == Rules.BEAR_OFF_POS else 0.0, 0.8, 0.45)
+
+
+## Ha uma peca sozinha do rival no destino?
+func _vai_bater(lance: Dictionary) -> bool:
+	return lance["to"] != Rules.BEAR_OFF_POS and Rules.is_enemy_blot(game_state, lance["to"], current_player)
+
+
+## Depois de a mesa mudar: a peca batida sai da ponta e vai para a barra.
+func _animar_batida(pt: int, espera: float) -> void:
+	if not em_rede and is_vs_ai:
+		assento.play(TableSeat.Kind.LOSS if current_player == Rules.PLAYER_WHITE else TableSeat.Kind.CHECK)
+	var rival := 3 - current_player
+	var fim := _get_bar_pos(rival, Rules.get_bar_count(game_state, rival) - 1)
+	var node := _peca_em(fim)
+	if node != null and WalletService.animations_enabled():
+		node.fly(_get_checker_stack_pos(pt, 0), fim, 0.0, 0.0, 0.9, 0.40, espera)
+
+
+func _execute_player_move(from_pos: int, move_data: Dictionary, voar := true) -> void:
 	var die: int = int(move_data["die"])
 	var to_pos: int = int(move_data["to"])
+
+	var peca := _top_checker_node(from_pos)
+	var inicio := _solta_em
+	var arrastada := inicio != Vector3.INF
+	_solta_em = Vector3.INF
+	if not arrastada and peca != null:
+		inicio = peca.position
+	var fim := _pouso(to_pos)
+	var bateu := _vai_bater(move_data)
 
 	_clear_all_highlights()
 	selected_pos = -99
@@ -820,8 +982,13 @@ func _execute_player_move(from_pos: int, move_data: Dictionary) -> void:
 	if AudioManager:
 		AudioManager.play_click()
 
-	# Re-sincroniza visual 3D
 	_sync_all_checkers_3d()
+	if voar and WalletService.animations_enabled() and inicio != Vector3.INF:
+		var chegada := _peca_em(fim)
+		if chegada != null:
+			chegada.fly(inicio, fim, 0.0, chegada.rotation.x, 0.12 if arrastada else 0.7, 0.16 if arrastada else 0.34)
+	if bateu:
+		_animar_batida(to_pos, 0.0 if not voar else (0.10 if arrastada else 0.26))
 	_update_ui_stats()
 
 	is_animating = false
@@ -835,7 +1002,7 @@ func _execute_player_move(from_pos: int, move_data: Dictionary) -> void:
 	var remaining_moves := Rules.get_all_legal_single_moves(game_state, current_player, available_moves)
 	if available_moves.is_empty() or remaining_moves.is_empty():
 		_finish_turn()
-	else:
+	elif _minha_vez():
 		if Rules.has_checkers_on_bar(game_state, current_player):
 			_select_position(Rules.BAR_POS)
 		else:
@@ -850,7 +1017,6 @@ func _finish_turn() -> void:
 	valid_destinations.clear()
 	_clear_dice()
 	has_rolled_dice = false
-	btn_end_turn.hide()
 	btn_undo.disabled = true
 
 	turn_count += 1
@@ -859,7 +1025,11 @@ func _finish_turn() -> void:
 	_update_ui_stats()
 	_paint_halos()
 
-	if is_vs_ai and current_player == Rules.PLAYER_BLACK:
+	if em_rede:
+		btn_roll_dice.disabled = not _minha_vez()
+		btn_roll_dice.visible = _minha_vez()
+		set_status(_frase_da_vez())
+	elif _vez_da_ia():
 		btn_roll_dice.disabled = true
 		btn_roll_dice.hide()
 		set_status(tr("BACKGAMMON_AI_TURN"))
@@ -888,19 +1058,10 @@ func _play_ai_turn() -> void:
 	# Rolagem dos dados da IA
 	dice_roll_result = Rules.roll_dice()
 	available_moves = (dice_roll_result["moves"] as Array).duplicate()
+	await _lancar_dados()
+	if not _same_round(round_id):
+		return
 	_render_dice_ui()
-
-	for die in dice_nodes:
-		die.show()
-	if not WalletService.animations_enabled():
-		dice_nodes[0].set_value_immediate(dice_roll_result.d1)
-		dice_nodes[1].set_value_immediate(dice_roll_result.d2)
-	elif dice_nodes.size() >= 2:
-		dice_nodes[0].roll(dice_roll_result["d1"], 0.7)
-		dice_nodes[1].roll(dice_roll_result["d2"], 0.8)
-		await dice_nodes[1].roll_finished
-		if not _same_round(round_id):
-			return
 
 	var ai_sequence := Rules.get_ai_turn(game_state, Rules.PLAYER_BLACK, available_moves, ai_level)
 
@@ -917,17 +1078,12 @@ func _play_ai_turn() -> void:
 				tr("BACKGAMMON_BAR") if mv["from"] == 0 else str(mv["from"]),
 				tr("BACKGAMMON_BEAR_OFF") if mv["to"] == 25 else str(mv["to"])
 			])
-			var piece := _top_checker_node(mv.from)
-			var end := _get_bear_off_pos(current_player, 0) if mv.to == Rules.BEAR_OFF_POS else _get_checker_stack_pos(mv.to, 0)
-			if piece:
-				_board_label(str(mv.from), piece.position + Vector3.UP * 0.3)
-				_board_label("➜ %d" % mv.to, end + Vector3.UP * 0.3)
-				if WalletService.animations_enabled():
-					piece.create_tween().tween_property(piece, "position", end + Vector3.UP * 0.25, 0.55)
+			_animar_lance(mv)
 			await get_tree().create_timer(0.65).timeout
 			if not _same_round(round_id):
 				return
 
+			var bateu := _vai_bater(mv)
 			Rules.apply_move_inplace(game_state, Rules.PLAYER_BLACK, mv["from"], mv["die"])
 			var d_idx: int = available_moves.find(mv["die"])
 			if d_idx != -1:
@@ -938,6 +1094,8 @@ func _play_ai_turn() -> void:
 				AudioManager.play_click()
 
 			_sync_all_checkers_3d()
+			if bateu:
+				_animar_batida(mv["to"], 0.0)
 			_update_ui_stats()
 
 			if Rules.is_game_over(game_state):
@@ -953,13 +1111,8 @@ func _play_ai_turn() -> void:
 # Controles de UI, Desfazer e Configurações
 # ---------------------------------------------------------------------------
 
-func _on_btn_end_turn_pressed() -> void:
-	# Sem lances a passagem já é automática.
-	btn_end_turn.hide()
-
-
 func _on_btn_undo_pressed() -> void:
-	if game_over or not has_rolled_dice or turn_history.size() <= 1 or is_animating:
+	if em_rede or game_over or not has_rolled_dice or turn_history.size() <= 1 or is_animating:
 		return
 
 	if AudioManager:
@@ -993,6 +1146,11 @@ func _on_btn_mode_toggle_pressed() -> void:
 
 
 func _request_reset(change_mode: bool) -> void:
+	# O convidado não descarta partida nenhuma: o `BaseGame` só avisa que, no
+	# meio dela, quem recomeça é o anfitrião.
+	if em_rede and not game_over and not NetworkManager.is_host():
+		restart_game()
+		return
 	var action := func():
 		if change_mode:
 			is_vs_ai = not is_vs_ai
@@ -1029,6 +1187,7 @@ func _on_btn_diff_toggle_pressed() -> void:
 func _pintar_degrau() -> void:
 	if btn_diff_toggle != null:
 		btn_diff_toggle.text = "%d/10" % ai_level
+	_pintar_assento()
 
 
 func _on_btn_rematch_pressed() -> void:
@@ -1038,12 +1197,16 @@ func _on_btn_rematch_pressed() -> void:
 func _update_ui_stats() -> void:
 	var white_pip := Rules.calculate_pip_count(game_state, Rules.PLAYER_WHITE)
 	var black_pip := Rules.calculate_pip_count(game_state, Rules.PLAYER_BLACK)
-	if is_vs_ai:
+	if em_rede:
+		var sou_brancas := net_seat() == Rules.PLAYER_WHITE
+		set_duel_score(white_pip if sou_brancas else black_pip, black_pip if sou_brancas else white_pip,
+			"SCORE_YOU", net_opponent_name())
+	elif is_vs_ai:
 		set_duel_score(white_pip, black_pip)
 	else:
 		set_duel_score(white_pip, black_pip, "SCORE_PLAYER_1", "SCORE_PLAYER_2")
-	var time_str := "%d:%02d" % [shell.timer.get_time() / 60, shell.timer.get_time() % 60]
-	shell.set_level("T: %d  •  %s  •  %s" % [turn_count, time_str, DifficultyManager.label_for(game_id) if is_vs_ai else tr("MODE_TWO_PLAYERS")])
+	shell.set_level("")
+	_pintar_assento()
 
 
 # ---------------------------------------------------------------------------
@@ -1055,10 +1218,11 @@ func _handle_game_over(winner: int) -> void:
 	shell.timer.stop()
 	_clear_all_highlights()
 	btn_roll_dice.hide()
-	btn_end_turn.hide()
 	btn_undo.disabled = true
 
 	var win_type := Rules.get_win_type(game_state, winner)
+	assento.active = false
+	assento.react(-1 if winner == (net_seat() if em_rede else Rules.PLAYER_WHITE) else 1)
 	var is_player_win := (winner == Rules.PLAYER_WHITE)
 
 	var win_type_title := tr("BACKGAMMON_WIN_SINGLE")
@@ -1071,6 +1235,11 @@ func _handle_game_over(winner: int) -> void:
 		multiplier = 3
 
 	var msg := ""
+	if em_rede:
+		var venci := winner == net_seat()
+		msg = tr("RESULT_YOU_WIN") if venci else tr("NET_OPPONENT_WINS") % net_opponent_name()
+		finish_game(msg + " · " + win_type_title, venci, {"mode": "online"})
+		return
 	if not is_vs_ai:
 		msg = tr("PLAYER_WINS") % winner + " · " + win_type_title
 	elif is_player_win:

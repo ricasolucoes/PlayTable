@@ -4,16 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://tabletopenv3duid" path="res://shared/3d/TabletopEnvironment3D.tscn" id="2_env"]
 [ext_resource type="PackedScene" uid="uid://gameshelluid" path="res://shared/ui/GameShell.tscn" id="3_shell"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hand"]
-bg_color = Color(0.043, 0.098, 0.075, 0.85)
-border_width_top = 2
-border_color = Color(0.95, 0.79, 0.32, 0.55)
-corner_radius_top_left = 22
-corner_radius_top_right = 22
-content_margin_left = 12.0
-content_margin_top = 8.0
-content_margin_right = 12.0
-content_margin_bottom = 10.0
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_hand"]
 
 [node name="DominoGame" type="Control"]
 layout_mode = 3
@@ -94,20 +85,19 @@ offset_bottom = -12.0
 grow_horizontal = 2
 grow_vertical = 0
 mouse_filter = 1
-theme_override_styles/panel = SubResource("StyleBoxFlat_hand")
+theme_override_styles/panel = SubResource("StyleBoxEmpty_hand")
 
 [node name="HandVBox" type="VBoxContainer" parent="UI/PlayerArea"]
 layout_mode = 2
-theme_override_constants/separation = 4
+theme_override_constants/separation = 0
 
 [node name="HandTitle" type="Label" parent="UI/PlayerArea/HandVBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.98, 0.86, 0.45, 1)
-text = "LABEL_YOUR_HAND"
 horizontal_alignment = 1
 
 [node name="HandScroll" type="ScrollContainer" parent="UI/PlayerArea/HandVBox"]
-custom_minimum_size = Vector2(0, 158)
+custom_minimum_size = Vector2(0, 192)
 layout_mode = 2
 size_flags_vertical = 3
 vertical_scroll_mode = 0

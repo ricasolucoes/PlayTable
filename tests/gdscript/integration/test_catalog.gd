@@ -33,12 +33,28 @@ const JOGOS_DE_CARTAS := [
 	"res://games/blackjack/BlackjackGame.tscn",
 	"res://games/unolike/UnoLikeGame.tscn",
 	"res://games/poker/PokerGame.tscn",
+	"res://games/truco_paulista/Game.tscn",
+	"res://games/truco_mineiro/Game.tscn",
+	"res://games/fodinha/Game.tscn",
+	"res://games/buraco/Game.tscn",
+	"res://games/cacheta/Game.tscn",
+	"res://games/pife/Game.tscn",
+	"res://games/sete_e_meio/Game.tscn",
+]
+
+const JOGOS_DE_FESTA := [
+	"res://games/dados_blefe/Game.tscn",
+	"res://games/batalha_dados/Game.tscn",
+	"res://games/purrinha/Game.tscn",
+	"res://games/onde_esta_as/Game.tscn",
+	"res://games/stop/Game.tscn",
 ]
 
 const MENUS := [
 	"res://core/telas/MainMenu.tscn",
 	"res://core/telas/MenuTabuleiro.tscn",
 	"res://core/telas/MenuCartas.tscn",
+	"res://core/telas/MenuFesta.tscn",
 ]
 
 const COMPONENTES_3D := [
@@ -71,8 +87,9 @@ func test_os_quatro_autoloads_estao_vivos() -> void:
 
 func test_catalogo_lista_todos_os_jogos() -> void:
 	assert_eq(GameCatalog.get_board_games().size(), 17, "17 jogos de tabuleiro")
-	assert_eq(GameCatalog.get_card_games().size(), 6, "6 jogos de cartas")
-	assert_eq(GameCatalog.get_all_games().size(), 23, "23 no total")
+	assert_eq(GameCatalog.get_card_games().size(), 13, "13 jogos de cartas")
+	assert_eq(GameCatalog.get_party_games().size(), 5, "5 jogos de festa")
+	assert_eq(GameCatalog.get_all_games().size(), 35, "35 fora do cassino")
 
 
 func test_catalogo_bate_com_os_arquivos_esperados() -> void:
@@ -89,6 +106,24 @@ func test_catalogo_bate_com_os_arquivos_esperados() -> void:
 		assert_eq(def.category, &"cards", "%s classificado como cartas" % def.title)
 	for esperado in JOGOS_DE_CARTAS:
 		assert_true(esperado in cartas_no_catalogo, "%s esta no catalogo" % esperado)
+
+	var festa: Array[String] = []
+	for def in GameCatalog.get_party_games():
+		festa.append(def.scene_path)
+		assert_eq(def.category, &"party", "%s classificado como festa" % def.title)
+	assert_eq(festa, JOGOS_DE_FESTA, "os jogos de festa")
+
+
+## O cassino so guarda o que aposta. Jogo de baralho sem aposta fica em Cartas,
+## e o Video Poker nao divide mais a cena nem as fichas com o Hold'em.
+func test_o_cassino_so_tem_jogos_de_aposta() -> void:
+	var ids: Array[String] = []
+	for def in GameCatalog.get_casino_games():
+		ids.append(GameCatalog.game_id_of(def))
+		assert_eq(def.category, &"casino")
+	assert_eq(ids, ["roleta_americana", "keno", "baccarat", "caca_niqueis",
+		"roda_da_fortuna", "dragon_tiger", "video_poker"] as Array[String])
+	assert_eq(GameCatalog.categoria("poker"), &"cards", "o Hold'em fica em Cartas")
 
 
 func test_cada_entrada_do_catalogo_tem_titulo_icone_e_descricao() -> void:
@@ -160,12 +195,12 @@ func test_os_onze_jogos_de_tabuleiro_instanciam() -> void:
 		_instancia(caminho)
 
 
-func test_os_cinco_jogos_de_cartas_instanciam() -> void:
-	for caminho in JOGOS_DE_CARTAS:
+func test_os_jogos_de_cartas_e_de_festa_instanciam() -> void:
+	for caminho in JOGOS_DE_CARTAS + JOGOS_DE_FESTA:
 		_instancia(caminho)
 
 
-func test_os_tres_menus_instanciam() -> void:
+func test_os_menus_instanciam() -> void:
 	for caminho in MENUS:
 		_instancia(caminho)
 
@@ -219,7 +254,10 @@ func test_cada_jogo_volta_para_o_menu_da_sua_categoria() -> void:
 		esperado[definicao.scene_path] = BaseGame.MENU_TABULEIRO
 	for definicao in GameCatalog.get_card_games():
 		esperado[definicao.scene_path] = BaseGame.MENU_CARTAS
-	assert_eq(esperado.size(), 23, "os 23 jogos do catalogo")
+	for definicao in GameCatalog.get_party_games():
+		esperado[definicao.scene_path] = BaseGame.MENU_FESTA
+	esperado["res://games/video_poker/VideoPokerGame.tscn"] = BaseGame.MENU_CASSINO
+	assert_eq(esperado.size(), 36, "os 35 jogos do catalogo e o Video Poker")
 
 	for caminho in esperado:
 		var jogo: Node = add_child_autofree((load(caminho) as PackedScene).instantiate())
@@ -264,6 +302,7 @@ func test_o_voltar_do_aparelho_nao_fecha_o_aplicativo() -> void:
 	var telas := {
 		"res://core/telas/MenuTabuleiro.tscn": "menu de tabuleiro",
 		"res://core/telas/MenuCartas.tscn": "menu de cartas",
+		"res://core/telas/MenuFesta.tscn": "menu de festa",
 		"res://core/telas/PerfilScreen.tscn": "perfil",
 		"res://core/telas/LobbyScreen.tscn": "sala de rede",
 	}

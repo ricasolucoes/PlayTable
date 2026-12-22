@@ -59,7 +59,7 @@ func _start() -> void:
 
 
 func _drop_card(action: String, point: Vector2) -> void:
-	if is_instance_valid(_help) and _help.visible:
+	if rules_panel.is_open():
 		return
 	if not body.get_parent().get_global_rect().has_point(point):
 		return
@@ -119,8 +119,15 @@ func act(action: String) -> bool:
 	return true
 
 
+func _redraw(action: String, mine: bool) -> void:
+	if action in ["restart", "next"] or (mine and action.begins_with("discard")):
+		_page = 0
+	AudioManager.play_card_flip()
+	_refresh(action)
+
+
 func rules() -> String:
-	return CARD_TEXT.rules(game_id, TranslationServer.get_locale().left(2), super.rules())
+	return CARD_TEXT.rules(game_id, TranslationServer.get_locale().left(2), super.rules(), people())
 
 
 func _text(value: String) -> String:

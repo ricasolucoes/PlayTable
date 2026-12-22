@@ -312,8 +312,8 @@ static func _draw_spade(ci: CanvasItem, rect: Rect2, col: Color) -> void:
 	ci.draw_colored_polygon(PackedVector2Array([
 		c + Vector2(-w * 0.30, h * 0.98),
 		c + Vector2(w * 0.30, h * 0.98),
-		c + Vector2(w * 0.10, h * 0.42),
-		c + Vector2(-w * 0.10, h * 0.42),
+		c + Vector2(w * 0.10, h * 0.12),
+		c + Vector2(-w * 0.10, h * 0.12),
 	]), col)
 
 static func _draw_club(ci: CanvasItem, rect: Rect2, col: Color) -> void:
@@ -327,8 +327,8 @@ static func _draw_club(ci: CanvasItem, rect: Rect2, col: Color) -> void:
 	ci.draw_colored_polygon(PackedVector2Array([
 		c + Vector2(-w * 0.30, h * 0.98),
 		c + Vector2(w * 0.30, h * 0.98),
-		c + Vector2(w * 0.10, h * 0.30),
-		c + Vector2(-w * 0.10, h * 0.30),
+		c + Vector2(w * 0.16, -h * 0.10),
+		c + Vector2(-w * 0.16, -h * 0.10),
 	]), col)
 
 # ---------------------------------------------------------------------------
@@ -336,7 +336,32 @@ static func _draw_club(ci: CanvasItem, rect: Rect2, col: Color) -> void:
 # ---------------------------------------------------------------------------
 
 ## Verso do baralho da casa: azul-marinho com trama e filete dourado.
-static func draw_back(ci: CanvasItem, rect: Rect2, tint: Color = Color(0.09, 0.16, 0.36)) -> void:
+## Cor de cada verso da coleção. O clássico é o azul de sempre.
+const BACKS := {
+	"back_classic": Color(0.09, 0.16, 0.36),
+	"back_ornate": Color(0.36, 0.07, 0.13),
+	"back_geometry": Color(0.04, 0.27, 0.25),
+	"back_gilded": Color(0.11, 0.085, 0.07),
+}
+
+## O verso em uso. Fica guardado aqui porque as mesas desenham dezenas de cartas
+## por quadro; quem troca é o `CollectionSystem`.
+static var _back: Color = BACKS["back_classic"]
+
+static func back_tint(item_id: String) -> Color:
+	return BACKS.get(item_id, BACKS["back_classic"])
+
+## Devolve se a cor mudou, para quem precisa refazer o que já foi desenhado.
+static func use_back(item_id: String) -> bool:
+	var tint := back_tint(item_id)
+	if tint == _back:
+		return false
+	_back = tint
+	return true
+
+static func draw_back(ci: CanvasItem, rect: Rect2, tint: Color = Color.TRANSPARENT) -> void:
+	if tint.a <= 0.0:
+		tint = _back
 	var ivory := Color(0.955, 0.94, 0.90)
 	var gold := Color(0.80, 0.66, 0.30)
 	ci.draw_rect(rect, ivory, true)

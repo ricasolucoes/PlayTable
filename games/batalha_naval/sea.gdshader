@@ -44,6 +44,11 @@ void fragment() {
 		sea += vec3(0.12, 0.22, 0.22) * stroke;
 	}
 
+	// A borda do tanque faz sombra na água, mais larga do lado da luz.
+	float shade = min(smoothstep(-0.05, 0.42, p.y + 5.0), smoothstep(-0.05, 0.34, p.x + 5.0));
+	shade = min(shade, smoothstep(-0.05, 0.16, 5.0 - max(p.x, p.y)));
+	sea *= mix(0.42, 1.0, shade);
+
 	vec2 delta = abs(target - cell);
 	bool aiming = target.x >= 0.;
 	vec3 ink = blocked ? vec3(1.0, 0.18, 0.08) : vec3(1.0, 0.67, 0.15);

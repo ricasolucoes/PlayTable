@@ -77,8 +77,11 @@ static func clone_state(state: Dictionary) -> Dictionary:
 ## Rola dois dados aleatórios de 1 a 6 e retorna a lista de movimentos disponíveis.
 ## Se os dados forem iguais (duplas), retorna 4 instâncias do valor.
 static func roll_dice() -> Dictionary:
-	var d1: int = (randi() % 6) + 1
-	var d2: int = (randi() % 6) + 1
+	return roll_of((randi() % 6) + 1, (randi() % 6) + 1)
+
+
+## A rolagem com os valores já sorteados. Em rede eles vêm de quem rolou.
+static func roll_of(d1: int, d2: int) -> Dictionary:
 	var moves: Array[int] = []
 	if d1 == d2:
 		moves = [d1, d1, d1, d1]

@@ -24,6 +24,7 @@ signal framing_changed(content_size: Vector2)
 @onready var win_particles: GPUParticles3D = $WinParticles
 
 var _active_theme: GameTheme3D
+var _backdrop := false
 
 func _ready() -> void:
 	# Sem isto os Area3D dos tabuleiros nunca recebem toque nem clique: o
@@ -37,6 +38,28 @@ func _ready() -> void:
 	if theme == null:
 		_active_theme.surface_color = felt_color
 	apply_theme(_active_theme)
+
+## Troca o móvel 3D pelo salão pintado, que passa a ser o fundo da cena. As
+## peças continuam na mesma luz, e um plano invisível recebe a sombra delas.
+func use_backdrop(max_layer: int) -> void:
+	table_top.hide()
+	var environment := world_env.environment.duplicate() as Environment
+	environment.background_mode = Environment.BG_CANVAS
+	environment.background_canvas_max_layer = max_layer
+	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	environment.glow_enabled = false
+	world_env.environment = environment
+	_backdrop = true
+	table_felt.material_override = _shadow_catcher()
+
+
+static func _shadow_catcher() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shadow_to_opacity = true
+	mat.albedo_color = Color.BLACK
+	mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	return mat
+
 
 ## Troca toda a direcao de arte da cena de uma vez.
 func apply_theme(new_theme: GameTheme3D) -> void:
@@ -56,7 +79,8 @@ func _apply_surfaces() -> void:
 	if table_top:
 		table_top.material_override = _active_theme.build_table_material()
 	if table_felt:
-		table_felt.material_override = _active_theme.build_surface_material()
+		table_felt.material_override = _shadow_catcher() if _backdrop \
+			else _active_theme.build_surface_material()
 
 func _apply_lighting() -> void:
 	var t := _active_theme
@@ -103,7 +127,7 @@ func _apply_environment() -> void:
 	# O renderizador movel do Godot 4.3 nao suporta SSAO/SSIL/SSR nem nevoa
 	# volumetrica: o que da profundidade aqui e a propria geometria (sombras
 	# de contato, bevel) mais um glow contido.
-	env.glow_enabled = t.glow_strength > 0.0 and Quality3D.tier() >= Quality3D.Tier.MEDIUM
+	env.glow_enabled = not _backdrop and t.glow_strength > 0.0 and Quality3D.tier() >= Quality3D.Tier.MEDIUM
 	env.glow_intensity = t.glow_strength
 	env.glow_bloom = 0.05
 	env.glow_hdr_threshold = 1.1
@@ -140,7 +164,7 @@ func set_felt_color(color: Color) -> void:
 	felt_color = color
 	if _active_theme:
 		_active_theme.surface_color = color
-	if table_felt:
+	if table_felt and not _backdrop:
 		table_felt.material_override = _active_theme.build_surface_material() if _active_theme \
 			else MaterialFactory3D.get_felt_casino(color)
 

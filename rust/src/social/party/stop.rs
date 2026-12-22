@@ -1,4 +1,4 @@
-use super::shuffle;
+use super::{Crew, Match, shuffle, verdict};
 use serde_json::{Value, json};
 
 const CATEGORIES: usize = 4;
@@ -34,8 +34,12 @@ fn normalize(raw: &str) -> String {
         .collect()
 }
 
+/// No mesmo aparelho as pessoas escrevem uma de cada vez, passando o telefone.
+/// Em rede (`apart`) todas escrevem juntas, cada uma no seu.
 #[derive(Default)]
 pub(super) struct Stop {
+    apart: Option<Crew>,
+    sent: Vec<bool>,
     step: Step,
     letters: Vec<u8>,
     round: usize,
@@ -47,6 +51,50 @@ pub(super) struct Stop {
 }
 
 impl Stop {
+    pub(super) fn apart(people: Vec<String>) -> Self {
+        let seats = people.len();
+        let mut game = Self {
+            apart: Some(Crew::table(people, seats)),
+            ..Self::default()
+        };
+        game.begin(seats);
+        game
+    }
+
+    fn begin(&mut self, seats: usize) {
+        self.scores = vec![0; seats];
+        self.bonus = vec![0; seats];
+        self.letters = LETTERS.to_vec();
+        shuffle(&mut self.letters);
+        self.open_round();
+    }
+
+    fn open_round(&mut self) {
+        self.category = 0;
+        self.bonus.fill(0);
+        self.words.clear();
+        self.step = Step::Pass;
+        if self.apart.is_some() {
+            self.words = vec![Default::default(); self.scores.len()];
+            self.sent = vec![false; self.scores.len()];
+            self.step = Step::Write;
+        }
+    }
+
+    /// Todos entregaram. Quem saiu fica com a folha em branco.
+    fn collect(&mut self) {
+        let Some(crew) = &self.apart else { return };
+        if self.step == Step::Write && (0..crew.len()).all(|i| self.sent[i] || crew.bot(i)) {
+            self.review();
+        }
+    }
+
+    /// Quem confere as respostas em rede: uma pessoa só, para duas não
+    /// marcarem a mesma palavra ao mesmo tempo.
+    fn judges(&self, seat: usize) -> bool {
+        self.apart.as_ref().is_none_or(|crew| crew.lead() == seat)
+    }
+
     fn eligible(&self, player: usize) -> bool {
         let raw = &self.words[player][self.category];
         raw.starts_with(char::is_alphabetic)
@@ -72,7 +120,7 @@ impl Stop {
         self.approved = (0..self.words.len()).map(|i| self.eligible(i)).collect();
     }
 
-    pub(super) fn view(&self) -> Value {
+    fn read(&self, me: usize) -> Value {
         let stage = match self.step {
             Step::Setup => "setup",
             Step::Pass => "pass",
@@ -80,10 +128,18 @@ impl Stop {
             Step::Review => "review",
             Step::Result => "result",
         };
+        let seats = self.scores.len();
+        let around: Vec<usize> = (0..seats).map(|i| (me + i) % seats).collect();
+        let finished = self.step == Step::Result && self.round + 1 == ROUNDS;
         let mut view = json!({
-            "stage":stage, "round": self.round+1, "scores":self.scores,
-            "finished": self.step == Step::Result && self.round+1 == ROUNDS,
+            "stage":stage, "round": self.round+1, "finished": finished, "judge": self.judges(me),
+            "scores": around.iter().map(|&i| self.scores[i]).collect::<Vec<_>>(),
         });
+        if let Some(crew) = &self.apart {
+            view["names"] = json!(crew.names(me));
+            view["sent"] = json!(self.sent[me]);
+            view["reviewer"] = json!(crew.from(crew.lead(), me));
+        }
         if self.step == Step::Pass {
             view["player"] = json!(self.words.len());
         }
@@ -92,32 +148,46 @@ impl Stop {
         }
         if self.step == Step::Review {
             view["category"] = json!(self.category);
-            view["answers"] = Value::Array(
-                self.words
-                    .iter()
-                    .enumerate()
-                    .map(|(i, words)| {
-                        json!({"word":words[self.category], "eligible":self.eligible(i),
+            view["answers"] = around
+                .iter()
+                .map(|&i| {
+                    json!({"word":self.words[i][self.category], "eligible":self.eligible(i),
                     "points":self.points(i), "approved":self.approved[i]})
-                    })
-                    .collect(),
-            );
+                })
+                .collect();
         }
         if self.step == Step::Result {
-            view["bonus"] = json!(self.bonus);
+            view["bonus"] = around.iter().map(|&i| self.bonus[i]).collect();
         }
+        // No mesmo aparelho não há um lado para vencer.
+        let best = self.scores.iter().max().copied().unwrap_or(0);
+        let won = self.apart.is_some() && self.scores[me] == best;
+        let tied = self.scores.iter().filter(|&&s| s == best).count() > 1;
+        verdict(&mut view, finished, won, won && tied);
         view
     }
+}
 
-    pub(super) fn act(&mut self, verb: &str, arg: &str, n: usize) -> bool {
+impl Match for Stop {
+    fn view(&self, me: usize) -> Value {
+        self.read(me)
+    }
+
+    fn vacate(&mut self, seat: usize) {
+        if let Some(crew) = &mut self.apart {
+            crew.leave(seat);
+        }
+        self.collect();
+    }
+
+    fn act(&mut self, seat: usize, action: &str) -> bool {
+        let (verb, arg) = action.split_once('/').unwrap_or((action, ""));
+        let n = arg.parse::<usize>().unwrap_or(usize::MAX);
+        if self.apart.as_ref().is_some_and(|c| seat >= c.len() || c.bot(seat)) {
+            return false;
+        }
         match (&self.step, verb) {
-            (Step::Setup, "start") if (2..=6).contains(&n) => {
-                self.scores = vec![0; n];
-                self.bonus = vec![0; n];
-                self.letters = LETTERS.to_vec();
-                shuffle(&mut self.letters);
-                self.step = Step::Pass;
-            }
+            (Step::Setup, "start") if (2..=6).contains(&n) => self.begin(n),
             (Step::Pass, "ready") => self.step = Step::Write,
             (Step::Write, "send") if arg.len() <= 2048 => {
                 let Ok(mut words) = serde_json::from_str::<[String; CATEGORIES]>(arg) else {
@@ -131,6 +201,15 @@ impl Stop {
                         .take(28)
                         .collect();
                 }
+                if self.apart.is_some() {
+                    if self.sent[seat] {
+                        return false;
+                    }
+                    self.words[seat] = words;
+                    self.sent[seat] = true;
+                    self.collect();
+                    return true;
+                }
                 self.words.push(words);
                 if self.words.len() < self.scores.len() {
                     self.step = Step::Pass;
@@ -138,10 +217,15 @@ impl Stop {
                     self.review();
                 }
             }
-            (Step::Review, "toggle") if n < self.words.len() && self.eligible(n) => {
-                self.approved[n] = !self.approved[n];
+            (Step::Review, "toggle") if n < self.words.len() && self.judges(seat) => {
+                // A lista da tela começa em quem a lê.
+                let i = (seat + n) % self.words.len();
+                if !self.eligible(i) {
+                    return false;
+                }
+                self.approved[i] = !self.approved[i];
             }
-            (Step::Review, "confirm") => {
+            (Step::Review, "confirm") if self.judges(seat) => {
                 for i in 0..self.scores.len() {
                     self.bonus[i] += self.points(i);
                 }
@@ -157,10 +241,7 @@ impl Stop {
             }
             (Step::Result, "next") if self.round + 1 < ROUNDS => {
                 self.round += 1;
-                self.category = 0;
-                self.bonus.fill(0);
-                self.words.clear();
-                self.step = Step::Pass;
+                self.open_round();
             }
             _ => return false,
         }

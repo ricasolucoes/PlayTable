@@ -145,7 +145,7 @@ func test_cena_selecao_de_pilha_e_quantidade() -> void:
 	var jogo: Node = add_child_autofree(GameScene.instantiate())
 	jogo._on_heap_selected(1)
 	assert_eq(jogo.selected_heap, 1, "pilha 1 selecionada")
-	assert_true(jogo.take_controls_container.visible, "controles de quantidade visiveis")
+	assert_false(jogo.btn_confirm_move.disabled, "o botao de confirmar acende")
 	
 	jogo._set_take_count(3)
 	assert_eq(jogo.selected_take_count, 3, "quantidade 3 selecionada")
@@ -228,3 +228,51 @@ func test_todo_degrau_devolve_jogada_legal() -> void:
 			assert_true(h >= 0 and h < heaps.size(), "degrau %d mira pilha que existe" % nivel)
 			assert_true(int(m["take"]) >= 1 and int(m["take"]) <= int(heaps[h]),
 				"degrau %d tira entre 1 e o que a pilha tem" % nivel)
+
+
+# ---------------------------------------------------------- toque nos palitos
+
+## Empurra um clique pelo caminho do aplicativo, em cima do palito pedido.
+func _tocar(jogo: Node, fileira: int, palito: int) -> void:
+	var no_mundo: Vector3 = jogo.heap_roots[fileira].to_global(jogo.tray.slot(palito))
+	var onde: Vector2 = jogo.get_viewport().get_camera_3d().unproject_position(no_mundo)
+	for apertado in [true, false]:
+		var clique := InputEventMouseButton.new()
+		clique.button_index = MOUSE_BUTTON_LEFT
+		clique.pressed = apertado
+		clique.position = onde
+		jogo._unhandled_input(clique)
+
+
+func test_tocar_no_palito_escolhe_dele_ate_a_ponta() -> void:
+	var jogo: Node = add_child_autofree(load("res://games/nim/NimGame.tscn").instantiate())
+	await wait_process_frames(6)
+	assert_true(jogo.btn_confirm_move.disabled, "sem escolha não há o que confirmar")
+	_tocar(jogo, 2, 2)
+	assert_eq([jogo.selected_heap, jogo.selected_take_count], [2, 3])
+	assert_false(jogo.btn_confirm_move.disabled)
+	_tocar(jogo, 2, 2)
+	assert_eq(jogo.selected_take_count, 2, "tocar de novo no primeiro o devolve")
+	_tocar(jogo, 0, 2)
+	assert_eq([jogo.selected_heap, jogo.selected_take_count], [0, 1], "troca de fileira")
+	_tocar(jogo, 0, 2)
+	assert_eq(jogo.selected_heap, -1, "devolver o último cancela")
+	assert_true(jogo.btn_confirm_move.disabled)
+	assert_eq(jogo.heaps, [3, 4, 5], "escolher não retira")
+
+
+func test_desfazer_devolve_os_palitos_a_bandeja() -> void:
+	var jogo: Node = add_child_autofree(load("res://games/nim/NimGame.tscn").instantiate())
+	jogo.is_vs_ai = false
+	jogo._start_new_game()
+	await wait_process_frames(2)
+	jogo._on_heap_selected(1)
+	jogo._set_take_count(2)
+	jogo._on_btn_confirm_move_pressed()
+	await wait_until(func() -> bool: return not jogo.is_animating, 10.0)
+	assert_eq(jogo.discard_tray.get_child_count(), 2, "ficam no monte de quem tirou")
+	jogo._on_btn_undo_pressed()
+	await wait_process_frames(2)
+	assert_eq(jogo.heaps, [3, 4, 5])
+	assert_eq(jogo.piece_nodes[1].size(), 4)
+	assert_eq(jogo.discard_tray.get_child_count(), 0)

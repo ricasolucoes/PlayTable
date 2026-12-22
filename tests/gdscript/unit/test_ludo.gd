@@ -421,7 +421,12 @@ func test_destino_ocupado_aguarda_escolha_e_empilha_uma_vez() -> void:
 	assert_eq(jogo.current_turn, 2)
 	assert_eq(jogo.players_pawns[0], [5, 5, 30, -1])
 	assert_false(jogo._choices[0].visible)
-	assert_true(jogo._badges.any(func(label): return label.text == "×2"))
+	var a: Vector3 = jogo._rest_position(0, 5, 0)
+	var b: Vector3 = jogo._rest_position(0, 5, 1)
+	assert_gt(a.distance_to(b), 2.0 * jogo.Pieces.FOOT_RADIUS * jogo._rest_scale(0, 5), "os dois cabem na casa sem se sobrepor")
+	await wait_seconds(0.8)
+	assert_almost_eq(jogo.pawns_3d[0][0].position, a, Vector3.ONE * 0.01)
+	assert_almost_eq(jogo.pawns_3d[0][1].position, b, Vector3.ONE * 0.01)
 
 
 func test_a_mesa_compartilhada_oferece_o_botao_de_modo() -> void:

@@ -1,6 +1,17 @@
 extends BaseGame
 
-## PegSolitaireGame: Resta Um 3D com Tabuleiro Circular Entalhado e Esferas Polidas de Âmbar
+## Resta Um 3D: tabuleiro torneado com esferas de vidro e canaleta de capturas.
+
+const Board := preload("res://games/solitario/PegBoard.gd")
+const Marble := preload("res://games/solitario/PegMarble.gd")
+const MARBLE_SCENE := preload("res://shared/3d/Token3D.tscn")
+
+const MARBLE_RADIUS := 0.34
+
+## Quanto a esfera afunda na cavidade.
+const SINK := 0.10
+const SELECT_LIFT := 0.30
+const LEAP := 0.36
 
 var grid_data: Grid2D
 var selected_pos: Vector2i = Vector2i(-1, -1)
@@ -63,103 +74,75 @@ var _halo_index: Dictionary = {}
 var _drag_from: Vector2i = Vector2i(-1, -1)
 var _hover_target: Vector2i = Vector2i(-1, -1)
 
-## Cavidade de cada casa.
-var _holes_3d: Dictionary = {}
+var board: Board
+
+## Esferas na canaleta, por lado: 1 à direita, -1 à esquerda.
+var _retired := {1: [], -1: []}
 
 
 func _ready() -> void:
 	env_3d = $TabletopEnvironment3D
 	status_label = shell.status_label
 	btn_restart = shell.btn_restart
+	# Resta Um não tem dificuldade: a linha vazia só engordava a placa.
+	shell.level_label.hide()
 	shell.restart_requested.connect(_on_restart_pressed)
+	var theme_3d := GameTheme3D.parlour_walnut()
+	theme_3d.room_wood = &""
+	theme_3d.room_felt = TableRoom.FELT_GREEN
+	env_3d.apply_theme(theme_3d)
 	_setup_3d_circular_board()
 
-	# Sem tema proprio a cena herda o `casino_green`, que e mesa de carteado e
-	# trava a inclinacao da camera em 56 graus para a face da carta nao achatar.
-	# Em retrato quem manda e a largura: a camera quer deitar mais para aproveitar
-	# a altura que sobra, batia nesse teto e parava. Nogueira nao mexe no teto e
-	# herda os 74 graus do padrao -- e a madeira certa para um tabuleiro assim.
-	env_3d.apply_theme(GameTheme3D.parlour_walnut())
-
-	# Enquadra a CRUZ jogavel (7 x 0,75 = 5,25 un.) com a folga do disco, e nao o
-	# disco de madeira inteiro: era ele que mandava antes, e sobrava borda de
-	# tabuleiro ocupando largura que as pecas precisavam.
-	var cruz := 7.0 * CELL_SIZE + CELL_SIZE * 0.5
-	fit_table(Vector2(cruz, cruz))
+	# O disco inteiro entra no enquadramento, com o aro de latão.
+	get_viewport().size_changed.connect(_arrange_table)
+	_arrange_table()
 
 	_setup_picker()
 	_start_new_game()
 
+## Em pé sobra altura: o foco recua para o disco descer ao meio do tampo.
+func _arrange_table() -> void:
+	var screen := get_viewport_rect().size
+	var spare := clampf(screen.y / screen.x - 1.2, 0.0, 0.8)
+	var disc := Board.OUTER * 2.0
+	# Deitado, quem manda é a altura, e vista de cima ela projeta mais curta.
+	var wide := screen.x > screen.y
+	fit_table(Vector2(disc, disc * 0.92 if wide else disc),
+		Vector3(0.0, 0.0, 0.32 if wide else -1.6 * spare))
+	if room:
+		room.room_share = lerpf(0.14, 0.26, minf(spare / 0.4, 1.0))
+
+
 func _setup_3d_circular_board() -> void:
-	for c in board_root.get_children(): c.queue_free()
-	_holes_3d.clear()
-	_halo_index.clear()
-	
-	# Base circular de madeira nobre.
-	#
-	# O topo fica em y = 0,03, e nao em zero: o feltro da mesa termina exatamente
-	# em y = 0, e com os dois planos no mesmo z o tampo de mogno e o feltro
-	# disputavam o pixel triangulo a triangulo -- eram os "entalhes radiais" na
-	# borda do disco, que sobreviviam a esconder as esferas e a desligar a
-	# sombra da luz, porque nunca foram sombra: eram o leque de triangulos do
-	# tampo vencendo o feltro em umas fatias e perdendo nas outras.
-	var base := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 3.2
-	cyl.bottom_radius = 3.2
-	cyl.height = 0.16
-	cyl.radial_segments = 48
-	base.mesh = cyl
-	base.position = Vector3(0, -0.05, 0)
-	base.material_override = MaterialFactory3D.get_wood_mahogany()
-	board_root.add_child(base)
-	
-	# Friso central em nogueira, pousado sobre o tampo (0,03 a 0,05).
-	var inner := MeshInstance3D.new()
-	var inner_cyl := CylinderMesh.new()
-	inner_cyl.top_radius = 2.9
-	inner_cyl.bottom_radius = 2.9
-	inner_cyl.height = 0.02
-	inner_cyl.radial_segments = 48
-	inner.mesh = inner_cyl
-	inner.position = Vector3(0, 0.04, 0)
-	inner.material_override = MaterialFactory3D.get_wood_walnut()
-	board_root.add_child(inner)
-	
-	# Furos / Cavidades das 33 posições
-	var start_x := -(7 * CELL_SIZE * 0.5) + (CELL_SIZE * 0.5)
-	var start_z := -(7 * CELL_SIZE * 0.5) + (CELL_SIZE * 0.5)
-	
+	var key: DirectionalLight3D = null
+	for light: DirectionalLight3D in env_3d.find_children("*", "DirectionalLight3D", true, false):
+		if key == null or light.light_energy > key.light_energy:
+			key = light
+	board = Board.new()
+	board_root.add_child(board)
+	board.build(CELL_SIZE, key.global_basis.z if key else Vector3(0.3, 0.9, 0.2))
+
+	# Um anel por furo, pousado na boca da cavidade.
+	var alvos: Array = []
 	for r in range(7):
 		for c in range(7):
 			if PegSolitaireRules.is_valid_cell(r, c):
-				var hole := MeshInstance3D.new()
-				var h_cyl := CylinderMesh.new()
-				h_cyl.top_radius = 0.22
-				h_cyl.bottom_radius = 0.15
-				h_cyl.height = 0.04
-				hole.mesh = h_cyl
-				# A cavidade atravessa o friso e assenta no tampo (0,03 a 0,07).
-				hole.position = Vector3(start_x + (c * CELL_SIZE), 0.05, start_z + (r * CELL_SIZE))
-				hole.material_override = MaterialFactory3D.get_obsidian()
-				board_root.add_child(hole)
-				_holes_3d[Vector2i(r, c)] = hole
-
-	# Um anel por furo, pousado na boca da cavidade.
+				_halo_index[Vector2i(r, c)] = alvos.size()
+				alvos.append(_on_top(Vector2i(r, c)))
 	halos = CellHalo3D.new()
 	board_root.add_child(halos)
-	halos.setup(_holes_3d.size(), CELL_SIZE * 0.42)
-	var alvos: Array = []
-	for pos in _holes_3d:
-		_halo_index[pos] = alvos.size()
-		var hole: MeshInstance3D = _holes_3d[pos]
-		alvos.append(Vector3(hole.position.x, 0.07, hole.position.z))
+	halos.setup(alvos.size(), CELL_SIZE * 0.44)
 	halos.set_targets(alvos)
 
+
+## Onde a esfera se apoia: o fundo da cavidade.
 func _get_cell_pos_3d(r: int, c: int) -> Vector3:
-	var start_x := -(7 * CELL_SIZE * 0.5) + (CELL_SIZE * 0.5)
-	var start_z := -(7 * CELL_SIZE * 0.5) + (CELL_SIZE * 0.5)
-	return Vector3(start_x + (c * CELL_SIZE), 0.14, start_z + (r * CELL_SIZE))
+	return Vector3((c - 3) * CELL_SIZE, Board.TOP - SINK, (r - 3) * CELL_SIZE)
+
+
+func _on_top(cell: Vector2i) -> Vector3:
+	return _get_cell_pos_3d(cell.x, cell.y) + Vector3.UP * (SINK + 0.012)
+
 
 func _start_new_game() -> void:
 	game_over = false
@@ -182,20 +165,32 @@ func _start_new_game() -> void:
 func _sync_marbles_3d() -> void:
 	for m in marbles_root.get_children(): m.queue_free()
 	marbles_3d.clear()
-	
+	_retired = {1: [], -1: []}
+
 	for r in range(7):
 		for c in range(7):
 			if grid_data.get_cell(r, c) == 1:
-				var marble := preload("res://shared/3d/Token3D.tscn").instantiate()
-				marble.token_type = "sphere"
-				marble.material_name = "amber"
+				var marble := _new_marble()
 				marble.position = _get_cell_pos_3d(r, c)
-				marbles_root.add_child(marble)
 				marbles_3d[Vector2i(r, c)] = marble
+
+
+func _new_marble() -> Marble:
+	var marble := MARBLE_SCENE.instantiate()
+	marble.set_script(Marble)
+	marble.token_type = "sphere"
+	marble.token_radius = MARBLE_RADIUS
+	marble.visual_material = board.glass
+	marbles_root.add_child(marble)
+	# Cada esfera mostra as fitas de um ângulo; a sombra fica no tampo, não no fundo do furo.
+	marble.mesh_instance.basis = Basis.from_euler(Vector3(randf(), randf(), randf()) * TAU)
+	marble.contact_shadow.position.y = SINK + 0.006
+	return marble
+
 
 func _update_ui() -> void:
 	var targets := {}
-	for cell: Vector2i in _holes_3d:
+	for cell: Vector2i in _halo_index:
 		var base := board_root.to_global(_get_cell_pos_3d(cell.x, cell.y))
 		targets[cell] = base
 	picker.set_targets(targets)
@@ -251,7 +246,7 @@ func _paint_targets() -> void:
 		return
 	origin_marker.visible = selected_pos.x >= 0
 	if origin_marker.visible:
-		origin_marker.position = _get_cell_pos_3d(selected_pos.x, selected_pos.y)
+		origin_marker.position = _on_top(selected_pos)
 	var destinos: Array = []
 	for vt in valid_targets:
 		destinos.append(_halo_index.get(vt["land"], -1))
@@ -320,10 +315,8 @@ func _on_esfera_solta(_from_id: Variant, to: Variant) -> void:
 
 	for vt in valid_targets:
 		if vt["land"] == alvo:
-			if marble:
-				marble.position = _get_cell_pos_3d(origem.x, origem.y)
-				marble.set_lift(0.0)
-			_execute_jump(origem, vt)
+			# A esfera já está na mão, sobre o furo: só desce.
+			_execute_jump(origem, vt, 0.0, 0.16)
 			return
 
 	# Soltou fora de um destino: a esfera volta para o furo dela. A selecao
@@ -341,6 +334,8 @@ func _select(pos: Vector2i) -> void:
 	valid_targets = PegSolitaireRules.get_valid_moves_for_peg(grid_data, pos)
 	for p in marbles_3d.keys():
 		(marbles_3d[p] as Token3D).highlight(p == pos)
+	if marbles_3d.has(pos):
+		(marbles_3d[pos] as Token3D).set_lift(SELECT_LIFT)
 	_paint_targets()
 	if valid_targets.is_empty():
 		set_status(tr("PEG_NO_JUMPS"))
@@ -357,7 +352,7 @@ func _clear_selection() -> void:
 		(marbles_3d[p] as Token3D).highlight(false)
 	_paint_targets()
 
-func _execute_jump(from_pos: Vector2i, target_dict: Dictionary) -> void:
+func _execute_jump(from_pos: Vector2i, target_dict: Dictionary, height := 0.75, duration := LEAP) -> void:
 	var to_pos = target_dict["land"]
 	var jumped_pos = target_dict["over"]
 	
@@ -369,14 +364,12 @@ func _execute_jump(from_pos: Vector2i, target_dict: Dictionary) -> void:
 	if moving_marble:
 		marbles_3d.erase(from_pos)
 		marbles_3d[to_pos] = moving_marble
-		moving_marble.jump_to(_get_cell_pos_3d(to_pos.x, to_pos.y), 0.6, 0.35)
+		moving_marble.leap(_get_cell_pos_3d(to_pos.x, to_pos.y), height, duration)
 		moving_marble.highlight(false)
 		
 	var jumped_marble = marbles_3d.get(jumped_pos)
 	if jumped_marble:
-		var tween := create_tween()
-		tween.tween_property(jumped_marble, "scale", Vector3(0.01, 0.01, 0.01), 0.2)
-		tween.tween_callback(func(): jumped_marble.queue_free())
+		_retire(jumped_marble, duration * 0.6)
 		marbles_3d.erase(jumped_pos)
 		
 	selected_pos = Vector2i(-1, -1)
@@ -388,6 +381,39 @@ func _execute_jump(from_pos: Vector2i, target_dict: Dictionary) -> void:
 		_end_game()
 	else:
 		set_status(tr("PEG_START"))
+
+## A capturada vai para a canaleta do lado em que estava e rola até a fila.
+func _retire(marble: Marble, wait: float) -> void:
+	var side := 1 if marble.position.x > 0.01 or (absf(marble.position.x) <= 0.01
+			and _retired[1].size() <= _retired[-1].size()) else -1
+	if _retired[side].size() >= Board.SLOTS / 2:
+		side = -side
+	var slot := Board.slot_angle(side, _retired[side].size())
+	var here := absf(atan2(marble.position.x, marble.position.z))
+	_retired[side].append(marble)
+	marble.retire(side * maxf(here, absf(slot)), slot, wait)
+
+
+## Uma só no tabuleiro: ela salta alto e a canaleta inteira responde em onda.
+## Poucas: um pulinho cada. Muitas: a mesa só para.
+## Devolve quanto o cartão de resultado deve esperar.
+func _react_to_end(remaining: int) -> float:
+	if remaining > 4 or Quality3D.reduced_motion():
+		return 0.0
+	var perfect := remaining == 1
+	var order: Array = marbles_3d.values()
+	if perfect:
+		for i in range(Board.SLOTS / 2):
+			for side in [1, -1]:
+				if i < _retired[side].size():
+					order.append(_retired[side][i])
+	for i in range(order.size()):
+		var marble: Marble = order[i]
+		var tween := marble.create_tween()
+		tween.tween_interval(LEAP + 0.45 + (i * 0.025 if perfect else i * 0.10))
+		tween.tween_callback(marble.hop.bind(0.9 if perfect and i == 0 else 0.22))
+	return 1.5 if perfect else 0.7
+
 
 func _end_game() -> void:
 	shell.timer.stop()
@@ -405,6 +431,19 @@ func _end_game() -> void:
 
 func _apresentar_resultado(message: String, won: bool, draw: bool, dupla: bool = false) -> void:
 	if not uses_result_panel or not result_panel:
+		return
+	btn_restart.hide()
+	var wait := _react_to_end(marbles_3d.size())
+	if wait <= 0.0:
+		_show_result(_round_serial, message, won, draw, dupla)
+		return
+	var tween := create_tween()
+	tween.tween_interval(wait)
+	tween.tween_callback(_show_result.bind(_round_serial, message, won, draw, dupla))
+
+
+func _show_result(round_id: int, message: String, won: bool, draw: bool, dupla: bool) -> void:
+	if not _same_round(round_id) or not game_over:
 		return
 	result_panel.present(won, draw, 0, 0, message, dupla)
 	if not won:

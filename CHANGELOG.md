@@ -9,6 +9,39 @@
 
 ## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.11.1...develop)
 
+### ✨ Novidades
+
+- [x] **Video Poker separado do Poker** — o Video Poker passou para o Cassino, com cena, regras e fichas próprias. O Poker fica em Cartas e abre direto no Texas Hold’em.
+- [x] **Partidas online em 27 jogos** — de 2 a 6 aparelhos na mesma mesa, no Wi-Fi sem internet ou de qualquer lugar por código, sala aberta ou partida rápida. Quem perde o sinal volta para o mesmo lugar sem perder jogadas.
+- [x] **Mesa que continua** — nos jogos de várias pessoas, a partida segue quando alguém sai.
+- [x] **Navegação fixa** — Início, Jogos, Online e Perfil ficam no rodapé do telefone e na lateral em tela larga.
+- [x] **Página do jogo** — capa, descrição, modos, conquistas e últimas partidas, com as opções de jogar aqui ou online.
+- [x] **Busca e favoritos** — a busca encontra o jogo em qualquer categoria e ignora acentos. A estrela guarda o jogo em Favoritos.
+- [x] **Perfil com apelido, avatar e histórico** — o perfil mostra as últimas partidas, os jogos mais jogados e as estatísticas. O apelido é opcional e não aparece nas salas online.
+- [x] **Jogos de Festa** — módulo novo com Dados do Blefe, Batalha de Dados, Purrinha, Onde está o Ás? e Stop.
+
+### 🎨 Melhorias
+
+- [x] **Cartas fora do Cassino** — Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife e Sete e Meio estão em Cartas. O Cassino mostra só os jogos de aposta.
+- [x] **Menus** — duas colunas, seções por tipo de jogo e capas sem texto, fotografadas no próprio jogo.
+- [x] **Início** — o último jogo aparece primeiro, para continuar com um toque.
+- [x] **Salas online** — a tela separa internet e Wi-Fi, e a sala mostra quem chegou e os lugares livres.
+- [x] **Tablet e tela larga** — início, catálogo, perfil e salas ganham colunas em vez de esticar.
+- [x] **Mesas** — os jogos ganham o salão do Poker ao fundo, tampo de feltro ou madeira, placas de estado e botões no mesmo estilo.
+
+### 🐛 Correções
+
+- [x] **Mesa branca no Nim, na Torre de Hanói e no Resta Um** — os nomes `wood_walnut` e `wood_maple` não existiam na tabela de materiais e a mesa saía de marfim.
+- [x] **Coleção sem efeito** — o verso de carta escolhido vale nas mesas de baralho, a moldura contorna o avatar e a mesa aparece no alto do perfil. O Jogo da Memória e o Jogo de Cores mantêm o verso próprio.
+- [x] **Nome do jogo cortado na barra** — nomes longos quebram em duas linhas.
+
+### 🔧 Técnico
+
+- [x] **Peças compartilhadas da mesa** (`shared/table/`) — `TableRoom`, `TableSeat`, `TableStyle` e `TableGlyph`. As regras visuais estão em `docs/DIRECAO_VISUAL.md`.
+- [x] **Peças das telas fora da partida** (`core/telas/HubUI.gd`, `HubPage.gd`, `HubSheet.gd`) — botões, abas, superfícies, navegação e folha modal. O `test_hub` mede as telas em 12 resoluções e três idiomas.
+- [x] **Capas em segundo plano** — o cartão pede a arte quando chega perto da tela. O catálogo inteiro abre em 66 ms no Mac, contra 307 ms carregando tudo antes.
+- [x] **Ferramentas** — `tools/shots.sh` captura várias telas num processo só, `tools/cover.sh` refaz as capas e `tools/test_only.sh` roda um arquivo de teste. As três usam uma fila comum.
+
 ---
 
 ## [v0.11.1 (2026-12-20)](https://github.com/ricasolucoes/PlayTable/compare/v0.11.0...v0.11.1)

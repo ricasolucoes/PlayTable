@@ -65,6 +65,17 @@ static func is_game_won(pairs_found: int, total_pairs: int = TOTAL_PAIRS) -> boo
 	return pairs_found >= total_pairs and total_pairs > 0
 
 
+## As cadeiras com mais pares, entre as que ainda têm gente. Mais de uma é empate.
+static func leaders(pairs_by_seat: Array[int], seats: Array[int]) -> Array[int]:
+	var ahead: Array[int] = []
+	for seat in seats:
+		if not ahead.is_empty() and pairs_by_seat[seat] > pairs_by_seat[ahead[0]]:
+			ahead.clear()
+		if ahead.is_empty() or pairs_by_seat[seat] == pairs_by_seat[ahead[0]]:
+			ahead.append(seat)
+	return ahead
+
+
 ## Retorna 1, 2 ou 0 para empate. Usado pelo modo local, que transforma os
 ## pares encontrados em uma disputa sem alterar a regra das cartas.
 static func winner_for_scores(player_one_score: int, player_two_score: int) -> int:

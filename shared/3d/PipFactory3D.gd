@@ -24,6 +24,12 @@ const PIP_RADIUS := 0.125
 ## Quanto o ponto afunda na face, em fracao do proprio raio.
 const PIP_SINK := 0.30
 
+## No dado a esfera inteira saltava da face e virava caroço no contorno. Aqui
+## ela é achatada contra a face: altura e afundamento, em frações do raio.
+## Menos altura que isto e a face, que é abaulada, engole os pontos dos cantos.
+const DICE_PIP_HEIGHT := 0.62
+const DICE_PIP_SINK := 0.16
+
 ## Arranjo dos pontos de cada valor, em coordenadas de face -1..1.
 const FACE_LAYOUT := {
 	1: [Vector2(0, 0)],
@@ -76,10 +82,10 @@ static func dice_pip_transforms(size: float) -> Array[Transform3D]:
 	for normal in faces:
 		var value: int = faces[normal]
 		var basis := _face_basis(normal)
-		var center: Vector3 = normal * (half - radius * PIP_SINK)
+		var center: Vector3 = normal * (half - radius * DICE_PIP_SINK)
 		for slot in FACE_LAYOUT[value]:
 			var offset: Vector3 = basis.x * (slot.x * spread) + basis.z * (slot.y * spread)
-			transforms.append(Transform3D(basis.scaled(Vector3(radius, radius, radius)),
+			transforms.append(Transform3D(basis.scaled_local(Vector3(radius, radius * DICE_PIP_HEIGHT, radius)),
 				center + offset))
 
 	return transforms

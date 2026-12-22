@@ -27,8 +27,20 @@ var is_player_turn: bool = true
 ## jogador junto com a da IA e a partida ja comecava com os cinco navios
 ## postos. Metade de uma batalha naval e esconder a frota onde o adversario nao
 ## procura -- sem a escolha, o jogador so aperta casas do mapa de cima.
-enum Fase { POSICIONANDO, BATALHA }
+##
+## `ESPERANDO` so existe em rede: a frota daqui ja foi e a do outro ainda nao.
+enum Fase { POSICIONANDO, BATALHA, ESPERANDO }
 var fase: int = Fase.POSICIONANDO
+
+## Partida com outro aparelho. Quem abriu a sala atira primeiro.
+var em_rede: bool = false
+
+## Sem rede so se joga contra a maquina. O cartao de quem ficou sozinho le isto
+## para dizer o que vem depois.
+var vs_ai: bool = true
+
+## Um tiro esta no ar, ou o resultado dele ainda esta sendo mostrado.
+var _tiro_em_curso: bool = false
 
 ## Qual navio de `BattleshipRules.SHIP_DEFS` esta na mao agora, e como ele deita.
 var _navio_atual: int = 0
@@ -59,6 +71,11 @@ var _pegou_no_aperto := false
 var _ultima_casa := Vector2i(-1, -1)
 
 var _hud := NavalHUD.new()
+var _seat := TableSeat.new()
+var _placa := PanelContainer.new()
+var _lugar := Rect2()
+var _faixas := Vector2.ZERO
+var _conferencias := 0
 var _wide := false
 var _aiming := false
 var _audio := NavalAudio.new()
@@ -115,11 +132,13 @@ func _ready() -> void:
 	sea_theme.camera_tilt = TILT
 	sea_theme.camera_max_tilt = TILT
 	sea_theme.glow_strength = 0.14
+	sea_theme.room_felt = TableRoom.FELT_GREEN
+	sea_theme.key_color = Color(1.0, 0.92, 0.79)
+	sea_theme.fill_color = Color(0.94, 0.86, 0.76)
+	sea_theme.ambient_color = Color(0.40, 0.35, 0.31)
 	env_3d.apply_theme(sea_theme)
 	env_3d.camera.fov = 20.0
 	env_3d.camera.margin = 1.022
-	env_3d.table_felt.material_override = SeaBoard.flat_material(Color("081e31"))
-	env_3d.table_top.material_override = env_3d.table_felt.material_override
 	# O cartão já oferece reinício. A barra só volta se ele for dispensado.
 	var actions := game_shell.get_node("ActionRail")
 	actions.set_meta("collapse_when_hidden", true)
@@ -135,12 +154,7 @@ func _ready() -> void:
 	row.get_node("BtnBack").custom_minimum_size.x = 124.0
 	row.get_node("Placar").add_theme_constant_override("separation", 6)
 	row.get_node("Titulo").show.call_deferred()
-	for button in [row.get_node("BtnBack"), row.get_node("BtnRules")]:
-		NavalHUD.style(button, Color("133650"), Color("32627c"), UIKit.TEXTO)
-	level_label.add_theme_color_override("font_color", Color("9fc2d7"))
-	for label in [level_label, status_label]:
-		label.add_theme_constant_override("outline_size", 0)
-		label.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
+	_montar_cabecalho()
 	radar_board.setup_board(GRID, GRID, RADAR_CELL, "ocean_radar")
 	fleet_board.setup_board(GRID, GRID, FLEET_CELL, "ocean_radar")
 	add_child(_hud)
@@ -181,16 +195,83 @@ func _ready() -> void:
 	get_window().focus_exited.connect(_cancel_gesture)
 	_start_new_game()
 	# A preparação já faz parte da partida. BaseGame anuncia cada reinício.
-	begin_match("solo")
+	begin_match("online" if em_rede else "solo")
+
+
+## O adversário senta à esquerda, no salão, e a placa de estado fica ao lado
+## dele. Os rótulos continuam os do GameShell; só mudam de moldura.
+func _montar_cabecalho() -> void:
+	_seat.name = "Rival"
+	_seat.custom_minimum_size = Vector2.ZERO
+	add_child(_seat)
+	move_child(_seat, game_shell.get_index())
+	_placa.name = "Estado"
+	_placa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := TableStyle.plate()
+	style.set_content_margin_all(10)
+	_placa.add_theme_stylebox_override("panel", style)
+	add_child(_placa)
+	move_child(_placa, game_shell.get_index())
+	var linhas := VBoxContainer.new()
+	linhas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	linhas.add_theme_constant_override("separation", 2)
+	_placa.add_child(linhas)
+	for label: Label in [level_label, status_label]:
+		label.reparent(linhas, false)
+		label.add_theme_constant_override("outline_size", 0)
+		label.add_theme_color_override("font_shadow_color", Color.TRANSPARENT)
+	level_label.add_theme_color_override("font_color", TableStyle.GOLD)
+	status_label.add_theme_color_override("font_color", TableStyle.CREAM)
+	game_shell.get_node("VBoxContainer").hide()
+	_placa.resized.connect(_centrar_placa)
+	frota_bar.draw.connect(func() -> void:
+		frota_bar.draw_style_box(NavalHUD.case_style(), Rect2(Vector2.ZERO, frota_bar.size).grow(7.0))
+	)
+
+
+## Devolve se o cabeçalho mudou de lugar: a barra de cima ganha altura quando o
+## título quebra, e aí a mesa precisa ser medida outra vez.
+func _arrumar_cabecalho() -> bool:
+	var area := get_mobile_hud_metrics().content_rect
+	var alto := 132.0 if area.size.x > area.size.y or fase == Fase.BATALHA else 172.0
+	var lugar := Rect2(area.position + Vector2(16, 2), Vector2(alto - 6.0, alto))
+	var mudou := lugar != _lugar
+	_lugar = lugar
+	_seat.position = lugar.position
+	_seat.size = lugar.size
+	_placa.custom_minimum_size.x = minf(560.0, area.end.x - lugar.end.x - 30.0)
+	_placa.reset_size()
+	_centrar_placa()
+	if room:
+		var chao := area.size.y if _has_bottom_controls() else get_viewport_rect().size.y - area.position.y
+		room.room_share = clampf((alto + 2.0) / (chao * 0.90), 0.12, 0.34)
+	return mudou
+
+
+func _centrar_placa() -> void:
+	_placa.position = Vector2(_seat.position.x + _seat.size.x + 14.0,
+		_seat.position.y + maxf(0.0, (_seat.size.y - _placa.size.y) * 0.5))
+
+
+func _sentar_adversario() -> void:
+	_seat.persona = (1 + (ai_level - 1) * 4 / DifficultyManager.MAX_LEVEL) as TableSeat.Persona
+	_seat.title = net_opponent_name() if em_rede else ["Yumi", "Léo", "Clara", "Raul"][_seat.persona - 1]
+	_seat.winner = false
+	_seat.active = false
+	_seat.play(TableSeat.Kind.REST)
 
 
 func _enquadrar_a_fase() -> void:
-	var setup := fase == Fase.POSICIONANDO
+	_arrumar_cabecalho()
+	_faixas = Vector2.ZERO
+	_conferencias = 6
+	set_process(true)
+	var setup := fase != Fase.BATALHA
 	radar_board.visible = not setup
 	_hud.visible = not setup
 	if setup:
 		var screen := get_viewport_rect().size
-		var side := screen.x >= 920 and screen.x > screen.y
+		var side := setup_bar.visible and screen.x >= 920 and screen.x > screen.y
 		var buttons := $SetupBar/Botoes as BoxContainer
 		buttons.vertical = side
 		setup_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -213,7 +294,7 @@ func _enquadrar_a_fase() -> void:
 	_wide = viewport.x > available * 1.06
 	var radar := radar_board.content_size().x
 	var columns := viewport.x / available > 2.0
-	var allied := radar * (0.94 if columns else (0.65 if _wide else 0.56))
+	var allied := radar * (0.94 if columns else (0.65 if _wide else 0.47))
 	fleet_board.scale = Vector3.ONE * allied / fleet_board.content_size().x
 	# Converte a altura das legendas em unidades da mesa antes de enquadrar.
 	var header := _hud.caption_height()
@@ -232,11 +313,25 @@ func _enquadrar_a_fase() -> void:
 	fit_table(area, Vector3.ZERO, TILT)
 
 
+## Os contêineres só terminam de se arrumar alguns quadros depois. Confere as
+## faixas por pouco tempo e reenquadra se a primeira medida saiu velha.
+func _process(_delta: float) -> void:
+	_conferencias -= 1
+	if _conferencias <= 0:
+		set_process(false)
+	var faixas := measure_hud_bands()
+	if not faixas.is_equal_approx(_faixas):
+		_faixas = faixas
+		_apply_fit()
+
+
 func _on_framed(_area: Vector2) -> void:
 	fleet_board.align_water()
 	if radar_board.visible:
 		radar_board.align_water()
 		_hud.arrange(env_3d.camera, radar_board, fleet_board, _wide)
+	if _arrumar_cabecalho():
+		_enquadrar_a_fase.call_deferred()
 
 
 func _child_root(parent: Node3D, name_: String) -> Node3D:
@@ -259,15 +354,21 @@ func _start_new_game() -> void:
 		board.aim(OFF)
 		board.mark_last(OFF)
 	game_over = false
+	em_rede = net_active()
+	_tiro_em_curso = false
 	is_player_turn = true
 	btn_restart.hide()
 
 	player_grid = Grid2D.new(GRID, GRID, 0)
 	ai_grid = Grid2D.new(GRID, GRID, 0)
 	player_ships = []
-	ai_ships = BattleshipRules.place_all_ships_random(ai_grid)
+	# Em rede a frota de la chega quando o outro terminar de posicionar.
+	ai_ships = []
+	if not em_rede:
+		ai_ships = BattleshipRules.place_all_ships_random(ai_grid)
 	ai_level = DifficultyManager.get_level(game_id)
 	ai_memoria = BattleshipAI.nova_memoria()
+	_sentar_adversario()
 
 	for root in [_radar_marks, _radar_wrecks, _fleet_marks, _fleet_hulls]:
 		for c in root.get_children():
@@ -342,7 +443,10 @@ func _sink(board: Board3D, ship: Dictionary) -> void:
 
 func _update_fleet_status_labels() -> void:
 	level_label.text = DifficultyManager.label_for(game_id)
-	if fase == Fase.POSICIONANDO:
+	if em_rede:
+		var outro_pronto := fase == Fase.POSICIONANDO and not ai_ships.is_empty()
+		level_label.text = tr("BATTLESHIP_THEY_READY" if outro_pronto else "NET_MODE_LABEL") % net_opponent_name()
+	if fase != Fase.BATALHA:
 		set_counter("%d/5" % player_ships.size(), "BATTLESHIP_PLACED")
 		return
 	var ai_sunk := BattleshipRules.count_sunk_ships(ai_ships)
@@ -569,8 +673,8 @@ func _montar_fichas_da_frota() -> void:
 		_fichas.append(ficha)
 		_badges.append(badge)
 	for button in [btn_rotate, btn_random]:
-		NavalHUD.style(button, Color("133650"), Color("32627c"), UIKit.TEXTO)
-	NavalHUD.style(btn_start, Color("ffca63"), Color("ffca63"), Color("112339"))
+		TableStyle.style_button(button)
+	TableStyle.style_button(btn_start, true)
 
 
 func _atualizar_fichas() -> void:
@@ -580,8 +684,8 @@ func _atualizar_fichas() -> void:
 		var ink := UIKit.VERDE if placed else UIKit.TEXTO_FRACO
 		_badges[i].paint(UIKit.OURO if active else ink)
 		_badges[i].modulate.a = 0.75 if placed else 1.0
-		NavalHUD.style(_fichas[i], Color("394044") if active else Color("122f47"),
-			UIKit.OURO if active else Color("254d64"), UIKit.TEXTO)
+		NavalHUD.style(_fichas[i], Color("603025") if active else Color("123a35"),
+			TableStyle.GOLD if active else Color("6b4c2c"), TableStyle.CREAM)
 
 
 func _navio_posto(nome: String) -> bool:
@@ -610,6 +714,8 @@ func _on_ficha_pressed(indice: int) -> void:
 ## Ao arrastar desde a barra o botão retém o mouse, então o picker não vê
 ## o gesto. Projeta o dedo no mesmo plano que a frota usa para posicionar.
 func _tray_press(event: InputEvent, index: int) -> void:
+	if fase != Fase.POSICIONANDO:
+		return
 	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		_fichas[index].accept_event()
 	elif event is InputEventScreenTouch and event.pressed and _tray_index < 0:
@@ -699,23 +805,88 @@ func _on_btn_start_pressed() -> void:
 	if game_over or fase != Fase.POSICIONANDO or player_ships.size() != BattleshipRules.SHIP_DEFS.size():
 		return
 	_audio.play(NavalAudio.Cue.SONAR)
-	_comecar_batalha()
+	if em_rede:
+		_mandar_frota()
+	else:
+		_comecar_batalha()
+
+
+## A frota daqui esta pronta e nao muda mais. Se a de la ja chegou, a batalha
+## comeca; senao, espera.
+func _mandar_frota() -> void:
+	_end_drag()
+	net_send({"t": "fleet", "ships": BattleshipRules.fleet_to_wire(player_ships)})
+	fase = Fase.ESPERANDO
+	if not ai_ships.is_empty():
+		_comecar_batalha()
+		return
+	_clear_preview()
+	setup_bar.visible = false
+	_update_fleet_status_labels()
+	set_status(tr("BATTLESHIP_WAIT_FLEET") % net_opponent_name())
+	_enquadrar_a_fase()
 
 
 func _comecar_batalha() -> void:
 	fase = Fase.BATALHA
 	_clear_preview()
 	setup_bar.visible = false
-	is_player_turn = true
+	is_player_turn = not em_rede or net_seat() == 1
 	_update_fleet_status_labels()
-	set_status(tr("BATTLESHIP_YOUR_TURN"))
+	set_status(_frase_da_vez())
 	_enquadrar_a_fase()
 	radar_board.sweep()
 
 
 # ---------------------------------------------------------------------------
+# Partida em rede
+# ---------------------------------------------------------------------------
+
+func _on_net_move(payload: Dictionary) -> void:
+	if not em_rede or game_over:
+		return
+	match str(payload.get("t", "")):
+		"fleet":
+			_guardar_frota(payload.get("ships"))
+		"shot":
+			var at: Variant = payload.get("at")
+			if fase != Fase.BATALHA or is_player_turn or _tiro_em_curso or not at is Vector2i:
+				return
+			if player_grid.is_valid_pos(at) and int(player_grid.get_cell_pos(at)) < 2:
+				_anunciar_tiro(at)
+
+
+## A frota do outro fica so nas regras. Nada dela vai para o radar antes de um
+## tiro acertar.
+func _guardar_frota(ships: Variant) -> void:
+	if not ai_ships.is_empty():
+		return
+	var mapa := BattleshipRules.create_empty_grid()
+	var frota := BattleshipRules.fleet_from_wire(ships, mapa)
+	if frota.is_empty():
+		return
+	ai_grid = mapa
+	ai_ships = frota
+	if fase == Fase.ESPERANDO:
+		_comecar_batalha()
+	else:
+		_update_fleet_status_labels()
+
+
+## O tiro seguinte espera o anterior terminar de cair.
+func net_busy() -> bool:
+	return em_rede and _tiro_em_curso
+
+
+# ---------------------------------------------------------------------------
 # Turnos
 # ---------------------------------------------------------------------------
+
+func _frase_da_vez() -> String:
+	if em_rede:
+		return tr("NET_YOUR_TURN") if is_player_turn else tr("NET_THEIR_TURN") % net_opponent_name()
+	return tr("BATTLESHIP_YOUR_TURN")
+
 
 ## O dedo desceu no mapa da frota.
 ##
@@ -900,7 +1071,7 @@ func _cancel_gesture() -> void:
 	if _aiming:
 		_aiming = false
 		_clear_aim()
-		set_status(tr("BATTLESHIP_YOUR_TURN"))
+		set_status(_frase_da_vez())
 	if _celula_aperto != OFF or _tray_index >= 0:
 		_restore_lifted()
 		_end_drag()
@@ -949,11 +1120,14 @@ func _on_radar_cell_clicked(r: int, c: int) -> void:
 		AudioManager.play_error()
 		return
 	is_player_turn = false
+	if em_rede:
+		net_send({"t": "shot", "at": pos})
 	set_status(tr("BATTLESHIP_FIRING") % NavalHUD.coordinate(pos))
 	_fire(pos, result, true)
 
 
 func _fire(pos: Vector2i, result: Dictionary, outgoing: bool) -> void:
+	_tiro_em_curso = true
 	var board := radar_board if outgoing else fleet_board
 	var other := fleet_board if outgoing else radar_board
 	var shot := NavalShot.new()
@@ -963,7 +1137,12 @@ func _fire(pos: Vector2i, result: Dictionary, outgoing: bool) -> void:
 	# O disparo sai da borda do mapa oposto, nunca da posição de um navio oculto.
 	var source := other.global_position.direction_to(board.global_position)
 	var origin := other.global_position + source * other.content_size().x * other.scale.x * 0.5
-	shot.fire(board, pos, result.is_hit, origin, _impact.bind(pos, result, outgoing))
+	var round_id := _round_serial
+	shot.fire(board, pos, result.is_hit, origin, func() -> void:
+		# Em rede a partida pode acabar ou recomeçar com o projétil no ar.
+		if _same_round(round_id) and not game_over:
+			_impact(pos, result, outgoing)
+	)
 
 
 func _impact(pos: Vector2i, result: Dictionary, outgoing: bool) -> void:
@@ -987,6 +1166,7 @@ func _impact(pos: Vector2i, result: Dictionary, outgoing: bool) -> void:
 			_player_hull_nodes[_navio_em(pos.x, pos.y)].impact(false)
 		message = tr("BATTLESHIP_AI_HIT" if result.is_hit else "BATTLESHIP_AI_MISS")
 	_audio.play(cue, not outgoing)
+	_reagir(outgoing, result.is_hit)
 	set_status(message)
 	_hud.record(outgoing, pos, result.is_hit, sunk)
 	_update_fleet_status_labels()
@@ -998,9 +1178,26 @@ func _impact(pos: Vector2i, result: Dictionary, outgoing: bool) -> void:
 	elif outgoing:
 		_response = create_tween()
 		_response.tween_interval(0.38 if sunk.is_empty() else 0.85)
-		_response.tween_callback(_play_ai_turn)
+		_response.tween_callback(_esperar_tiro if em_rede else _play_ai_turn)
 	else:
 		is_player_turn = true
+		_tiro_em_curso = false
+
+
+## O adversário lamenta o navio atingido e comemora o tiro certo dele.
+func _reagir(outgoing: bool, hit: bool) -> void:
+	_seat.active = false
+	if outgoing:
+		_seat.play(TableSeat.Kind.LOSS if hit else TableSeat.Kind.CHECK)
+	else:
+		_seat.play(TableSeat.Kind.WIN if hit else TableSeat.Kind.WATCH)
+
+
+func _esperar_tiro() -> void:
+	_tiro_em_curso = false
+	if not game_over:
+		_seat.active = true
+		set_status(_frase_da_vez())
 
 
 func _play_ai_turn() -> void:
@@ -1010,6 +1207,13 @@ func _play_ai_turn() -> void:
 	if pos == OFF:
 		is_player_turn = true
 		return
+	_anunciar_tiro(pos)
+
+
+## O tiro que vem contra a frota daqui, da maquina ou do outro aparelho.
+func _anunciar_tiro(pos: Vector2i) -> void:
+	_tiro_em_curso = true
+	_seat.active = true
 	fleet_board.aim(pos)
 	set_status(tr("BATTLESHIP_INCOMING") % NavalHUD.coordinate(pos))
 	_response = create_tween()
@@ -1018,6 +1222,8 @@ func _play_ai_turn() -> void:
 
 
 func _fire_ai(pos: Vector2i) -> void:
+	if game_over:
+		return
 	var result := BattleshipRules.register_shot(player_grid, pos, player_ships)
 	var sunk: Array = result.sunk_ship.cells if result.sunk_ship != null else []
 	BattleshipAI.registrar(ai_memoria, pos, result.is_hit, sunk)
@@ -1025,6 +1231,15 @@ func _fire_ai(pos: Vector2i) -> void:
 
 
 func _end_game(is_player_win: bool) -> void:
+	_tiro_em_curso = false
+	if game_over:
+		return
+	_seat.active = false
+	_seat.react(-1 if is_player_win else 1)
 	if is_player_win:
 		AudioManager.play_win()
+	if em_rede:
+		finish_game(tr("RESULT_YOU_WIN") if is_player_win else tr("NET_OPPONENT_WINS") % net_opponent_name(),
+			is_player_win, {"mode": "online"})
+		return
 	finish_game(tr("BATTLESHIP_WIN" if is_player_win else "BATTLESHIP_LOSE"), is_player_win)

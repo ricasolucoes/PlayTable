@@ -1,0 +1,16 @@
+{
+  "game_id": "avatares",
+  "out_dir": "shared/assets/avatars",
+  "style_bible": "Ilustração realista para o avatar de um jogador de jogos de mesa, em close, vista levemente de cima. Uma única peça de jogo feita de material nobre (marfim, madeira escura, latão envelhecido, esmalte), com volume, desgaste leve e luz quente vindo do alto à esquerda, como a de um clube antigo. A peça fica no centro exato e ocupa cerca de 60% da imagem, com folga igual em todos os lados, porque a imagem será recortada em círculo. O fundo é uma superfície lisa de feltro de uma só cor escura, sem objetos, com sombra de contato curta. A silhueta precisa ser reconhecida com 64 pixels de altura. Nada de pixel art, desenho fofo, personagem, rosto humano, marca, letra ou número.",
+  "defaults": {"model": "gemini-3.1-flash-image", "size": 256, "background": "cena"},
+  "assets": [
+    {"name": "cavalo", "prompt": "Um cavalo de xadrez em marfim claro, de perfil, olhando para a esquerda. Feltro vinho escuro."},
+    {"name": "coroa", "prompt": "Uma coroa pequena de latão polido com almofada vermelha, apoiada sobre uma peça redonda de damas em madeira escura. Feltro azul-marinho escuro."},
+    {"name": "dado", "prompt": "Um único dado de marfim com pontos pretos afundados, visto de quina, com a face de cinco pontos para cima. Feltro verde-escuro."},
+    {"name": "espada", "prompt": "O símbolo do naipe de espadas esculpido em ébano preto com filete de latão na borda, em pé, de frente. Feltro âmbar escuro."},
+    {"name": "ficha", "prompt": "Uma única ficha de mesa em esmalte vermelho com marcas creme na borda, inclinada, de frente, com o centro liso. Feltro cinza-ardósia escuro."},
+    {"name": "domino", "prompt": "Uma única pedra de dominó de marfim, na vertical e levemente girada, com seis pontos pretos em cada metade. Feltro roxo-escuro."},
+    {"name": "peao", "prompt": "Um único peão de jogo de percurso, de cabeça redonda e base larga, em esmalte azul brilhante com anel de latão. Feltro marrom-escuro."},
+    {"name": "gema", "prompt": "Uma única gema verde-esmeralda lapidada, de contorno octogonal, com reflexos nítidos. Feltro azul-petróleo escuro."}
+  ]
+}

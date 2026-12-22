@@ -82,52 +82,61 @@ func test_fora_da_rede_o_sync_e_inerte_mas_sorteia() -> void:
 	var mesa := SeatTable.build(4, false, 0)
 	var sync := MatchSync.new(jogo, mesa)
 	sync.start()
-	assert_false(sync.waiting_for_deal(), "nao espera ninguem")
-	assert_true(sync.seeded(), "tem semente")
+	assert_ne(sync.seed, 0, "tem semente")
 	sync.send(0, {"x": 1})
 	assert_true(sync.accept({"t": "act", "seat": 1, "a": {}}).is_empty(), "nada entra fora da rede")
 
 
-func test_o_anfitriao_manda_a_semente_e_o_convidado_a_recebe() -> void:
-	NetworkManager._test_activate("playtable", 1)
+func test_a_semente_vem_da_sala_e_cada_um_joga_pela_propria_cadeira() -> void:
+	NetworkManager._test_activate("playtable", 1, 3)
 	var jogo := _jogo()
 	var mesa := SeatTable.for_game(jogo, 4)
 	var sync := MatchSync.new(jogo, mesa)
 	sync.start()
-	assert_false(sync.waiting_for_deal(), "o anfitriao nao espera")
-	assert_eq(NetworkManager.sent_moves.size(), 1, "mandou uma coisa")
-	assert_eq(str(NetworkManager.sent_moves[0]["t"]), "deal", "a semente")
-	var semente := int(NetworkManager.sent_moves[0]["seed"])
-	assert_ne(semente, 0, "semente de verdade")
+	assert_eq(sync.seed, NetworkManager.round_seed, "a semente da rodada")
+	assert_true(NetworkManager.sent_moves.is_empty(), "e ela nao viaja")
+	assert_eq(mesa.kinds, [SeatTable.Kind.LOCAL, SeatTable.Kind.REMOTE, SeatTable.Kind.REMOTE, SeatTable.Kind.AI] as Array[int])
 
-	# O pedido do convidado que chegou atrasado: o anfitriao repete a mesma.
-	assert_true(sync.accept({"t": "need_deal"}).is_empty(), "o pedido nao vira jogada")
-	assert_eq(NetworkManager.sent_moves.size(), 2, "e foi respondido")
-	assert_eq(int(NetworkManager.sent_moves[1]["seed"]), semente, "com a MESMA semente")
-
-	# A jogada da maquina do anfitriao sai; a do convidado nao sai daqui.
-	sync.send(2, {"c": 5})
-	assert_eq(NetworkManager.sent_moves.size(), 3, "a maquina daqui viaja")
+	sync.send(3, {"c": 5})
+	assert_eq(NetworkManager.sent_moves.size(), 1, "a maquina daqui viaja")
 	sync.send(1, {"c": 5})
-	assert_eq(NetworkManager.sent_moves.size(), 3, "a cadeira do outro nao sai daqui")
+	assert_eq(NetworkManager.sent_moves.size(), 1, "a cadeira do outro nao sai daqui")
 
 	NetworkManager.leave()
-	NetworkManager._test_activate("playtable", 2)
+	NetworkManager._test_activate("playtable", 2, 3)
 	var jogo2 := _jogo()
 	var mesa2 := SeatTable.for_game(jogo2, 4)
 	var sync2 := MatchSync.new(jogo2, mesa2)
 	sync2.start()
-	assert_true(sync2.waiting_for_deal(), "o convidado espera")
-	assert_true(NetworkManager.sent_moves.size() >= 1, "e pediu")
-	assert_eq(str(NetworkManager.sent_moves[0]["t"]), "need_deal", "o pedido")
-	var msg := sync2.accept({"t": "deal", "seed": semente})
-	assert_eq(str(msg.get("t", "")), "deal", "a semente entrou")
-	assert_false(sync2.waiting_for_deal(), "e a espera acabou")
-	assert_true(sync2.accept({"t": "deal", "seed": 99}).is_empty(), "uma segunda semente e ignorada")
-	assert_eq(sync2.seed, semente, "a primeira ficou")
-	var act := sync2.accept({"t": "act", "seat": 2, "a": {"c": 5}})
-	assert_eq(int(act.get("seat", -1)), 2, "a maquina do anfitriao entra")
-	assert_true(sync2.accept({"t": "act", "seat": 1, "a": {}}).is_empty(), "a minha cadeira nao entra pela rede")
+	assert_eq(sync2.seed, sync.seed, "o mesmo sorteio nos dois")
+	# [quem mandou, cadeira, vale?]
+	for caso in [[1, 0, true], [1, 3, true], [3, 2, true], [3, 0, false], [3, 3, false], [1, 2, false],
+			[1, 1, false], [2, 1, false], [1, 4, false], [1, -1, false]]:
+		NetworkManager.move_sender = caso[0]
+		var act := sync2.accept({"t": "act", "seat": caso[1], "a": {"c": 5}})
+		assert_eq(not act.is_empty(), caso[2], "lugar %d pela cadeira %d" % [caso[0], caso[1]])
+	NetworkManager.move_sender = 1
+	assert_true(sync2.accept({"t": "act", "seat": 0, "a": "texto"}).is_empty(), "acao que nao e dicionario")
+	NetworkManager.move_sender = 0
+
+
+func test_quem_sai_vira_maquina_e_o_proximo_vira_anfitriao() -> void:
+	NetworkManager._test_activate("playtable", 2, 3)
+	var jogo := _jogo()
+	var mesa := SeatTable.for_game(jogo, 4)
+	assert_false(mesa.ai_runs_here(3), "a maquina e do anfitriao")
+	NetworkManager.players[0]["gone"] = true
+	NetworkManager.host_seat = 2
+	mesa.seat_left(0)
+	assert_true(mesa.is_ai(0), "a cadeira dele virou maquina")
+	assert_true(mesa.is_host() and mesa.ai_runs_here(0) and mesa.ai_runs_here(3), "calculada aqui")
+	# Na rodada seguinte a mesa nasce sem ele.
+	var nova := SeatTable.for_game(jogo, 4)
+	assert_eq(nova.kinds, mesa.kinds)
+	NetworkManager.players[2]["gone"] = true
+	mesa.seat_left(2)
+	assert_false(mesa.online(), "sozinho na mesa")
+	assert_true(mesa.ai_runs_here(2), "a maquina continua daqui")
 
 
 func test_a_mesma_semente_embaralha_igual_nos_dois_lados() -> void:

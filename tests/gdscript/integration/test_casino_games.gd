@@ -163,7 +163,7 @@ func _confirm(expected: int) -> Dictionary:
 
 
 func test_lobby_registers_all_games_and_opens_the_new_scenes() -> void:
-	assert_eq(GameCatalog.get_casino_games().size(), 18)
+	assert_eq(GameCatalog.get_casino_games().size(), 7)
 	await _mount("")
 	for definition in GameCatalog.get_casino_games():
 		var id := GameCatalog.game_id_of(definition)
@@ -257,6 +257,13 @@ func test_all_five_games_use_one_wallet_and_persist_their_receipts() -> void:
 					_game._tick(24000)
 					assert_false(_game.locked)
 					assert_true(_game.bets.is_empty())
+				# As fichas do acerto mostram exatamente o que o recibo pagou.
+				var returned := 0
+				for side_id: String in receipt.bets:
+					returned += receipt.bets[side_id] * _game.board._returns[side_id][result.winner]
+				assert_eq(returned, preload("res://core/telas/CasinoUI.gd").payout_cents(receipt), id)
+				# Repetir ignora toques até 400 ms depois de Limpar, contra toque duplo.
+				await wait_seconds(0.45)
 				await _tap("Repeat")
 				assert_eq(_game.bets, receipt.bets)
 				assert_eq(_game.board._winner, "", "a marca da rodada anterior some na próxima seleção")
@@ -384,6 +391,34 @@ func test_baccarat_explica_ficha_maior_que_o_restante() -> void:
 	_game.place("banker")
 	assert_eq(_game._stake(), WalletService.balance())
 	assert_eq(_game._message.text, "")
+
+
+func test_segundo_toque_em_limpar_nao_repete_a_aposta() -> void:
+	await _mount("baccarat")
+	_game._last = {"stake": 1, "bets": {"player": 1}}
+	_game.place("tie")
+	assert_true(_button("Clear").is_visible_in_tree())
+	assert_false(_button("Repeat").is_visible_in_tree())
+	_game.clear()
+	assert_true(_button("Repeat").is_visible_in_tree())
+	_game._repeat_pressed()
+	assert_true(_game.bets.is_empty(), "o mesmo gesto que limpou não recoloca as fichas")
+	_game._cleared_ms -= 400
+	_game._repeat_pressed()
+	assert_eq(_game.bets, {"player": 1})
+
+
+func test_nome_do_jogo_cabe_inteiro_na_barra() -> void:
+	for id in GAMES:
+		await _mount(id)
+		for size in [Vector2i(720, 1280), Vector2i(1280, 720)]:
+			_viewport.size = size
+			await wait_process_frames(4)
+			var title: Label = _game._title
+			var px := title.get_theme_font_size("font_size")
+			assert_gte(px, 26, "%s · %s" % [id, size])
+			assert_lte(title.get_line_count(), 2, "%s · %s" % [id, size])
+			assert_eq(title.get_visible_line_count(), title.get_line_count(), "%s · %s" % [id, size])
 
 
 func test_dragon_deals_backs_before_closing_and_only_flips_in_place() -> void:

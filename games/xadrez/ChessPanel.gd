@@ -29,15 +29,22 @@ func _open(title: String) -> void:
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.add_child(center)
-	var card := UIKit.cartao()
-	card.custom_minimum_size.x = 568
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", _plate())
+	card.custom_minimum_size.x = 616
 	center.add_child(card)
 	_box = UIKit.vbox(16)
 	card.add_child(_box)
-	var heading := UIKit.rotulo(title, UIKit.FONTE_SECAO, UIKit.OURO)
+	var heading := UIKit.rotulo(title, UIKit.FONTE_SECAO, TableStyle.GOLD)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_box.add_child(heading)
 	show()
+
+
+static func _plate() -> StyleBoxFlat:
+	var plate := TableStyle.plate(Color("1d1317"))
+	plate.set_content_margin_all(20)
+	return plate
 
 
 func settings(level: int, side: int) -> void:
@@ -73,10 +80,12 @@ func settings(level: int, side: int) -> void:
 	var actions := UIKit.hbox()
 	_box.add_child(actions)
 	var cancel := UIKit.botao(tr("BTN_CANCEL"))
+	TableStyle.style_button(cancel)
 	UIKit.conectar_toque(cancel, hide)
 	actions.add_child(UIKit.expandir(cancel))
 	var start := UIKit.botao(tr("XADREZ_START"))
 	start.name = "Start"
+	TableStyle.style_button(start, true)
 	UIKit.conectar_toque(start, _start)
 	actions.add_child(UIKit.expandir(start))
 
@@ -95,13 +104,8 @@ func _select_side(side: int) -> void:
 
 
 func _mark(btn: Button, active: bool) -> void:
-	var style := btn.get_theme_stylebox("normal").duplicate() as StyleBoxFlat
-	style.bg_color = UIKit.OURO if active else UIKit.FUNDO_TRILHO
-	style.border_color = UIKit.OURO if active else UIKit.COLOR_BORDER
-	btn.add_theme_stylebox_override("normal", style)
-	btn.add_theme_stylebox_override("hover", style)
-	btn.add_theme_color_override("font_color", UIKit.COLOR_SURFACE if active else UIKit.TEXTO)
-	btn.add_theme_color_override("font_hover_color", UIKit.COLOR_SURFACE if active else UIKit.TEXTO)
+	TableStyle.style_button(btn, active)
+	btn.add_theme_font_size_override("font_size", 28)
 	btn.focus_mode = Control.FOCUS_NONE
 
 
@@ -120,7 +124,7 @@ func history(moves: PackedStringArray) -> void:
 	for i in range(0, moves.size(), 2):
 		var row := UIKit.hbox()
 		rows.add_child(row)
-		var number := UIKit.rotulo("%d." % (1 + (i >> 1)), UIKit.FONTE_MIUDA, UIKit.OURO)
+		var number := UIKit.rotulo("%d." % (1 + (i >> 1)), UIKit.FONTE_MIUDA, TableStyle.GOLD)
 		number.custom_minimum_size.x = 88
 		row.add_child(number)
 		row.add_child(UIKit.expandir(UIKit.rotulo(moves[i])))
@@ -128,6 +132,7 @@ func history(moves: PackedStringArray) -> void:
 	var limit := minf(510.0, get_viewport().get_visible_rect().size.y * 0.5)
 	scroll.custom_minimum_size.y = clampf(rows.get_combined_minimum_size().y, 88.0, limit)
 	var close := UIKit.botao(tr("BTN_BACK"))
+	TableStyle.style_button(close)
 	UIKit.conectar_toque(close, hide)
 	_box.add_child(close)
 	await get_tree().process_frame

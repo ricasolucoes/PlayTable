@@ -11,8 +11,33 @@ extends BaseGame
 ## A rede usa o padrao direto do Reversi (`net_send` + `_on_net_move`): o
 ## xadrez nao sorteia nada, entao nao precisa da semente do `MatchSync`.
 
-## Pausa de encenacao antes de a IA responder. A busca corre durante ela.
-const PAUSA_IA := 0.35
+const Peca := preload("res://shared/3d/tabuleiro/ChessPiece3D.gd")
+const Tabuleiro := preload("res://shared/3d/tabuleiro/ChessBoard3D.gd")
+const REFLEXO := preload("res://shared/3d/tabuleiro/salao_reflexo.gdshader")
+const Gesto := TableSeat.Kind
+
+## Pausa de encenacao antes de a IA responder. A busca corre durante ela, e a
+## peca da pessoa ja assentou quando a resposta sai.
+const PAUSA_IA := 0.5
+
+## Inclinacao da camera: baixa o bastante para a peca em pe mostrar o corpo.
+const INCLINACAO_3D := 56.0
+const INCLINACAO_2D := 74.0
+
+## O adversario por faixa de nivel, na ordem de `TableSeat.Persona`.
+const ELENCO: Array[String] = ["", "Yumi", "Léo", "Clara", "Raul"]
+const ASSENTO_MAX := 330.0
+const ASSENTO_MIN := 168.0
+
+## Fila das capturadas, no tampo rente a moldura.
+const FILA_ESCALA := 0.60
+const FILA_PASSO := 0.41
+const FILA_PX := 58.0
+
+const TAMPO := Color(0.34, 0.205, 0.155)
+
+## Preferencia guardada de quem joga com os simbolos planos.
+const VISTA_2D := "xadrez_vista_2d"
 
 var estado: Dictionary = {}
 ## Peca 3D por casa (indice 0..63).
@@ -32,8 +57,11 @@ var btn_level: Button
 var btn_undo: Button
 var btn_moves: Button
 var btn_view: Button
-var classic_view := true
-@onready var coordinates := Node3D.new()
+var classic_view := false
+var assento := TableSeat.new()
+## Codigos das pecas capturadas, na ordem em que sairam da mesa.
+var capturadas: Array[int] = []
+@onready var bandeja := Node3D.new()
 var moves := PackedStringArray()
 
 var _drag_piece: Token3D = null
@@ -52,7 +80,7 @@ var _promo_pendente: Dictionary = {}
 ## A posicao antes do ultimo lance: e nela que se mede o "por um triz".
 var _estado_anterior: Dictionary = {}
 
-@onready var board_3d: Board3D = $Board3D
+@onready var board_3d: Tabuleiro = $Board3D
 @onready var pieces_root: Node3D = $PiecesRoot
 @onready var shell: GameShell = $GameShell
 @onready var rodape: BoxContainer = $UI/Rodape
@@ -61,13 +89,19 @@ var _estado_anterior: Dictionary = {}
 
 class ChessPicker extends DragPicker3D:
 	var board: Board3D
+	## (ponto, casa sob o ponto) -> casa da peca cujo corpo foi tocado, ou -1.
+	var body_at: Callable
 
 	func target_at(point: Vector2) -> Variant:
 		var world := world_at(point)
 		if not world.is_finite():
 			return null
 		var cell := board.world_to_cell(world)
-		return cell.x * 8 + cell.y if cell.x >= 0 else null
+		var idx := cell.x * 8 + cell.y if cell.x >= 0 else -1
+		var body: int = body_at.call(point, idx)
+		if body >= 0:
+			return body
+		return idx if idx >= 0 else null
 
 
 func _ready() -> void:
@@ -78,12 +112,13 @@ func _ready() -> void:
 	btn_level = UIKit.botao("")
 	btn_undo = UIKit.botao(tr("BTN_UNDO"))
 	btn_moves = UIKit.botao(tr("XADREZ_MOVES"))
-	btn_view = UIKit.botao("3D")
-	for button: Button in [btn_level, btn_undo, btn_moves]:
+	classic_view = bool(SaveManager.get_setting(VISTA_2D, false))
+	btn_view = UIKit.botao("3D" if classic_view else "2D")
+	for button: Button in [btn_level, btn_undo, btn_moves, btn_view]:
+		TableStyle.style_button(button)
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size.x = 172.0
+		button.custom_minimum_size.x = 172.0 if button != btn_view else 88.0
 		rodape.add_child(button)
-	rodape.add_child(btn_view)
 	UIKit.conectar_toque(btn_view, _trocar_vista)
 	UIKit.conectar_toque(btn_undo, _desfazer)
 	UIKit.conectar_toque(btn_level, _configurar)
@@ -93,16 +128,18 @@ func _ready() -> void:
 	# A súmula continua disponível depois de fechar o cartão de resultado.
 	btn_restart.reparent(rodape)
 	btn_restart.text = tr("XADREZ_START")
+	btn_restart.custom_minimum_size.x = 232.0
 	shell.get_node("ActionRail").set_meta("collapse_when_hidden", true)
 	shell.get_node("ActionRail").hide()
 	board_3d.setup_walnut_table(env_3d)
-	board_3d._mm_marker.hide()
+	board_3d.ocupada = func(idx: int) -> bool: return pieces_3d.has(idx)
+	add_child(bandeja)
+	_montar_salao()
 	_aviso.one_shot = true
 	add_child(_aviso)
 	_aviso.timeout.connect(_pintar_status)
 	resized.connect(_layout_actions)
 	_layout_actions()
-	add_child(coordinates)
 	board_3d.cell_clicked.connect(_on_cell_clicked)
 	# HUD ancorada antes do enquadramento, para `measure_hud_bands()` medi-la.
 	if top_bar != null:
@@ -114,14 +151,19 @@ func _ready() -> void:
 	begin_match(_modo())
 
 
+func _lateral() -> bool:
+	return size.x > size.y and size.x - size.y >= 220.0
+
+
 func _layout_actions() -> void:
-	var lateral := size.x > size.y and size.x - size.y >= 220.0
+	var lateral := _lateral()
 	rodape.vertical = lateral
 	rodape.set_anchors_preset(Control.PRESET_CENTER_RIGHT if lateral else Control.PRESET_BOTTOM_WIDE)
 	rodape.offset_left = -204.0 if lateral else 24.0
 	rodape.offset_right = -12.0 if lateral else -24.0
 	rodape.offset_top = -132.0 if lateral else -100.0
 	rodape.offset_bottom = 256.0 if lateral else -12.0
+	_sync_bandeja()
 	_schedule_refit()
 
 
@@ -173,6 +215,8 @@ func _start_new_game() -> void:
 	_lances_locais = 0
 	_perdi_peca = false
 	_fatos.clear()
+	capturadas.clear()
+	board_3d.limpar_ameaca()
 	if promo_modal != null:
 		promo_modal.hide()
 	if picker != null:
@@ -193,6 +237,10 @@ func _start_new_game() -> void:
 	estado = ChessRules.new_game()
 	_orientar()
 	_sync_pieces()
+	for idx: int in pieces_3d:
+		pieces_3d[idx].assentar(0.012 * ((idx & 7) + absi((idx >> 3) * 2 - 7)))
+	assento.winner = false
+	assento.play(Gesto.REST)
 	is_player_turn = _vez_e_local()
 	_pintar_nivel()
 	_pintar_status()
@@ -270,41 +318,125 @@ func _orientar() -> void:
 	var giro := PI if ((em_rede or vs_ai) and _meu() == ChessRules.BLACK) else 0.0
 	board_3d.rotation.y = giro
 	pieces_root.rotation.y = giro
-	for old in coordinates.get_children():
-		old.queue_free()
-	var borda := 4.0 * board_3d.cell_size + Tokens3D.BOARD_FRAME_WIDTH * 0.5
-	for i in 8:
-		var casa := board_3d.get_cell_position_3d(i, i)
-		var n := 7 - i if giro != 0.0 else i
-		_coordenada("abcdefgh"[n], Vector3(casa.x, 0.04, borda))
-		_coordenada(str(8 - n), Vector3(-borda, 0.04, casa.z))
+	board_3d.gravar_coordenadas(giro != 0.0)
 	_setup_targets()
 
 
-func _coordenada(texto: String, pos: Vector3) -> void:
-	var label := Label3D.new()
-	label.text = texto
-	label.font_size = 48
-	label.pixel_size = 0.0043
-	label.modulate = Color("#ffe4ac")
-	label.outline_size = 6
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.position = pos
-	coordinates.add_child(label)
-
-
 func _enquadrar() -> void:
-	fit_table(board_3d.content_size(), Vector3.ZERO, -1.0 if classic_view else 60.0)
+	var mesa := board_3d.content_size()
+	var tela := get_viewport_rect().size
+	if tela.x > tela.y:
+		# Deitado, as letras da borda de baixo encostavam no fim da tela.
+		mesa.y *= 1.06
+	fit_table(mesa, Vector3.ZERO, INCLINACAO_2D if classic_view else INCLINACAO_3D)
+
+
+## O tampo desce a espessura do tabuleiro, que passa a ter lateral e sombra, e
+## o verniz das pecas reflete as luzes do salao em vez do ceu cinza da mesa.
+func _montar_salao() -> void:
+	_use_theme_room()
+	# Bordo tingido de escuro: o veio da nogueira disputa a vista com as casas.
+	room.set_surface(MaterialFactory3D.get_wood_maple().albedo_texture, TAMPO, 1.7)
+	env_3d.table_felt.position.y -= Tokens3D.BOARD_SLAB_THICKNESS
+	var pintura := ShaderMaterial.new()
+	pintura.shader = REFLEXO
+	var ceu := Sky.new()
+	ceu.radiance_size = Sky.RADIANCE_SIZE_128
+	ceu.process_mode = Sky.PROCESS_MODE_QUALITY
+	ceu.sky_material = pintura
+	var ambiente := env_3d.world_env.environment
+	ambiente.sky = ceu
+	ambiente.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	ambiente.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	assento.name = "Adversario"
+	assento.set_meta("allow_overlay", true)
+	assento.hide()
+	room.add_child(assento)
+
+
+## So a maquina tem retrato: em rede e na mesa compartilhada quem joga e gente.
+func _tem_assento() -> bool:
+	return vs_ai and not em_rede
+
+
+## Quanto o tabuleiro ocupa acima e abaixo do proprio centro, em pixels, quando
+## a largura da tela manda. E a conta do CameraRig3D para as duas bordas.
+func _projecao(tela: Vector2) -> Vector2:
+	var inclinacao := deg_to_rad(INCLINACAO_2D if classic_view else INCLINACAO_3D)
+	var meio := board_3d.content_size().x * 0.5 * Tokens3D.CAM_MARGIN
+	var vertical := tan(deg_to_rad(Tokens3D.CAM_FOV) * 0.5)
+	var perto := meio / (vertical * tela.x / tela.y)
+	var longe := perto + 2.0 * meio * cos(inclinacao)
+	return Vector2(1.0 / longe, 1.0 / perto) * meio * sin(inclinacao) / vertical * tela.y * 0.5
+
+
+## Em retrato a largura limita o tabuleiro e sobra altura. A sobra vira lugar
+## para o adversario em cima e para a fila das capturadas embaixo, sempre sem
+## encolher a mesa: o que nao couber fica de fora.
+func measure_hud_bands() -> Vector2:
+	var bandas := super()
+	var tela := get_viewport_rect().size
+	if _lateral() or tela.y <= 0.0:
+		return bandas
+	var mesa := _projecao(tela)
+	var sobra := tela.y - bandas.x - bandas.y - mesa.y * 2.0
+	if sobra <= 0.0:
+		return bandas
+	bandas.y += minf(FILA_PX, sobra * 0.5)
+	var fundo := tela.y - bandas.y
+	var centro := clampf(bandas.x + ASSENTO_MAX + mesa.x, (bandas.x + fundo) * 0.5, fundo - mesa.y)
+	return Vector2(centro * 2.0 - fundo, bandas.y)
+
+
+func _apply_fit() -> void:
+	super()
+	_acomodar()
+
+
+## Senta o adversario na borda distante da mesa, entre a placa e as pecas.
+func _acomodar() -> void:
+	if room == null or env_3d == null or not is_inside_tree():
+		return
+	var camera := env_3d.camera
+	var meia := board_3d.content_size().x * 0.5
+	var topo := _game_header_end() + 14.0
+	var altura := 0.0
+	var centro := size.x * 0.5
+	var pe := camera.unproject_position(Vector3(0.0, 0.0, -meia)).y - 34.0
+	if _lateral():
+		var livre := camera.unproject_position(Vector3(-meia, 0.0, meia)).x - 40.0
+		altura = minf(livre + 40.0, ASSENTO_MAX)
+		centro = livre * 0.5 + 12.0
+		pe = topo + altura
+	else:
+		altura = minf(pe - topo, ASSENTO_MAX)
+	assento.visible = _tem_assento() and altura >= ASSENTO_MIN
+	if assento.visible:
+		assento.size = Vector2(altura - TableSeat.PLATE * 0.62, altura)
+		assento.position = Vector2(centro - assento.size.x * 0.5, pe - altura)
+	# A borda de latao passa atras da placa do adversario.
+	var area := get_mobile_hud_metrics().content_rect
+	var borda := pe - TableSeat.PLATE * 0.7 if assento.visible else pe - 24.0
+	room.room_share = clampf((borda - area.position.y) / maxf(area.size.y, 1.0) / 0.9, 0.12, 0.36)
+
+
+func _pintar_assento() -> void:
+	var persona := clampi(ai_level / 3, 0, 3) + 1
+	assento.persona = persona as TableSeat.Persona
+	assento.title = ELENCO[persona]
+	assento.caption = tr(DifficultyManager.tier_name(ai_level))
 
 
 func _trocar_vista() -> void:
 	if _drag_piece != null or not _promo_pendente.is_empty():
 		return
 	classic_view = not classic_view
+	SaveManager.set_setting(VISTA_2D, classic_view)
 	btn_view.text = "3D" if classic_view else "2D"
 	for idx in pieces_3d:
 		pieces_3d[idx].queue_free()
 		pieces_3d[idx] = _criar_peca(idx, estado.b[idx])
+	_sync_bandeja()
 	_enquadrar()
 	if selected >= 0:
 		_mostrar_selecao()
@@ -327,21 +459,51 @@ func _sync_pieces() -> void:
 	for idx in 64:
 		if b[idx] != 0:
 			pieces_3d[idx] = _criar_peca(idx, b[idx])
+	_sync_bandeja()
 	board_3d.clear_states()
 	_marcar_xeque()
 
 
-func _criar_peca(idx: int, peca: int) -> Token3D:
-	var tok := ChessPieces3D.criar(absi(peca), signi(peca))
+func _criar_peca(idx: int, peca: int) -> Peca:
+	var tok: Peca = ChessPieces3D.criar(absi(peca), signi(peca))
 	tok.position = _cell_pos(idx)
+	# A mesa gira para as pretas; a peca continua de frente para quem joga.
+	tok.rotation.y = -pieces_root.rotation.y
 	pieces_root.add_child(tok)
 	ChessPieces3D.vestir(tok, absi(peca), classic_view)
 	return tok
 
 
+## Refaz a fila das capturadas de uma vez: lance desfeito, vista ou tela nova.
+func _sync_bandeja() -> void:
+	for velha in bandeja.get_children():
+		velha.queue_free()
+	var contagem := {ChessRules.WHITE: 0, ChessRules.BLACK: 0}
+	for peca in capturadas:
+		var tok: Peca = ChessPieces3D.criar(absi(peca), signi(peca))
+		tok.position = _vaga(signi(peca), contagem[signi(peca)])
+		tok.scale = Vector3.ONE * FILA_ESCALA
+		bandeja.add_child(tok)
+		ChessPieces3D.vestir(tok, absi(peca), classic_view)
+		contagem[signi(peca)] += 1
+
+
+## Lugar da n-esima peca capturada de um lado: diante de quem a capturou. Deitada
+## a tela sobra nas laterais, e a fila sobe rente ao tabuleiro.
+func _vaga(lado: int, n: int) -> Vector3:
+	var meia := board_3d.content_size().x * 0.5
+	var fora := meia + 0.30
+	var corre := meia - 0.26 - n * FILA_PASSO
+	var embaixo := ChessRules.WHITE if is_zero_approx(board_3d.rotation.y) else ChessRules.BLACK
+	var sinal := 1.0 if lado != embaixo else -1.0
+	var chao := -Tokens3D.BOARD_SLAB_THICKNESS
+	if _lateral():
+		return Vector3(fora * sinal, chao, corre * sinal)
+	return Vector3(-corre, chao, fora * sinal)
+
+
 ## O rei em xeque fica marcado em vermelho enquanto o xeque durar.
 func _marcar_xeque() -> void:
-	picker.queue_redraw()
 	if not ChessRules.is_in_check(estado):
 		return
 	var k := ChessRules.king_square(estado["b"], int(estado["turn"]))
@@ -364,6 +526,9 @@ func _update_score() -> void:
 
 
 func _pintar_nivel() -> void:
+	_pintar_assento()
+	# A placa do adversario ja diz o nivel, e o placar ja diz que sao dois.
+	shell.level_label.visible = em_rede
 	if em_rede:
 		shell.set_level(tr("NET_MODE_LABEL") % net_opponent_name())
 	elif not vs_ai:
@@ -375,6 +540,7 @@ func _pintar_nivel() -> void:
 
 func _pintar_status() -> void:
 	_aviso.stop()
+	assento.active = _pensando
 	var texto := ""
 	if em_rede:
 		texto = tr("NET_YOUR_TURN") if is_player_turn else tr("NET_THEIR_TURN") % net_opponent_name()
@@ -402,10 +568,9 @@ func _pintar_status() -> void:
 func _setup_picker() -> void:
 	var chess_picker := ChessPicker.new()
 	chess_picker.board = board_3d
+	chess_picker.body_at = _corpo_sob
 	picker = chess_picker
 	add_child(picker)
-	picker.draw.connect(_draw_marks)
-	env_3d.framing_changed.connect(func(_size: Vector2): picker.queue_redraw())
 	picker.attach(env_3d, Tokens3D.TILE_THICKNESS)
 	_setup_targets()
 	picker.target_tapped.connect(func(id: Variant) -> void:
@@ -416,40 +581,34 @@ func _setup_picker() -> void:
 	picker.drag_ended.connect(_on_peca_solta)
 
 
-func _draw_marks() -> void:
-	for idx in 64:
-		var state := board_3d.state_of(idx >> 3, idx & 7)
-		if state == Board3D.CellState.NORMAL:
+## De pe, a peca cobre a casa de tras: o dedo na cabeca do rei cai na casa da
+## frente. Vale o corpo tocado, salvo quando a casa sob o dedo ja e um destino
+## ou outra peca da vez.
+func _corpo_sob(ponto: Vector2, casa: int) -> int:
+	if classic_view or estado.is_empty():
+		return -1
+	var b: PackedInt32Array = estado["b"]
+	var vez := int(estado["turn"])
+	if casa >= 0 and signi(b[casa]) == vez:
+		return -1
+	for vm in valid_moves:
+		if int(vm["to"]) == casa:
+			return -1
+	var camera := env_3d.camera
+	var melhor := -1
+	var menor := INF
+	for idx: int in pieces_3d:
+		if signi(b[idx]) != vez:
 			continue
-		var pos := _cell_pos(idx)
-		var center := env_3d.camera.unproject_position(board_3d.to_global(pos))
-		var ink := Color("#102532")
-		var color := Color("#ffdf56")
-		if state == Board3D.CellState.INVALID:
-			color = Color("#ff534b")
-		elif state == Board3D.CellState.VALID:
-			color = Color("#65ffd6")
-			if not pieces_3d.has(idx):
-				var edge := pos + Vector3.RIGHT * board_3d.cell_size
-				var radius := center.distance_to(env_3d.camera.unproject_position(board_3d.to_global(edge))) * 0.14
-				picker.draw_circle(center, radius, ink, true, -1, true)
-				picker.draw_circle(center, radius * 0.65, color, true, -1, true)
-				continue
-		var corners := PackedVector2Array()
-		for dir in [Vector3(-1,0,-1), Vector3(1,0,-1), Vector3(1,0,1), Vector3(-1,0,1)]:
-			var corner: Vector3 = pos + dir * board_3d.cell_size * 0.43
-			corners.append(env_3d.camera.unproject_position(board_3d.to_global(corner)))
-		for i in 4:
-			var a := corners[i]
-			var b := corners[(i + 1) % 4]
-			if state == Board3D.CellState.LAST_MOVE:
-				picker.draw_dashed_line(a, b, ink, 4, 6)
-				picker.draw_dashed_line(a, b, Color.WHITE, 2, 6)
-			else:
-				for point in [b, corners[i - 1]]:
-					var end := a.lerp(point, 0.3)
-					picker.draw_line(a, end, ink, 6, true)
-					picker.draw_line(a, end, color, 3, true)
+		var pe := board_3d.to_global(_cell_pos(idx))
+		var baixo := camera.unproject_position(pe)
+		var alto := camera.unproject_position(pe + Vector3.UP * ChessPieces3D.ALTURA[absi(b[idx])])
+		var raio := baixo.distance_to(camera.unproject_position(pe + Vector3.RIGHT * board_3d.cell_size)) * 0.32
+		var d := ponto.distance_to(Geometry2D.get_closest_point_to_segment(ponto, baixo, alto))
+		if d < raio and d < menor:
+			menor = d
+			melhor = idx
+	return melhor
 
 
 func _setup_targets() -> void:
@@ -543,9 +702,10 @@ func _on_peca_pega(id: Variant) -> void:
 	tok.set_lift(Tokens3D.LIFT_DRAG)
 
 
-func _on_peca_movida(_from_id: Variant, _over: Variant, world: Vector3) -> void:
+func _on_peca_movida(_from_id: Variant, over: Variant, world: Vector3) -> void:
 	if _drag_piece == null or world == Vector3.INF:
 		return
+	board_3d.alvo = int(over) if over != null else -1
 	# Acompanha o dedo sem tween: tween aqui atrasaria a peca em relacao ao
 	# ponto tocado, e o gesto pareceria emperrado.
 	var local: Vector3 = pieces_root.to_local(world)
@@ -557,6 +717,7 @@ func _on_peca_solta(_from_id: Variant, to: Variant) -> void:
 	var origem := _drag_from
 	_drag_piece = null
 	_drag_from = -1
+	board_3d.alvo = -1
 	if tok == null:
 		return
 	tok.set_lift(0.0)
@@ -591,7 +752,7 @@ func _jogar_humano(m: Dictionary) -> void:
 func _confirmar_humano(m: Dictionary) -> void:
 	if vs_ai and not em_rede:
 		_historico.append({"estado": estado, "moves": moves.size(),
-			"perdi": _perdi_peca, "fatos": _fatos.duplicate()})
+			"perdi": _perdi_peca, "fatos": _fatos.duplicate(), "capturadas": capturadas.size()})
 	if em_rede:
 		net_send({"from": int(m["from"]), "to": int(m["to"]), "promo": ChessRules.promo_letter(int(m["promo"]))})
 	_aplicar(m)
@@ -614,34 +775,31 @@ func _aplicar(m: Dictionary) -> void:
 	elif b[to] != 0:
 		comida = to
 	if comida >= 0:
-		var vitima: Token3D = pieces_3d.get(comida)
-		if vitima != null:
-			vitima.vanish()
+		_recolher(pieces_3d.get(comida), b[comida])
 		pieces_3d.erase(comida)
 		if (em_rede or vs_ai) and -side == _meu():
 			_perdi_peca = true
 
-	var tok: Token3D = pieces_3d.get(from)
+	var tok: Peca = pieces_3d.get(from)
 	pieces_3d.erase(from)
+	board_3d.limpar_ameaca()
 	if tok != null:
 		pieces_3d[to] = tok
-		tok.select(false)
 		# O cavalo salta por cima; a captura tambem chega por cima da vitima.
-		if absi(b[from]) == ChessRules.KNIGHT or comida >= 0:
-			tok.jump_to(_cell_pos(to), Tokens3D.ARC_LONG if comida >= 0 else Tokens3D.ARC_SHORT)
-		else:
-			tok.slide_to(_cell_pos(to))
+		var altura := 0.80 if absi(b[from]) == ChessRules.KNIGHT else (0.45 if comida >= 0 else 0.20)
+		tok.viajar(_cell_pos(to), altura, Peca.DURACAO, _pousou.bind(comida >= 0, moves.size() + 1))
 
 	if bool(m["castle"]):
 		var linha := to & ~7
 		var lado_rei := (to & 7) == 6
 		var torre_de := linha + 7 if lado_rei else linha
 		var torre_para := linha + 5 if lado_rei else linha + 3
-		var torre: Token3D = pieces_3d.get(torre_de)
+		var torre: Peca = pieces_3d.get(torre_de)
 		pieces_3d.erase(torre_de)
 		if torre != null:
 			pieces_3d[torre_para] = torre
-			torre.slide_to(_cell_pos(torre_para))
+			# A torre passa por cima do rei, como na mesa de verdade.
+			torre.viajar(_cell_pos(torre_para), 1.2, Peca.DURACAO + 0.12)
 
 	estado = ChessRules.apply_move(estado, m)
 	moves.append(ChessRules.san(_estado_anterior, m, estado))
@@ -667,18 +825,47 @@ func _aplicar(m: Dictionary) -> void:
 	board_3d.set_cells_state([_cell(from), _cell(to)], Board3D.CellState.LAST_MOVE)
 	_marcar_xeque()
 	_baixar_pecas()
+	if _tem_assento() and local and (ChessRules.is_in_check(estado) or (comida >= 0 and absi(b[comida]) >= ChessRules.ROOK)):
+		assento.play(Gesto.DRAW, 0.3)
+	_update_score()
+
+
+## A vitima sai para a fila de quem a capturou enquanto a outra chega.
+func _recolher(tok: Peca, peca: int) -> void:
+	var n := 0
+	for outra in capturadas:
+		if signi(outra) == signi(peca):
+			n += 1
+	capturadas.append(peca)
+	if tok != null:
+		tok.reparent(bandeja)
+		tok.recolher(_vaga(signi(peca), n), FILA_ESCALA)
+
+
+## A peca tocou a casa. `lance` e o numero do lance que a trouxe: se a posicao
+## ja andou, o xeque anunciado seria o de outra jogada.
+func _pousou(captura: bool, lance: int) -> void:
 	if AudioManager:
-		if comida >= 0:
+		if captura:
 			AudioManager.play_capture()
 		else:
 			AudioManager.play_piece_place()
-	_update_score()
+	if lance != moves.size() or game_over or not ChessRules.is_in_check(estado):
+		return
+	var turno := int(estado["turn"])
+	var rei := ChessRules.king_square(estado["b"], turno)
+	for m in ChessRules.pseudo_moves(estado["b"], -turno, 0, -1):
+		if ChessRules.move_to(m) == rei:
+			board_3d.mostrar_ameaca(ChessRules.move_from(m), rei)
+			break
+	if pieces_3d.has(rei):
+		pieces_3d[rei].reject()
 
 
 ## A peca promovida aparece quando o peao chega a casa, nao antes.
 func _promover_visual(casa: int, peca: int) -> void:
 	var tw := create_tween()
-	tw.tween_interval(maxf(Quality3D.duration(Tokens3D.DUR_NORMAL), 0.001))
+	tw.tween_interval(maxf(Quality3D.duration(Peca.DURACAO), 0.001))
 	tw.tween_callback(_trocar_peca.bind(casa, peca))
 
 
@@ -692,6 +879,7 @@ func _trocar_peca(casa: int, peca: int) -> void:
 	if velha != null:
 		velha.queue_free()
 	pieces_3d[casa] = _criar_peca(casa, peca)
+	pieces_3d[casa].nascer()
 	if AudioManager:
 		AudioManager.play_card_match()
 
@@ -725,6 +913,7 @@ func _resposta_ia(m: int, geracao: int) -> void:
 	_pensando = false
 	btn_undo.disabled = _historico.is_empty()
 	if m >= 0:
+		assento.play(Gesto.CHECK)
 		_aplicar(ChessRules.decode(m, estado["b"]))
 	_depois_do_lance()
 	if ai_level == 10 and not game_over and is_player_turn and vs_ai and not em_rede:
@@ -743,6 +932,9 @@ func _desfazer() -> void:
 	moves.resize(alvo.moves)
 	_perdi_peca = alvo.perdi
 	_fatos = alvo.fatos
+	capturadas.resize(alvo.capturadas)
+	board_3d.limpar_ameaca()
+	assento.play(Gesto.REST)
 	btn_moves.disabled = moves.is_empty()
 	btn_undo.disabled = _historico.is_empty()
 	picker.cancel_drag()
@@ -803,12 +995,22 @@ func _montar_promocao() -> void:
 	veu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veu.mouse_filter = Control.MOUSE_FILTER_STOP
 	promo_modal.add_child(veu)
-	var cartao := UIKit.cartao()
+	var cartao := PanelContainer.new()
+	var placa := TableStyle.plate(Color("1d1317"))
+	placa.set_content_margin_all(20)
+	cartao.add_theme_stylebox_override("panel", placa)
 	cartao.set_anchors_preset(Control.PRESET_CENTER)
 	cartao.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	cartao.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var caixa := UIKit.vbox(12)
-	caixa.add_child(UIKit.rotulo(tr("XADREZ_PROMOTE_TITLE"), UIKit.FONTE_SECAO, UIKit.OURO))
+	var caixa := UIKit.vbox(16)
+	var titulo := UIKit.rotulo(tr("XADREZ_PROMOTE_TITLE"), UIKit.FONTE_SECAO, TableStyle.GOLD)
+	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caixa.add_child(titulo)
+	var grade := GridContainer.new()
+	grade.columns = 2
+	grade.add_theme_constant_override("h_separation", 12)
+	grade.add_theme_constant_override("v_separation", 12)
+	caixa.add_child(grade)
 	var opcoes := [
 		[ChessRules.QUEEN, "XADREZ_PROMO_QUEEN"],
 		[ChessRules.ROOK, "XADREZ_PROMO_ROOK"],
@@ -816,14 +1018,44 @@ func _montar_promocao() -> void:
 		[ChessRules.KNIGHT, "XADREZ_PROMO_KNIGHT"],
 	]
 	for par in opcoes:
-		var botao := UIKit.botao(tr(par[1]), UIKit.FONTE_SECAO)
-		botao.custom_minimum_size = Vector2(320.0, UIKit.TOQUE_MIN)
+		var botao := UIKit.botao(tr(par[1]))
+		TableStyle.style_button(botao)
+		botao.custom_minimum_size = Vector2(232.0, 176.0)
 		botao.focus_mode = Control.FOCUS_NONE
+		botao.icon = _retrato(par[0])
+		botao.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		botao.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		UIKit.conectar_toque(botao, _on_promo_escolhida.bind(int(par[0])))
-		caixa.add_child(botao)
+		grade.add_child(botao)
 	cartao.add_child(caixa)
 	promo_modal.add_child(cartao)
 	add_child(promo_modal)
+
+
+## Fotografa a peca de verdade para o botao, em vez de um simbolo de fonte.
+func _retrato(tipo: int) -> ViewportTexture:
+	var palco := SubViewport.new()
+	palco.size = Vector2i(120, 120)
+	palco.own_world_3d = true
+	palco.transparent_bg = true
+	palco.msaa_3d = Viewport.MSAA_4X
+	palco.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var peca := MeshInstance3D.new()
+	peca.mesh = ChessPieces3D.malha(tipo)
+	peca.material_override = ChessPieces3D.material(true)
+	palco.add_child(peca)
+	var luz := DirectionalLight3D.new()
+	luz.rotation_degrees = Vector3(-42.0, -40.0, 0.0)
+	luz.light_color = Color(1.0, 0.91, 0.78)
+	luz.light_energy = 1.5
+	palco.add_child(luz)
+	var camera := Camera3D.new()
+	camera.fov = 24.0
+	palco.add_child(camera)
+	var meio: float = ChessPieces3D.ALTURA[tipo] * 0.5
+	camera.look_at_from_position(Vector3(0.0, meio + 1.3, 2.9), Vector3(0.0, meio, 0.0))
+	promo_modal.add_child(palco)
+	return palco.get_texture()
 
 
 func _abrir_promocao() -> void:
@@ -863,6 +1095,29 @@ func _motivo(resultado: int) -> String:
 			return ""
 
 
+## O rei vencido deita para o lado mais livre, de preferencia para fora da mesa.
+func _tombar_rei(lado: int) -> void:
+	var casa := ChessRules.king_square(estado["b"], lado)
+	var tok: Peca = pieces_3d.get(casa)
+	if tok == null or classic_view:
+		return
+	var melhor := Vector2i(0, 1)
+	var menor := INF
+	for passo: Vector2i in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0),
+			Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+		var custo := 0.0
+		for n in [1, 2]:
+			var c: Vector2i = _cell(casa) + passo * n
+			if board_3d.is_valid_cell(c.x, c.y) and pieces_3d.has(c.x * 8 + c.y):
+				custo += 3.0 - n
+		if custo < menor:
+			menor = custo
+			melhor = passo
+	# O token desfaz o giro da mesa; a direcao tem de passar por ele.
+	tok.tombar(pieces_root.basis * Vector3(melhor.y, 0.0, melhor.x), Peca.DURACAO)
+	env_3d.focus_on(tok.global_position)
+
+
 func _terminar(resultado: int) -> void:
 	shell.timer.stop()
 	panel.hide()
@@ -872,6 +1127,10 @@ func _terminar(resultado: int) -> void:
 	var vencedor := 0
 	if resultado == ChessRules.Result.CHECKMATE:
 		vencedor = -int(estado["turn"])
+		_tombar_rei(-vencedor)
+	if _tem_assento():
+		assento.active = false
+		assento.react(0 if vencedor == 0 else (-1 if vencedor == _meu() else 1), 0.5)
 	var motivo := _motivo(resultado)
 	var flags: Array = _fatos.keys()
 	if resultado == ChessRules.Result.STALEMATE:

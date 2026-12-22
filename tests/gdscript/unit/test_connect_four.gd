@@ -60,6 +60,114 @@ func test_alvos_coincidem_com_as_colunas() -> void:
 		assert_eq(alvo.size, Vector2(jogo.CELL_SIZE, ROWS * jogo.CELL_SIZE))
 
 
+## A cena numa tela do tamanho pedido, para medir o enquadramento e o toque.
+func _na_tela(tamanho: Vector2i) -> Node:
+	var tela := SubViewport.new()
+	tela.size = tamanho
+	tela.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child_autofree(tela)
+	var jogo: Node = GameScene.instantiate()
+	tela.add_child(jogo)
+	await wait_process_frames(4)
+	return jogo
+
+
+func _retangulo(no: Control, area: Rect2) -> Rect2:
+	return no.get_global_transform() * area
+
+
+func test_painel_ocupa_a_tela_e_nao_cobre_o_adversario() -> void:
+	for tamanho in [Vector2i(720, 1280), Vector2i(720, 1600), Vector2i(720, 960), Vector2i(960, 1280), Vector2i(1280, 720)]:
+		var jogo := await _na_tela(tamanho)
+		var util: Rect2 = jogo.get_mobile_hud_metrics().content_rect
+		var painel := _retangulo(jogo.get_node("BoardArea"), ConnectFourLayout.RACK)
+		assert_true(util.grow(1.0).encloses(painel), "%s: painel %s cabe em %s" % [tamanho, painel, util])
+		if tamanho.x < tamanho.y:
+			assert_gt(painel.size.x, util.size.x * 0.96, "%s: usa a largura" % tamanho)
+		else:
+			assert_gt(painel.size.y, util.size.y * 0.90, "%s: usa a altura" % tamanho)
+		var rival: Control = jogo.get_node("Rival")
+		assert_false(rival.get_global_rect().grow(-1.0).intersects(painel),
+			"%s: o adversário fica fora do painel" % tamanho)
+		assert_gt(rival.size.y, 120.0, "%s: o adversário aparece" % tamanho)
+		var placa: Rect2 = jogo.get_node("StatusCard").get_global_rect()
+		assert_false(placa.intersects(painel), "%s: a placa %s não cobre o painel %s" % [tamanho, placa, painel])
+		assert_true(Rect2(Vector2.ZERO, tamanho).encloses(placa), "%s: a placa %s cabe na tela" % [tamanho, placa])
+
+
+func test_ficha_erguida_mostra_de_quem_e_a_vez() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	jogo._on_top_bar_mode_pressed(false)
+	assert_true(jogo._held.visible, "a ficha espera sobre o painel")
+	assert_eq(jogo._held.player, 1)
+	jogo._on_col_pressed(2)
+	assert_false(jogo._held.visible, "a ficha que cai é a mesma que estava erguida")
+	await wait_until(func(): return not jogo.is_animating, 2.0)
+	assert_true(jogo._held.visible)
+	assert_eq(jogo._held.player, 2, "agora é a do outro lado")
+
+
+func _ponteiro(jogo: Node, ponto: Vector2, evento: InputEventMouse, mascara: int) -> void:
+	evento.position = jogo.get_node("BoardArea").get_global_transform() * ponto
+	evento.global_position = evento.position
+	evento.button_mask = mascara
+	jogo.get_viewport().push_input(evento, true)
+
+
+func _arrastar(jogo: Node, de: Vector2, para: Vector2) -> void:
+	var aperta := InputEventMouseButton.new()
+	aperta.button_index = MOUSE_BUTTON_LEFT
+	aperta.pressed = true
+	_ponteiro(jogo, de, aperta, MOUSE_BUTTON_MASK_LEFT)
+	_ponteiro(jogo, para, InputEventMouseMotion.new(), MOUSE_BUTTON_MASK_LEFT)
+	var solta := InputEventMouseButton.new()
+	solta.button_index = MOUSE_BUTTON_LEFT
+	_ponteiro(jogo, para, solta, 0)
+
+
+func test_arrastar_solta_a_ficha_na_coluna_sob_o_dedo() -> void:
+	var jogo := await _na_tela(Vector2i(720, 1280))
+	jogo._on_top_bar_mode_pressed(false)
+	await wait_process_frames(2)
+	_arrastar(jogo, ConnectFourLayout.cell_center(2, 1), ConnectFourLayout.cell_center(3, 5))
+	assert_eq(jogo.board.get_cell(ROWS - 1, 5), 1, "cai onde o dedo soltou")
+	assert_eq(jogo.board.get_cell(ROWS - 1, 1), 0, "e não onde ele desceu")
+	assert_eq(jogo.piece_instances.size(), 1, "uma jogada só")
+
+
+func test_arrastar_para_fora_do_painel_desiste() -> void:
+	var jogo := await _na_tela(Vector2i(720, 1280))
+	jogo._on_top_bar_mode_pressed(false)
+	await wait_process_frames(2)
+	_arrastar(jogo, ConnectFourLayout.cell_center(2, 1), Vector2(200, 900))
+	assert_eq(jogo.piece_instances.size(), 0)
+	assert_false(jogo._ghost.visible, "a marca da casa de destino some")
+
+
+func test_a_faixa_acima_do_painel_tambem_joga() -> void:
+	var jogo := await _na_tela(Vector2i(720, 1280))
+	jogo._on_top_bar_mode_pressed(false)
+	await wait_process_frames(2)
+	_arrastar(jogo, Vector2(3.5 * jogo.CELL_SIZE, -60), Vector2(0.5 * jogo.CELL_SIZE, -60))
+	assert_eq(jogo.board.get_cell(ROWS - 1, 0), 1)
+
+
+func test_resultado_deixa_a_linha_vencedora_a_vista() -> void:
+	var jogo := await _na_tela(Vector2i(720, 1280))
+	jogo._on_top_bar_mode_pressed(false)
+	for i in 6:
+		RulesScript.drop_piece(jogo.board, i % 3, 1 if i < 3 else 2)
+	jogo._make_move(3, 1)
+	await wait_until(func(): return jogo.win_modal.visible, 4.0)
+	await wait_process_frames(3)
+	assert_eq(jogo.marks._cells.size(), 4, "a linha fica marcada")
+	var painel := _retangulo(jogo.get_node("BoardArea"), Rect2(0, 0, COLS * jogo.CELL_SIZE, ROWS * jogo.CELL_SIZE))
+	assert_false(jogo.get_node("WinModal/Panel").get_global_rect().intersects(painel),
+		"o resultado não cobre as casas")
+	jogo.restart_game()
+	assert_eq(jogo.marks._cells.size(), 0, "a rodada nova apaga a marca")
+
+
 func test_catalogo_marca_quatro_em_linha_como_2_jogadores() -> void:
 	var definicao := GameCatalog.find_by_id("quatro_em_linha")
 	assert_not_null(definicao, "quatro em linha existe no catalogo")

@@ -91,6 +91,7 @@ func _registrar_contadores(game_id: String, venceu: bool, empatou: bool) -> void
 	PlayerProfile.increment_stat("total_matches")
 	PlayerProfile.increment_stat("matches_today")
 	PlayerProfile.record_match(game_id, venceu)
+	PlayerProfile.remember_match(game_id, "win" if venceu else ("draw" if empatou else "loss"))
 
 	if venceu:
 		PlayerProfile.increment_stat("total_wins")
@@ -127,7 +128,7 @@ func _registrar_flags(game_id: String, result: Dictionary, venceu: bool) -> void
 
 	if str(result.get("mode", "")) == "pass_play":
 		PlayerProfile.set_flag("pass_play")
-	if game_id == "poker" and str(result.get("hand", "")).to_lower().contains("royal"):
+	if game_id in ["poker", "video_poker"] and str(result.get("hand", "")).to_lower().contains("royal"):
 		PlayerProfile.set_flag("royal_flush")
 
 

@@ -1192,3 +1192,34 @@ func test_tier4_rapid_level_transitions_and_reset_isolation() -> void:
 		assert_false(game.is_transitioning)
 		assert_not_null(game.num_board.model)
 		assert_eq(game.num_board.model.player_path.size(), 1)
+
+
+func test_toque_na_prancha_acerta_a_casa_desenhada() -> void:
+	var game: NumberPathGame = preload("res://games/caminho_numerico/NumberPathGame.tscn").instantiate()
+	add_child_autofree(game)
+	for extent in [Vector2i(3, 3), Vector2i(5, 4), Vector2i(7, 7)]:
+		game.num_board.setup_puzzle(extent.x, extent.y, {"width": extent.x, "height": extent.y,
+			"clues": {Vector2i.ZERO: 1, extent - Vector2i.ONE: 2}})
+		await wait_process_frames(3)
+		for y in extent.y:
+			for x in extent.x:
+				var cell := Vector2i(x, y)
+				assert_eq(game.num_board._pos_to_cell(game.num_board._get_cell_center_pos(cell)), cell)
+
+
+func test_cordao_acompanha_o_caminho_e_recolhe_ao_desfazer() -> void:
+	var game: NumberPathGame = preload("res://games/caminho_numerico/NumberPathGame.tscn").instantiate()
+	add_child_autofree(game)
+	game.num_board.setup_puzzle(3, 3, {"width": 3, "height": 3, "clues": {Vector2i.ZERO: 1, Vector2i(2, 2): 2}})
+	var model := game.num_board.model
+	for cell in [Vector2i(1, 0), Vector2i(2, 0), Vector2i(2, 1)]:
+		model.extend_to(cell)
+	for i in 60:
+		game.table._process(0.05)
+	assert_eq(game.table._passed, 4, "O cordão chega à última casa")
+	model.truncate_to(Vector2i(1, 0))
+	model.extend_to(Vector2i(1, 1))
+	for i in 60:
+		game.table._process(0.05)
+	assert_eq(game.table._cells, model.player_path, "O traçado termina igual ao modelo")
+	assert_eq(game.table._passed, 3)

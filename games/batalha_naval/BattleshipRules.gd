@@ -78,6 +78,41 @@ static func can_place(grid: Grid2D, cells: Array) -> bool:
 	return true
 
 
+## A frota como viaja para o outro aparelho: a primeira casa de cada navio e se
+## ele esta em pe, na ordem de `SHIP_DEFS`.
+static func fleet_to_wire(fleet: Array) -> Array:
+	var out: Array = []
+	for def in SHIP_DEFS:
+		for ship in fleet:
+			if ship["name"] == def["name"]:
+				var cells: Array = ship["cells"]
+				out.append([cells[0], cells[0].x != cells[1].x])
+	return out
+
+
+## Monta em `grid` a frota que chegou de outro aparelho. Vazia quando ela nao
+## obedece as regras do posicionamento: navio faltando, fora do mapa ou em cima
+## de outro.
+static func fleet_from_wire(raw: Variant, grid: Grid2D) -> Array:
+	grid.fill(0)
+	if not raw is Array or raw.size() != SHIP_DEFS.size():
+		return []
+	var fleet: Array = []
+	for i in SHIP_DEFS.size():
+		var entry: Variant = raw[i]
+		if not entry is Array or entry.size() != 2 or not entry[0] is Vector2i or not entry[1] is bool:
+			return []
+		var size: int = SHIP_DEFS[i]["size"]
+		var bow: Vector2i = entry[0]
+		var cells := cells_for(bow.x, bow.y, size, entry[1])
+		if not can_place(grid, cells):
+			return []
+		for cell in cells:
+			grid.set_cell_pos(cell, 1)
+		fleet.append({"name": SHIP_DEFS[i]["name"], "size": size, "cells": cells, "hits": 0, "sunk": false})
+	return fleet
+
+
 ## Onde o navio comeca para ficar CENTRADO na casa tocada, sem sair do
 ## tabuleiro. O dedo mira o meio do navio, nao a proa: ancorar na proa faz o
 ## porta-avioes de cinco casas nascer sempre para a direita do toque, e perto

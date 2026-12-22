@@ -1,6 +1,8 @@
 class_name GameTopBar
 extends Control
 
+const Glyph := preload("res://shared/table/TableGlyph.gd")
+
 ## A barra de cima, a mesma nos 19 jogos: voltar, nome do jogo e placar.
 ##
 ## Antes cada `.tscn` desenhava a sua. Eram duas grafias do mesmo botão
@@ -55,15 +57,6 @@ var _topo_real: float = TOPO_BASE
 const BANDA_BASE := ALTURA  ## Só a altura do conteúdo; o topo é adicionado em _ready().
 var BANDA: float = TOPO_BASE + ALTURA
 
-## Até onde o véu escurece a mesa. Passa da barra de propósito: o degradê tem de
-## acabar em nada, senão vira uma régua de chrome colada sobre o feltro.
-const VEU := 168.0
-## Quanto o veu passa da barra: cobre a linha de dificuldade e a de status do
-## `GameShell`, que moram logo abaixo dela. Fixo em 168 px, no iPhone (barra
-## descida pelo notch) o veu acabava antes da propria barra e o status ficava
-## branco sobre marmore branco.
-const VEU_ALEM := 132.0
-
 ## Separação entre voltar, nome e placar.
 const RESPIRO := int(UIKit.SPACE_UNIT * 2.0)
 
@@ -72,7 +65,7 @@ const RESPIRO := int(UIKit.SPACE_UNIT * 2.0)
 const RESPIRO_APERTADO := int(UIKit.SPACE_UNIT)
 
 ## Largura do botão voltar. Cabe "‹ Voltar", "‹ Back" e "‹ Volver".
-const LARGURA_VOLTAR := 150.0
+const LARGURA_VOLTAR := 126.0
 
 ## Lado do botao de ajuda. Quadrado, no alvo minimo de toque.
 const LARGURA_AJUDA := UIKit.TOQUE_MIN
@@ -93,9 +86,6 @@ const LARGURA_CELULA := 72.0
 ## passa. Quem traduz é `_refazer_placar`, num lugar só.
 const ROTULO_VOCE := "SCORE_YOU"
 const ROTULO_IA := "SCORE_AI"
-
-## Cor do véu: o preto mais quente da mesa, não preto puro.
-const VEU_COR := UIKit.COLOR_SURFACE
 
 var _titulo := ""
 var _celulas: Array[Dictionary] = []
@@ -221,43 +211,23 @@ func _atualizar_safe_area() -> void:
 		linha.offset_top = _topo_real
 	var veu := get_node_or_null("Veu")
 	if veu is Control:
-		veu.offset_bottom = maxf(VEU, BANDA + VEU_ALEM)
+		veu.offset_bottom = BANDA
 	_atualizar_badge_prioridades()
 	if mobile_metrics != null:
 		layout_changed.emit(mobile_metrics)
 
 
-## Degradê que escurece a mesa atrás do texto. Um `TextureRect` e não um
-## `ColorRect` chapado: sobre feltro claro um véu de opacidade única ou não
-## segura o nome ou vira uma tarja preta atravessada na mesa.
+## A faixa cheia atrás da barra, a mesma do Poker. O salão começa logo abaixo.
 func _montar_veu() -> void:
-	var grad := Gradient.new()
-	grad.set_color(0, Color(VEU_COR, 0.86))
-	grad.set_color(1, Color(VEU_COR, 0.0))
-	grad.add_point(0.72, Color(VEU_COR, 0.66))
-
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.width = 4
-	tex.height = 256
-	tex.fill_from = Vector2(0.0, 0.0)
-	tex.fill_to = Vector2(0.0, 1.0)
-
-	var veu := TextureRect.new()
+	var veu := ColorRect.new()
 	veu.name = "Veu"
-	veu.texture = tex
-	veu.stretch_mode = TextureRect.STRETCH_SCALE
+	veu.color = TableStyle.ROOM
 	veu.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Atras de todo o 2D, na frente da mesa 3D. A barra entra na arvore depois
-	# do `GameShell`; com z 0 o veu era desenhado POR CIMA da linha de status e
-	# a apagava em vez de destaca-la.
+	# Atrás de todo o 2D, na frente da mesa 3D.
 	veu.z_index = -1
 	veu.set_meta("allow_overlay", true)
-	veu.anchor_left = 0.0
-	veu.anchor_top = 0.0
-	veu.anchor_right = 1.0
-	veu.anchor_bottom = 0.0
-	veu.offset_bottom = maxf(VEU, BANDA + VEU_ALEM)
+	veu.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	veu.offset_bottom = BANDA
 	add_child(veu)
 
 
@@ -277,13 +247,18 @@ func _montar_linha() -> void:
 	var btn := UIKit.botao(tr("BTN_BACK"))
 	btn.name = "BtnBack"
 	btn.custom_minimum_size = Vector2(LARGURA_VOLTAR, ALTURA)
+	TableStyle.style_button(btn)
 	UIKit.conectar_toque(btn, func() -> void: back_pressed.emit())
 	linha.add_child(btn)
 
-	_label_titulo = UIKit.rotulo(_titulo, UIKit.FONTE_SECAO, UIKit.TEXTO)
+	_label_titulo = UIKit.rotulo(_titulo, UIKit.FONTE_SECAO, TableStyle.GOLD)
+	_label_titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_contornar(_label_titulo)
 	_label_titulo.name = "Titulo"
 	_label_titulo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Com corte ligado o minimo e uma linha so, e as duas do nome longo nao cabiam.
+	_label_titulo.size_flags_vertical = Control.SIZE_FILL
+	_label_titulo.custom_minimum_size.y = ALTURA
 	# O nome é quem cede espaço: corta com reticências para o placar, que é
 	# número e não sobrevive a corte nenhum, nunca encolher.
 	_label_titulo.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -309,10 +284,11 @@ func _montar_linha() -> void:
 	# (o dado do Ludo, as varetas do Senet). A barra e a unica faixa que ja e de
 	# todos os jogos -- e, por ser faixa que ja existe, o botao nao custa um
 	# milimetro de mesa.
-	_btn_modo = UIKit.icone(tr("MODE_ICON_AI"), tr("MODE_LABEL"))
+	_btn_modo = UIKit.icone("", tr("MODE_LABEL"))
 	_btn_modo.name = "BtnMode"
 	_btn_modo.custom_minimum_size = Vector2(LARGURA_AJUDA, ALTURA)
 	_btn_modo.visible = false
+	TableStyle.style_button(_btn_modo)
 	UIKit.conectar_toque(_btn_modo, _on_modo_tocado)
 	linha.add_child(_btn_modo)
 
@@ -321,6 +297,7 @@ func _montar_linha() -> void:
 	_btn_ajuda.custom_minimum_size = Vector2(LARGURA_AJUDA, ALTURA)
 	_btn_ajuda.tooltip_text = tr("RULES_TITLE")
 	_btn_ajuda.visible = false
+	TableStyle.style_button(_btn_ajuda)
 	UIKit.conectar_toque(_btn_ajuda, func() -> void: help_pressed.emit())
 	linha.add_child(_btn_ajuda)
 
@@ -430,7 +407,8 @@ func _on_modo_tocado() -> void:
 func _pintar_modo() -> void:
 	if _btn_modo == null:
 		return
-	_btn_modo.text = tr("MODE_ICON_AI") if _vs_ai else tr("MODE_ICON_VERSUS")
+	Glyph.apply(_btn_modo, Glyph.Kind.MACHINE if _vs_ai else Glyph.Kind.PEOPLE,
+		tr("MODE_VS_AI" if _vs_ai else "MODE_TWO_PLAYERS"))
 	# Sem tooltip no telefone, quem diz o modo por extenso e a linha do degrau
 	# de cada jogo; o icone aqui e o interruptor.
 	_btn_modo.tooltip_text = tr("MODE_LABEL") % tr("MODE_VS_AI" if _vs_ai else "MODE_TWO_PLAYERS")
@@ -461,6 +439,19 @@ func _ajustar_fonte_do_nome() -> void:
 		preciso = fonte.get_string_size(_titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho).x
 		if preciso <= largura:
 			break
+
+	# Nome de duas palavras quebra em duas linhas antes de perder letras: a
+	# altura da barra comporta duas, e "Torres de Ha..." nao e nome de jogo.
+	var quebra := preciso > largura and _titulo.contains(" ")
+	if quebra:
+		for palavra in _titulo.split(" "):
+			if fonte.get_string_size(palavra, HORIZONTAL_ALIGNMENT_LEFT, -1, tamanho).x > largura:
+				quebra = false
+	_label_titulo.autowrap_mode = TextServer.AUTOWRAP_WORD if quebra else TextServer.AUTOWRAP_OFF
+	_label_titulo.max_lines_visible = 2 if quebra else 1
+	_label_titulo.add_theme_constant_override("line_spacing", -6)
+	if quebra:
+		preciso = largura
 
 	# Quando nem no menor corpo cabe metade do nome, o rotulo some. "Ludo" virado
 	# em "Lu" nao e o nome do jogo -- e um toco, e um toco ocupa o lugar que o

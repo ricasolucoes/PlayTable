@@ -22,7 +22,7 @@ func _open(id: String) -> void:
 		_screen.free()
 	var definition := GameCatalog.find_by_id(id)
 	assert_not_null(definition, id)
-	assert_eq(definition.category, &"casino")
+	assert_eq(definition.category, &"cards")
 	_screen = (load(definition.scene_path) as PackedScene).instantiate()
 	_viewport.add_child(_screen)
 	await wait_process_frames(5)
@@ -186,6 +186,8 @@ func test_layout_keeps_targets_readable_and_reachable() -> void:
 			_viewport.size = dimensions
 			await wait_process_frames(5)
 			for b in _screen.find_children("*", "Button", true, false):
+				if not b.is_visible_in_tree():
+					continue
 				var context := "%s · %s · %s" % [id, dimensions, b.name]
 				assert_false(b.accessibility_name.is_empty(), context)
 				assert_gte(minf(b.size.x, b.size.y), UIKit.TOQUE_MIN, context)

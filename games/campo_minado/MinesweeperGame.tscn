@@ -51,24 +51,40 @@ offset_top = -90.0
 offset_bottom = -30.0
 grow_horizontal = 2
 grow_vertical = 0
-theme_override_constants/separation = 20
+theme_override_constants/separation = 14
 alignment = 1
 
 [node name="BtnReset" type="Button" parent="UI/Controls"]
-custom_minimum_size = Vector2(154.0, 88.0)
+custom_minimum_size = Vector2(92, 88)
 layout_mode = 2
-text = "BTN_RESET"
 
-[node name="BtnMode" type="Button" parent="UI/Controls"]
-custom_minimum_size = Vector2(220.0, 88.0)
+[node name="Mode" type="BoxContainer" parent="UI/Controls"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BtnMode" type="Button" parent="UI/Controls/Mode"]
+custom_minimum_size = Vector2(212, 88)
 layout_mode = 2
 text = "MINESWEEPER_MODE_DIG"
 
+[node name="BtnFlag" type="Button" parent="UI/Controls/Mode"]
+custom_minimum_size = Vector2(212, 88)
+layout_mode = 2
+text = "MINESWEEPER_MODE_FLAG"
+
+[node name="BtnRestart" type="Button" parent="UI/Controls"]
+visible = false
+custom_minimum_size = Vector2(320, 88)
+layout_mode = 2
+text = "BTN_RESTART"
+
 [node name="Zoom" type="Button" parent="UI/Controls"]
-custom_minimum_size = Vector2(88, 88)
+custom_minimum_size = Vector2(92, 88)
 layout_mode = 2
 text = "+"
 
 [connection signal="pressed" from="UI/Controls/Zoom" to="." method="_zoom_next"]
 [connection signal="pressed" from="UI/Controls/BtnReset" to="." method="_on_btn_smiley_pressed"]
-[connection signal="pressed" from="UI/Controls/BtnMode" to="." method="_on_btn_mode_pressed"]
+[connection signal="pressed" from="UI/Controls/BtnRestart" to="." method="_on_btn_smiley_pressed"]
+[connection signal="pressed" from="UI/Controls/Mode/BtnMode" to="." method="_choose_mode" binds= [false]]
+[connection signal="pressed" from="UI/Controls/Mode/BtnFlag" to="." method="_choose_mode" binds= [true]]

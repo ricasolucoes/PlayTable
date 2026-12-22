@@ -32,6 +32,24 @@ enum CardSymbol {
 		queue_redraw()
 
 var is_animating: bool = false
+
+const BACK := preload("res://shared/assets/cards/verso_cassino.png")
+const PAPER := Color("f7efdc")
+const EDGE := Color("b7a27c")
+
+## Giro da carta, de 0 (parada) a 1 (parada do outro lado).
+var turn := 0.0:
+	set(value):
+		turn = value
+		queue_redraw()
+
+## Já foi para o monte de alguém: na mesa fica só o lugar dela.
+var away := false:
+	set(value):
+		away = value
+		queue_redraw()
+
+var _base := Transform2D.IDENTITY
 var _pointer := -2
 var _press := Vector2.ZERO
 
@@ -90,17 +108,15 @@ func flip(face_up: bool, on_complete: Callable = Callable()) -> void:
 		if on_complete.is_valid(): on_complete.call()
 		return
 	is_animating = true
-	var pivot_x := size.x * 0.5
-	pivot_offset = Vector2(pivot_x, size.y * 0.5)
-	
 	var tw := create_tween()
-	tw.tween_property(self, "scale:x", 0.0, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, "turn", 0.5, 0.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func():
 		is_face_up = face_up
 		if AudioManager: AudioManager.play_card_flip()
 	)
-	tw.tween_property(self, "scale:x", 1.0, 0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "turn", 1.0, 0.17).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_callback(func():
+		turn = 0.0
 		is_animating = false
 		if on_complete.is_valid(): on_complete.call()
 	)
@@ -108,10 +124,7 @@ func flip(face_up: bool, on_complete: Callable = Callable()) -> void:
 func play_match_animation() -> void:
 	is_matched = true
 	focus_mode = Control.FOCUS_NONE
-	if AppSettings.reduced_motion(): return
-	var tw := create_tween()
-	tw.tween_property(self, "scale", Vector2(1.1, 1.1), 0.15).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "scale", Vector2(1.0, 1.0), 0.15)
+
 
 func play_mismatch_shake() -> void:
 	if AppSettings.reduced_motion(): return
@@ -123,90 +136,80 @@ func play_mismatch_shake() -> void:
 	tw.tween_property(self, "position:x", orig_x, 0.05)
 
 func _draw() -> void:
-	var w := size.x
-	var h := size.y
-	var card_rect := Rect2(Vector2.ZERO, size)
-	
-	# 1. Soft Drop Shadow
-	draw_rect(Rect2(Vector2(0, 6), size), Color(0, 0, 0, 0.4), true)
-	
-	if not is_face_up:
-		_draw_card_back(w, h)
+	var corner := roundi(minf(size.x, size.y) * 0.09)
+	if away:
+		draw_style_box(_sheet(Color(0, 0, 0, 0.13), Color(0, 0, 0, 0.16), corner), Rect2(Vector2.ZERO, size))
+		return
+	# A carta sobe no meio do giro: cresce, e a sombra se afasta e amolece.
+	var lift := sin(turn * PI)
+	var thick := clampf(size.x * 0.035, 3.0, 6.0)
+	var narrow := maxf(absf(cos(turn * PI)), 0.03)
+	var center := size * 0.5
+	var shade := _sheet(Color(0, 0, 0, 0.30), Color.TRANSPARENT, corner)
+	shade.shadow_color = Color(0, 0, 0, 0.26)
+	shade.shadow_size = roundi(4 + lift * 8)
+	var cast := Rect2(Vector2(size.x * (1.0 - narrow) * 0.5, 0), Vector2(size.x * narrow, size.y))
+	cast.position += Vector2(2 + lift * 10, thick + 3 + lift * 18)
+	draw_style_box(shade, cast)
+
+	var grown := 1.0 + lift * 0.10
+	_base = Transform2D(0.0, Vector2(narrow, 1.0) * grown, 0.0, center - Vector2(0, lift * 10)) \
+		* Transform2D(0.0, -center)
+	# O corte do papelão: por baixo quando deitada, pelo lado quando de pé.
+	var side := Vector2(thick * lift / narrow, thick * (1.0 - lift * 0.5))
+	draw_set_transform_matrix(_base)
+	for step in [1.0, 0.5]:
+		draw_style_box(_sheet(EDGE, Color("7d6a48"), corner), Rect2(side * step, size))
+	draw_style_box(_sheet(PAPER, Color("cbb78e"), corner), Rect2(Vector2.ZERO, size))
+	if is_face_up:
+		_draw_card_front(size.x, size.y)
 	else:
-		_draw_card_front(w, h)
-	if is_matched:
-		draw_rect(card_rect.grow(-2), Color("#13825b"), false, 5)
-		var side := minf(w, h) * 0.26
-		var corner := Vector2(w - side, 0)
-		draw_rect(Rect2(corner, Vector2.ONE * side), Color("#096241"))
-		draw_string(ThemeDB.fallback_font, corner + Vector2(0, side * 0.82), "✓",
-			HORIZONTAL_ALIGNMENT_CENTER, side, roundi(side * 0.8), Color.WHITE)
-	elif is_face_up or has_focus():
-		draw_rect(card_rect.grow(-2), UIKit.OURO, false, 5)
+		_draw_card_back(size.x, size.y)
+	if lift > 0.01:
+		draw_style_box(_sheet(Color(0, 0, 0, lift * 0.18), Color.TRANSPARENT, corner), Rect2(Vector2.ZERO, size))
+	elif is_matched or is_face_up or has_focus():
+		var rim := _sheet(Color.TRANSPARENT, Color("1f9d6b") if is_matched else UIKit.OURO, corner)
+		rim.set_border_width_all(4)
+		draw_style_box(rim, Rect2(Vector2.ZERO, size))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _sheet(fill: Color, rim: Color, corner: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = rim
+	style.set_border_width_all(1 if rim.a > 0.0 else 0)
+	style.set_corner_radius_all(corner)
+	return style
+
 
 func _draw_card_back(w: float, h: float) -> void:
-	var back_tex := AssetCatalog.get_card_back("blue")
-	if back_tex:
-		draw_texture_rect(back_tex, Rect2(0, 0, w, h), false)
-		return
+	var inner := Rect2(0, 0, w, h).grow(-minf(w, h) * 0.07)
+	# Recorta a trama na proporção da carta, sem esticar os losangos.
+	var source := Vector2(BACK.get_size())
+	var fit := minf(source.x / inner.size.x, source.y / inner.size.y) * 0.82
+	var crop := inner.size * fit
+	draw_texture_rect_region(BACK, inner, Rect2((source - crop) * 0.5, crop))
+	draw_rect(inner, Color("c79a4a"), false, 2.0)
+	var middle := inner.get_center()
+	var unit := minf(w, h) * 0.17
+	for ring in [[1.25, Color("c79a4a")], [1.08, Color("5a0c14")], [0.62, Color("e2bd6c")], [0.40, Color("7d121d")]]:
+		var r: float = unit * ring[0]
+		draw_colored_polygon(PackedVector2Array([middle + Vector2(0, -r * 1.25), middle + Vector2(r, 0),
+			middle + Vector2(0, r * 1.25), middle + Vector2(-r, 0)]), ring[1])
 
-	# Ivory border
-	draw_rect(Rect2(0, 0, w, h), Color(0.96, 0.94, 0.90), true)
-	
-	# Deep Royal Blue velvet inner rect
-	var inset := 8.0
-	var inner_rect := Rect2(inset, inset, w - inset * 2, h - inset * 2)
-	draw_rect(inner_rect, Color(0.08, 0.16, 0.38), true)
-	
-	# Gold filigree border
-	var gold := Color(0.88, 0.72, 0.32, 0.85)
-	draw_rect(Rect2(inset + 3, inset + 3, w - (inset + 3) * 2, h - (inset + 3) * 2), gold, false, 1.5)
-	
-	# Victorian diamond lattice pattern
-	var center := Vector2(w * 0.5, h * 0.5)
-	var dia_size := 28.0
-	var dia_pts = [
-		center + Vector2(0, -dia_size),
-		center + Vector2(dia_size * 0.7, 0),
-		center + Vector2(0, dia_size),
-		center + Vector2(-dia_size * 0.7, 0)
-	]
-	draw_colored_polygon(dia_pts, gold)
-	
-	# Center starlet
-	draw_circle(center, 6.0, Color(0.98, 0.90, 0.60))
-	draw_circle(center, 3.0, Color(0.08, 0.16, 0.38))
-	
-	# Corner gold ornaments
-	var c_offsets = [
-		Vector2(inset + 8, inset + 8),
-		Vector2(w - inset - 8, inset + 8),
-		Vector2(w - inset - 8, h - inset - 8),
-		Vector2(inset + 8, h - inset - 8)
-	]
-	for cp in c_offsets:
-		draw_circle(cp, 3.0, gold)
 
 func _draw_card_front(w: float, h: float) -> void:
-	# Ivory / Pearl Card Face
-	draw_rect(Rect2(0, 0, w, h), Color(0.98, 0.97, 0.94), true)
-	
-	# Elegant Inset Frame
-	var inset := 6.0
-	var gold_trim := Color(0.78, 0.64, 0.32, 0.6)
+	var inset := minf(w, h) * 0.06
+	var gold_trim := Color(0.78, 0.64, 0.32, 0.7)
 	draw_rect(Rect2(inset, inset, w - inset * 2, h - inset * 2), gold_trim, false, 1.5)
-	
-	# Center Icon Background Medallion. A escala amplia os simbolos no tabuleiro
-	# atual e acompanha cartas menores quando entram mais fileiras.
-	var center := Vector2(w * 0.5, h * 0.5)
-	var icon_scale := minf(w, h) / 103.0
-	draw_set_transform(center, 0.0, Vector2.ONE * icon_scale)
-	draw_circle(Vector2(0, 2), 44.0, Color(0.0, 0.0, 0.0, 0.06))
-	draw_circle(Vector2.ZERO, 42.0, Color(0.92, 0.90, 0.85))
-	draw_circle(Vector2.ZERO, 40.0, Color(0.96, 0.95, 0.92))
-	draw_arc(Vector2.ZERO, 40.0, 0, TAU, 32, gold_trim, 1.2, true)
-	
-	# Draw specific symbol
+
+	# A escala acompanha a carta: maior no tabuleiro pequeno, menor no denso.
+	var icon_scale := minf(w, h) / 92.0
+	draw_set_transform_matrix(_base * Transform2D(0.0, Vector2.ONE * icon_scale, 0.0, Vector2(w, h) * 0.5))
+	draw_circle(Vector2.ZERO, 40.0, Color(0.93, 0.89, 0.80))
+	draw_arc(Vector2.ZERO, 40.0, 0, TAU, 48, gold_trim, 1.5, true)
+	draw_set_transform_matrix(_base * Transform2D(0.0, Vector2.ONE * icon_scale * 1.25, 0.0, Vector2(w, h) * 0.5))
 	match symbol_type:
 		CardSymbol.CROWN:
 			_draw_crown(Vector2.ZERO)
@@ -226,7 +229,7 @@ func _draw_card_front(w: float, h: float) -> void:
 			_draw_key(Vector2.ZERO)
 		_:
 			_draw_extra_symbol(Vector2.ZERO, int(symbol_type))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_set_transform_matrix(_base)
 
 
 func _draw_extra_symbol(c: Vector2, symbol_id: int) -> void:
@@ -251,7 +254,7 @@ func _draw_extra_symbol(c: Vector2, symbol_id: int) -> void:
 			draw_rect(Rect2(c.x - 8, c.y - 8, 16, 16), Color(1.0, 0.9, 0.35), true)
 		2: # Lua
 			draw_circle(c, 25.0, color)
-			draw_circle(c + Vector2(10, -8), 23.0, Color(0.96, 0.95, 0.92))
+			draw_circle(c + Vector2(10, -8), 23.0, Color(0.93, 0.89, 0.80))
 		3: # Sol
 			draw_circle(c, 17.0, color)
 			for i in range(8):
@@ -395,7 +398,7 @@ func _draw_key(c: Vector2) -> void:
 	var key_c := Color(0.92, 0.74, 0.22)
 	# Ring top
 	draw_circle(c + Vector2(0, -12), 10.0, key_c)
-	draw_circle(c + Vector2(0, -12), 5.0, Color(0.96, 0.95, 0.92))
+	draw_circle(c + Vector2(0, -12), 5.0, Color(0.93, 0.89, 0.80))
 	# Shaft
 	draw_rect(Rect2(c.x - 2.5, c.y - 3, 5, 24), key_c, true)
 	# Teeth

@@ -1,6 +1,6 @@
 //! Buraco aberto. O morto, as sequências e o direito de bater pertencem à
 //! dupla. Uma sequência é reavaliada por inteiro quando recebe um encaixe.
-use super::{Card, PLAYERS, Phase, Rummy, Value, button, row};
+use super::{Card, Phase, Rummy, Value, button, row};
 
 #[derive(Default)]
 pub(super) struct Team {
@@ -103,10 +103,7 @@ impl Rummy {
             return false;
         }
         self.hands[player].append(dead);
-        if player == 0 {
-            self.sort();
-        }
-        self.log.push(format!("{} pegou o morto.", PLAYERS[player]));
+        self.tell(player, "pegou o morto.");
         true
     }
 
@@ -161,7 +158,6 @@ impl Rummy {
 
     pub(super) fn lay(&mut self, player: usize, play: Play) {
         self.hands[player].retain(|c| !play.taken.contains(c));
-        self.selected.clear();
         let runs = &mut self.duos[player % 2].runs;
         if let Some(i) = play.target {
             runs[i] = play.run;
@@ -235,7 +231,7 @@ impl Rummy {
             .expect("a legal discard must remain after every play")
     }
 
-    pub(super) fn buraco_bot(&mut self, player: usize) -> Option<Card> {
+    pub(super) fn buraco_draw(&mut self, player: usize) {
         // Só recolher o lixo quando resultar em jogo imediato.
         let mut open = false;
         if !self.pile.is_empty() && self.pile.len() <= 8 {
@@ -248,10 +244,14 @@ impl Rummy {
             self.hands[player].truncate(old_len);
         }
         self.draw(player, open);
+    }
+
+    /// Baixa tudo o que puder e escolhe o descarte.
+    pub(super) fn buraco_play(&mut self, player: usize) -> Card {
         while let Some(play) = self.best_play(player) {
             self.lay(player, play);
         }
-        Some(self.loose_card(player))
+        self.loose_card(player)
     }
 
     pub(super) fn buraco_hint(&self, player: usize) -> Vec<Card> {
@@ -276,22 +276,36 @@ impl Rummy {
         let mut scores = [self.team_score(0), self.team_score(1)];
         if let Some(p) = player {
             scores[p % 2] += 100;
-            self.log.push(format!("{} bateu (+100).", PLAYERS[p]));
-        } else {
-            self.log.push("Monte esgotado.".into());
+            self.tell(p, "bateu (+100).");
         }
-        let winner = match scores[0].cmp(&scores[1]) {
-            std::cmp::Ordering::Greater => "Sua dupla venceu!",
-            std::cmp::Ordering::Less => "Bia e Dani venceram.",
-            std::cmp::Ordering::Equal => "Empate!",
-        };
-        self.result = format!("{winner}  {} × {}", scores[0], scores[1]);
+        self.winner = player;
+        self.finals = Some(scores);
         self.phase = Phase::Over;
     }
 
-    pub(super) fn buraco_score(&self) -> String {
+    /// A frase do fim da mão, para quem lê.
+    pub(super) fn ending(&self, me: usize) -> String {
+        let Some(scores) = self.finals else {
+            return self.read(&self.result, me);
+        };
+        let (ours, theirs) = (scores[me % 2], scores[1 - me % 2]);
+        let end = match ours.cmp(&theirs) {
+            std::cmp::Ordering::Greater => "Sua dupla venceu!",
+            std::cmp::Ordering::Less => "{r} venceram.",
+            std::cmp::Ordering::Equal => "Empate!",
+        };
+        let stock = if self.winner.is_none() {
+            "Monte esgotado. "
+        } else {
+            ""
+        };
+        self.read(&format!("{stock}{end}  {ours} × {theirs}"), me)
+    }
+
+    pub(super) fn buraco_score(&self, me: usize) -> String {
         let line = |i: usize| {
-            let t = &self.duos[i];
+            let mate = (i + 2) % 4;
+            let t = &self.duos[i % 2];
             let pts: i32 = t.runs.iter().map(Run::points).sum();
             let dead = if t.dead.is_empty() {
                 "morto pego"
@@ -300,18 +314,18 @@ impl Rummy {
             };
             format!(
                 "{} ({}) + {} ({}) • {pts} baixados • {dead}",
-                PLAYERS[i],
+                self.crew.name(i, me),
                 self.hands[i].len(),
-                PLAYERS[i + 2],
-                self.hands[i + 2].len()
+                self.crew.name(mate, me),
+                self.hands[mate].len()
             )
         };
-        format!("{}\n{}", line(0), line(1))
+        format!("{}\n{}", line(me), line((me + 1) % 4))
     }
 
-    pub(super) fn buraco_rows(&self, rows: &mut Vec<Value>) {
+    pub(super) fn buraco_rows(&self, me: usize, rows: &mut Vec<Value>) {
         for (t, name) in ["Nós", "Rivais"].iter().enumerate() {
-            for (i, run) in self.duos[t].runs.iter().enumerate() {
+            for (i, run) in self.duos[(me + t) % 2].runs.iter().enumerate() {
                 let info = if run.clean_canasta() {
                     "limpa +200"
                 } else if run.cards.len() >= 7 {
@@ -322,7 +336,7 @@ impl Rummy {
                     "natural"
                 };
                 let mut entry = row(&format!("{name} {} • {info}", i + 1), &run.cards);
-                if t == 0 {
+                if t == 0 && self.turn == me {
                     entry["drop_action"] = Value::String(format!("add:{i}"));
                 }
                 rows.push(entry);
@@ -330,12 +344,13 @@ impl Rummy {
         }
     }
 
-    pub(super) fn buraco_actions(&self, buttons: &mut Vec<Value>) {
-        if self.play_for(0, &self.selected, None).is_some() {
+    pub(super) fn buraco_actions(&self, me: usize, buttons: &mut Vec<Value>) {
+        let selected = self.selected(me);
+        if self.play_for(me, selected, None).is_some() {
             buttons.push(button("Baixar", "lay"));
         }
-        for i in 0..self.duos[0].runs.len() {
-            if self.play_for(0, &self.selected, Some(i)).is_some() {
+        for i in 0..self.duos[me % 2].runs.len() {
+            if self.play_for(me, selected, Some(i)).is_some() {
                 buttons.push(button(&format!("Encaixar {}", i + 1), &format!("add:{i}")));
             }
         }
@@ -344,6 +359,8 @@ impl Rummy {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Crew, Match};
+    use super::super::tests::touch;
     use super::*;
 
     #[test]
@@ -387,7 +404,7 @@ mod tests {
 
     #[test]
     fn team_shares_dead_pile_and_score_including_bonus_and_debt() {
-        let mut g = Rummy::new("buraco");
+        let mut g = Rummy::new("buraco", Crew::solo(4));
         g.hands[0] = (0..7).map(Card).collect();
         g.hands[1] = vec![Card(28)];
         g.hands[2] = vec![Card(7), Card(10)];
@@ -395,7 +412,7 @@ mod tests {
         g.duos[0].dead = vec![Card(13), Card(24)];
         let play = g.play_for(0, &g.hands[0], None).unwrap();
         g.lay(0, play);
-        assert_eq!(g.view()["rows"][1]["drop_action"], "add:0");
+        assert_eq!(g.view(0)["rows"][1]["drop_action"], "add:0");
         assert_eq!(g.hands[0], [Card(13), Card(24)]);
         assert!(g.duos[0].dead.is_empty());
         let extension = g.play_for(2, &[Card(7)], Some(0)).unwrap();
@@ -404,12 +421,13 @@ mod tests {
         assert_eq!(g.phase, Phase::Over);
         assert_eq!(g.team_score(0), 260 - 25);
         assert_eq!(g.team_score(1), -100 - 5 - 10);
-        assert!(g.result.contains("335 × -115"));
+        assert!(g.ending(0).contains("335 × -115"));
+        assert!(g.ending(1).contains("-115 × 335"));
     }
 
     #[test]
     fn indirect_dead_ends_turn_and_team_needs_clean_canasta_to_finish() {
-        let mut g = Rummy::new("buraco");
+        let mut g = Rummy::new("buraco", Crew::solo(4));
         let dead = g.duos[0].dead.clone();
         g.hands[0] = vec![Card(1)];
         g.discard(0, Card(1));
@@ -425,10 +443,10 @@ mod tests {
 
     #[test]
     fn picking_trash_cannot_leave_a_forbidden_last_discard() {
-        let mut g = Rummy::new("buraco");
+        let mut g = Rummy::new("buraco", Crew::solo(4));
         g.hands[0] = vec![Card(2), Card(3), Card(4)];
         g.pile = vec![Card(12)];
-        assert!(g.act("take"));
+        assert!(touch(&mut g, "take"));
         assert!(g.play_for(0, &[Card(2), Card(3), Card(4)], None).is_none());
         assert!(!g.can_discard(0, Card(12)));
         assert!(g.can_discard(0, Card(2)));

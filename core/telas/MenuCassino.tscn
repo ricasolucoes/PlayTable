@@ -1,7 +1,6 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://core/telas/MenuCassino.gd" id="1_script"]
-[ext_resource type="PackedScene" path="res://shared/ui/TabletopBackground.tscn" id="2_bg"]
 
 [node name="MenuCassino" type="Control"]
 layout_mode = 3
@@ -12,9 +11,13 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_script")
 
-[node name="TabletopBackground" parent="." instance=ExtResource("2_bg")]
+[node name="Fundo" type="ColorRect" parent="."]
 layout_mode = 1
-theme_type = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0.0784, 0.0627, 0.0706, 1)
 
 [node name="Dimmer" type="ColorRect" parent="."]
 visible = false

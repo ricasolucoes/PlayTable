@@ -413,11 +413,11 @@ func test_rede_anfitriao_manda_a_semente_e_a_rolagem_com_os_valores() -> void:
 	var jogo := await _cena()
 	assert_true(jogo.table.is_host(), "abri a sala")
 	assert_true(jogo.table.is_remote(1), "o outro esta na cadeira 1")
-	assert_eq(str(NetworkManager.sent_moves[0]["t"]), "deal", "a semente sai primeiro")
+	assert_true(NetworkManager.sent_moves.is_empty(), "a semente veio da sala: nada viaja antes da jogada")
 	jogo._on_rolar()
 	assert_eq(jogo.rolagem, 1, "rolei")
-	assert_eq(NetworkManager.sent_moves.size(), 2, "e a rolagem viajou")
-	var act: Dictionary = NetworkManager.sent_moves[1]
+	assert_eq(NetworkManager.sent_moves.size(), 1, "e a rolagem viajou")
+	var act: Dictionary = NetworkManager.sent_moves[0]
 	assert_eq(str(act["t"]), "act", "como acao")
 	assert_eq(int(act["seat"]), 0, "da minha cadeira")
 	assert_eq(str(act["a"]["t"]), "roll", "de rolar")
@@ -426,29 +426,25 @@ func test_rede_anfitriao_manda_a_semente_e_a_rolagem_com_os_valores() -> void:
 	await _esperar_giro(jogo)
 	var cat := GeneralRules.best_category(jogo.dados, jogo.folhas[0], true)
 	jogo._on_categoria(cat)
-	assert_eq(NetworkManager.sent_moves.size(), 3, "a marcacao viajou")
-	assert_eq(str(NetworkManager.sent_moves[2]["a"]["cat"]), cat, "com a categoria")
+	assert_eq(NetworkManager.sent_moves.size(), 2, "a marcacao viajou")
+	assert_eq(str(NetworkManager.sent_moves[1]["a"]["cat"]), cat, "com a categoria")
 	assert_eq(jogo.vez, 1, "e a vez foi para o outro aparelho")
 	jogo._on_rolar()
-	assert_eq(NetworkManager.sent_moves.size(), 3, "na vez dele nada sai daqui")
+	assert_eq(NetworkManager.sent_moves.size(), 2, "na vez dele nada sai daqui")
 
 
 func test_rede_convidado_recebe_a_rolagem_e_a_aplica() -> void:
 	NetworkManager._test_activate("general", 2)
 	var jogo := await _cena()
-	assert_true(jogo.sync.waiting_for_deal(), "espera a semente")
-	assert_true(jogo.btn_rolar.disabled, "sem semente nao se rola")
-	NetworkManager.move_received.emit({"t": "deal", "seed": 123})
-	assert_false(jogo.sync.waiting_for_deal(), "a semente entrou")
 	assert_eq(jogo.vez, 0, "comeca quem abriu a sala")
 	jogo._on_rolar()
 	assert_eq(jogo.rolagem, 0, "na vez do outro o meu toque nao vale")
 
-	NetworkManager.move_received.emit({"t": "act", "seat": 0,
-		"a": {"t": "roll", "values": [6, 6, 6, 6, 6], "held": TODOS_SOLTOS}})
+	NetworkManager._test_receive({"t": "act", "seat": 0,
+		"a": {"t": "roll", "values": [6, 6, 6, 6, 6], "held": TODOS_SOLTOS}}, 1)
 	assert_eq(jogo.dados, [6, 6, 6, 6, 6], "os valores dele entraram")
 	assert_eq(jogo.rolagem, 1, "uma rolagem")
-	NetworkManager.move_received.emit({"t": "act", "seat": 0, "a": {"t": "score", "cat": "general"}})
+	NetworkManager._test_receive({"t": "act", "seat": 0, "a": {"t": "score", "cat": "general"}}, 1)
 	assert_eq(jogo.folhas[0]["general"], 100, "general de mao gravado para ele")
 	assert_eq(jogo.vez, 1, "agora e a minha vez")
 	await _esperar_giro(jogo)
@@ -462,21 +458,20 @@ func test_rede_convidado_recebe_a_rolagem_e_a_aplica() -> void:
 func test_rede_ignora_jogada_ilegal_ou_fora_de_vez() -> void:
 	NetworkManager._test_activate("general", 2)
 	var jogo := _jogo()
-	NetworkManager.move_received.emit({"t": "deal", "seed": 7})
-	NetworkManager.move_received.emit({"t": "act", "seat": 1,
-		"a": {"t": "roll", "values": [2, 2, 2, 2, 2], "held": TODOS_SOLTOS}})
+	NetworkManager._test_receive({"t": "act", "seat": 1,
+		"a": {"t": "roll", "values": [2, 2, 2, 2, 2], "held": TODOS_SOLTOS}}, 1)
 	assert_eq(jogo.rolagem, 0, "a minha cadeira nao entra pela rede")
-	NetworkManager.move_received.emit({"t": "act", "seat": 0,
-		"a": {"t": "roll", "values": [9, 2, 2, 2, 2], "held": TODOS_SOLTOS}})
+	NetworkManager._test_receive({"t": "act", "seat": 0,
+		"a": {"t": "roll", "values": [9, 2, 2, 2, 2], "held": TODOS_SOLTOS}}, 1)
 	assert_eq(jogo.rolagem, 0, "dado de nove faces nao existe")
-	NetworkManager.move_received.emit({"t": "act", "seat": 0, "a": {"t": "score", "cat": "quadra"}})
+	NetworkManager._test_receive({"t": "act", "seat": 0, "a": {"t": "score", "cat": "quadra"}}, 1)
 	assert_true(jogo.folhas[0].is_empty(), "marcar sem rolar nao vale")
 	for i in 4:
-		NetworkManager.move_received.emit({"t": "act", "seat": 0,
-			"a": {"t": "roll", "values": [3, 3, 3, 3, 1], "held": TODOS_SOLTOS}})
+		NetworkManager._test_receive({"t": "act", "seat": 0,
+			"a": {"t": "roll", "values": [3, 3, 3, 3, 1], "held": TODOS_SOLTOS}}, 1)
 	assert_eq(jogo.rolagem, 3, "a quarta rolagem e ignorada")
-	NetworkManager.move_received.emit({"t": "act", "seat": 0, "a": {"t": "score", "cat": "bicho"}})
+	NetworkManager._test_receive({"t": "act", "seat": 0, "a": {"t": "score", "cat": "bicho"}}, 1)
 	assert_eq(jogo.vez, 0, "categoria inventada nao passa a vez")
-	NetworkManager.move_received.emit({"t": "act", "seat": 0, "a": {"t": "score", "cat": "quadra"}})
+	NetworkManager._test_receive({"t": "act", "seat": 0, "a": {"t": "score", "cat": "quadra"}}, 1)
 	assert_eq(jogo.folhas[0]["quadra"], 40, "a quadra legal entra")
 	assert_eq(jogo.vez, 1, "e passa a vez")

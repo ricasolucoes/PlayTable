@@ -1,8 +1,7 @@
 extends BaseGame
 
-## UNO-like card game with 3D card animations and AI opponent.
-
-## UnoLikeGame: Cartas Coloridas 3D com Cartas Físicas, Arremesso no Descarte e Partículas
+## Cores & Cartas: a partida, de um contra a máquina ou de até quatro em rede. O
+## que se vê da mesa mora em `UnoMesaVista`.
 
 ## Chaves de traducao: a cor ativa aparece no banner da mesa.
 const COLOR_NAMES = {
@@ -27,28 +26,40 @@ var ai_level: int = DifficultyManager.DEFAULT_LEVEL
 var waiting_color_pick: bool = false
 var pending_wild4: bool = false
 
-var discard_cards_3d: Array[Card3D] = []
+const Vista := preload("res://games/unolike/UnoMesaVista.gd")
+const CartaNaMao := preload("res://games/unolike/UnoCartaNaMao.gd")
+const Carta := preload("res://games/unolike/UnoCarta.gd")
+const ELENCO := ["", "Yumi", "Léo", "Clara", "Raul"]
 
-## A mao da IA, de costas, no alto da mesa. O numero de cartas do adversario e
-## a informacao que decide a jogada -- e quem esta com uma carta so leva o
-## curinga +4 na cara --, e ate aqui ele existia apenas como um digito de 34 px
-## no canto da barra, ao lado do proprio placar e do rotulo de dificuldade.
-## Agora e um leque: sete cartas de costas se leem de relance, uma carta so
-## grita.
-var ai_cards_3d: Array[Card3D] = []
+## Adversários, monte, descarte e marcador da cor.
+var vista: Vista
 
-## Onde o leque da IA pousa, e o quanto ele se abre.
-const AI_FAN_Z := -1.75
-const AI_FAN_LARGURA := 1.9
-const AI_FAN_ESCALA := 0.62
+## De onde a carta tocada sai: do lugar dela na mão ou de onde o dedo a soltou.
+var _origem := Vector2.INF
+## As últimas da mão que ainda voam do monte, e quando (ms) a primeira chega.
+var _novas := 0
+var _chegada := 0
 
-## Moldura no feltro em volta do descarte, na cor que esta valendo. Depois de um
-## curinga a carta de cima e preta: sem esta marca so o texto do topo diz que
-## cor foi escolhida, e ele fica longe de onde a jogada acontece.
-var _color_marker: CellHalo3D = null
+## Partida com outros aparelhos: uma cadeira por pessoa que começou. A regra
+## mora em `UnoTable`; aqui `player_hand`, `discard_pile`, `active_color` e
+## `is_player_turn` passam a ser o que a pessoa deste aparelho vê dela.
+const UnoTable := preload("res://games/unolike/UnoTable.gd")
+var em_rede: bool = false
+var table: SeatTable = null
+var sync: MatchSync = null
+var mesa: UnoTable = null
+
+## Só o último pedido à máquina vale: a saída de alguém pede de novo.
+var _pedido_da_maquina: int = 0
+
+## O curinga tocado que espera a cor. Em rede ele só sai da mão com ela.
+var _curinga: int = -1
+
+## Os adversários em rede, na ordem dos lugares da vista: `{"seat"}`.
+var _leques: Array[Dictionary] = []
+
 @onready var _drag := preload("res://shared/ui/PieceDrag.gd").new()
 
-@onready var cards_root: Node3D = $CardsRoot
 @onready var shell: GameShell = $UI/GameShell
 @onready var active_color_banner: Label = $UI/ActiveColorBanner
 @onready var player_cards_container: HBoxContainer = $UI/PlayerArea/ScrollContainer/CardsContainer
@@ -59,40 +70,37 @@ const DEAL_TIME := 0.35
 var _landing: Tween
 var _jump := Button.new()
 @onready var _strip: ScrollContainer = $UI/PlayerArea/ScrollContainer
-@onready var btn_draw: Button = $UI/Actions/BtnDraw
+@onready var btn_draw: Button = $UI/BtnDraw
 
 func _ready() -> void:
 	menu_scene_path = MENU_CARTAS
-	env_3d = $TabletopEnvironment3D
 	status_label = shell.status_label
 	btn_restart = shell.btn_restart
 	shell.restart_requested.connect(_on_restart_pressed)
-	var info := HBoxContainer.new()
-	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var header := status_label.get_parent()
-	header.add_child(info)
-	header.move_child(info, 0)
-	shell.level_label.reparent(info)
-	active_color_banner.reparent(info)
-	active_color_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	active_color_banner.add_theme_font_size_override("font_size", 26)
-	_jump.custom_minimum_size = Vector2(112, UIKit.TOQUE_MIN)
 	_jump.hide()
-	$UI/Actions.add_child(_jump)
+	$UI.add_child(_jump)
+	$UI.move_child(_jump, color_picker_veil.get_index())
+	TableStyle.style_button(_jump)
+	shell.set_level("")
+	# Aqui a partida recomeça pelo resultado; a faixa vazia do botão empurraria a mão.
+	shell.get_node("ActionRail").hide()
+	active_color_banner.add_theme_font_size_override("font_size", 26)
+	active_color_banner.add_theme_color_override("font_color", TableStyle.CREAM)
+	active_color_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	active_color_banner.add_theme_stylebox_override("normal", TableStyle.plate())
+	vista = Vista.new(active_color_banner)
+	$UI.add_child(vista)
+	$UI.move_child(vista, 0)
+	vista.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	vista.monte_tocado.connect(_on_btn_draw_pressed)
+	# A faixa não corta: a carta erguida e a do canto do leque passam da borda.
+	_strip.clip_contents = false
 	_jump.pressed.connect(_show_hidden)
 	_strip.get_h_scroll_bar().value_changed.connect(_refresh_jump.unbind(1))
 	player_cards_container.sort_children.connect(_refresh_jump)
-	resized.connect(_layout_actions)
-	_layout_actions()
-	player_cards_container.get_parent().resized.connect(_size_hand)
-	env_3d.set_felt_color(Color(0.12, 0.14, 0.22)) # Feltro Grafite Escuro
-	# Sem informar a area util e o tamanho do conteudo, a camera enquadrava as
-	# 6x6 unidades padrao para um monte de descarte de uma carta so: a carta da
-	# mesa saia do tamanho de uma unha.
-	# O leque da IA fica no alto da mesa, entao o retangulo a enquadrar vai do
-	# leque ate a beirada de baixo do descarte -- e nao so o descarte.
-	fit_table(Vector2(2.6, 3.3), Vector3(0.0, 0.0, -0.85))
-	_build_color_marker()
+	resized.connect(_arrange_room)
+	$UI/PlayerArea.item_rect_changed.connect(_arrumar)
+	use_room(TableRoom.FELT_PLUM)
 	add_child(_drag)
 	_drag.tapped.connect(_on_player_card_clicked)
 	_drag.dropped.connect(_on_card_dropped)
@@ -103,15 +111,10 @@ func _ready() -> void:
 	_start_new_game()
 
 
-## Liga os quatro botoes do modal a cor que cada um anuncia.
+## Liga os quatro botões do modal à cor que cada um anuncia.
 ##
-## As ligacoes moravam no `.tscn`, com a cor passada como numero cru:
-## `binds = [0]` no vermelho, `[1]` no azul, `[2]` no verde, `[3]` no amarelo.
-## Em `Card.ColorType` esses numeros sao NONE, RED, BLACK e BLUE -- escolher
-## "Vermelho" punha a mesa em "sem cor", e dai em diante nenhuma carta
-## combinava e a partida parava. Aqui a cor vem do enum, que e o unico lugar
-## onde ela e definida, e o botao ainda ganha a propria cor no fundo em vez de
-## um `self_modulate` que o tema come.
+## A cor vem do enum, e não de um número no `.tscn`: lá, 0 a 3 eram NONE, RED,
+## BLACK e BLUE, e escolher "Vermelho" deixava a mesa sem cor.
 const CORES_DO_MODAL := [
 	Card.ColorType.RED, Card.ColorType.BLUE,
 	Card.ColorType.GREEN, Card.ColorType.YELLOW,
@@ -126,44 +129,29 @@ func _ligar_botoes_de_cor() -> void:
 		var cor_tipo: int = CORES_DO_MODAL[i]
 		var cor := UnoCardArt2D.color_of(UnoCardArt2D.color_key(cor_tipo))
 		for estado in ["normal", "hover", "pressed", "focus"]:
-			var st := StyleBoxFlat.new()
-			st.bg_color = cor.lightened(0.12) if estado == "pressed" else cor
-			st.set_corner_radius_all(14)
-			st.set_border_width_all(3)
-			st.border_color = Color(0.05, 0.05, 0.08, 0.85)
+			var st := TableStyle.plate(cor.darkened(0.14) if estado == "pressed" else cor, UnoCardArt2D.PAPER, 18)
+			st.content_margin_top = 92
+			st.content_margin_bottom = 8
 			b.add_theme_stylebox_override(estado, st)
-		b.add_theme_color_override("font_color", Color(0.06, 0.06, 0.09))
-		b.add_theme_color_override("font_hover_color", Color(0.06, 0.06, 0.09))
-		b.add_theme_color_override("font_pressed_color", Color(0.06, 0.06, 0.09))
+		for estado in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(estado, UnoCardArt2D.PAPER)
+		b.add_theme_color_override("font_outline_color", Color(0.06, 0.06, 0.09))
+		b.add_theme_constant_override("outline_size", 8)
+		b.add_theme_font_size_override("font_size", 28)
+		b.draw.connect(func() -> void:
+			Carta.simbolo(b, Vector2(b.size.x * 0.5, 56), 30.0, UnoCardArt2D.color_key(cor_tipo), UnoCardArt2D.PAPER))
 		b.self_modulate = Color.WHITE
 		b.pressed.connect(_on_color_chosen.bind(cor_tipo))
+	color_picker_modal.add_theme_stylebox_override("panel", TableStyle.plate(TableStyle.NIGHT, TableStyle.BRASS, 22))
 
-
-func _build_color_marker() -> void:
-	# Anel em volta do descarte, e nao um disco aceso: um disco no tamanho de ler
-	# a cor de longe vira um borrao que apaga a propria carta.
-	#
-	# Era uma moldura RETANGULAR de quatro barras, e a carta do descarte cai com
-	# rotacao aleatoria de ate 15 graus -- a moldura ficava sempre torta em
-	# relacao a carta. O anel nao tem lado, entao nao tem como ficar torto, e e o
-	# mesmo sinal que o resto do aplicativo usa.
-	_color_marker = CellHalo3D.new()
-	_color_marker.name = "ActiveColorMarker"
-	_color_marker.position = Vector3(0.0, 0.0, -0.3)
-	cards_root.add_child(_color_marker)
-	_color_marker.setup(1, 0.80)
-	_color_marker.set_targets([Vector3.ZERO])
-
-
-func _paint_active_color(col: Color) -> void:
-	if _color_marker:
-		_color_marker.light(0, col)
 
 func _start_new_game() -> void:
 	if _landing:
 		_landing.kill()
 	_landing = null
-	$UI/Actions.show()
+	btn_draw.show()
+	_origem = Vector2.INF
+	_novas = 0
 	_strip.scroll_horizontal = 0
 	game_over = false
 	waiting_color_pick = false
@@ -171,18 +159,13 @@ func _start_new_game() -> void:
 	btn_restart.hide()
 	_mostrar_modal_de_cor(false)
 	
-	# So as cartas: `cards_root.get_children()` levaria junto a marca da cor
-	# ativa, que mora no mesmo no e tem de sobreviver entre partidas.
-	for c in discard_cards_3d:
-		if is_instance_valid(c):
-			c.queue_free()
-	discard_cards_3d.clear()
-	for c in ai_cards_3d:
-		if is_instance_valid(c):
-			c.queue_free()
-	ai_cards_3d.clear()
-	
 	ai_level = DifficultyManager.get_level(game_id)
+	_pedido_da_maquina += 1
+	_leques.clear()
+	em_rede = net_active()
+	if em_rede:
+		_net_comecar()
+		return
 	draw_pile = Deck.create_uno_deck()
 	draw_pile.shuffle()
 	
@@ -204,29 +187,48 @@ func _start_new_game() -> void:
 	active_color = first_card.color_type
 	is_player_turn = true
 	
-	_spawn_top_discard_3d(first_card)
-	set_status(tr("UNO_YOUR_TURN_LONG"))
+	var persona := clampi(ai_level / 3, 0, 3) + 1
+	vista.sentar([{"persona": persona, "title": ELENCO[persona], "caption": tr(DifficultyManager.tier_name(ai_level))}] as Array[Dictionary])
+	_distribuir()
+	set_status(tr("UNO_YOUR_TURN"))
 	_update_ui()
 	shell.timer.reset()
 	shell.timer.start()
 
-func _spawn_top_discard_3d(card: Card) -> void:
-	var c_3d: Card3D = preload("res://shared/3d/Card3D.tscn").instantiate()
-	# O baralho aqui e de UNO: as faces saem do UnoCardAtlas3D, nao do atlas
-	# frances. Pedir "7 vermelho" ao atlas frances devolvia um 7 de espadas, e a
-	# mesa dizia "Cor Ativa: Amarelo" com uma carta de espadas em cima.
-	c_3d.atlas = UnoCardAtlas3D
-	c_3d.setup(UnoCardArt2D.kind_key(card), UnoCardArt2D.color_key(card.color_type), true)
-	
-	var rot_y := deg_to_rad(randf_range(-6.0, 6.0))
-	var target_pos := Vector3(0.0, 0.05 + (discard_cards_3d.size() * 0.004), -0.3)
-	c_3d.position = target_pos + Vector3(0, 1.8, 0)
-	cards_root.add_child(c_3d)
-	discard_cards_3d.append(c_3d)
-	
-	c_3d.deal_to(target_pos, rot_y, DEAL_TIME)
+## A carta sai de quem jogou e cai no descarte. `lugar` é o da vista; -1 abre a mesa.
+func _baixar_na_vista(card: Card, lugar: int) -> void:
+	vista.baixar(lugar, card, _origem if lugar == 0 else Vector2.INF)
+	_origem = Vector2.INF
 	if AudioManager:
 		AudioManager.play_card_flip()
+
+
+## As mãos saem do monte e a carta que abre a mesa cai por último.
+## Espera a mesa ter medida: antes do primeiro layout não há para onde voar.
+func _distribuir() -> void:
+	_novas = 7
+	_chegada = Time.get_ticks_msec() + 500
+	if not get_tree().process_frame.is_connected(_dar_cartas):
+		get_tree().process_frame.connect(_dar_cartas, CONNECT_ONE_SHOT)
+
+
+func _dar_cartas() -> void:
+	_arrumar()
+	for lugar in vista.assentos.size() + 1:
+		_comprar_na_vista(lugar, 7, lugar * 0.05)
+	_update_ui()
+	if not vista.tem_descarte():
+		_baixar_na_vista(discard_pile.peek(), -1)
+
+
+func _comprar_na_vista(lugar: int, quantas: int, espera := 0.0) -> void:
+	if quantas <= 0:
+		return
+	var chega := vista.comprar(lugar, quantas, espera)
+	if lugar == 0:
+		_novas = quantas
+		_chegada = Time.get_ticks_msec() + roundi(chega * 1000.0)
+
 
 func _draw_from_deck() -> Card:
 	if draw_pile.is_empty():
@@ -244,18 +246,17 @@ func _draw_from_deck() -> Card:
 func _update_ui() -> void:
 	_drag.cancel()
 	btn_draw.disabled = game_over or waiting_color_pick or not is_player_turn or _landing != null
-	set_duel_score(_count(player_hand), _count(ai_hand), "SCORE_YOURS", "SCORE_AI_CARDS")
-	shell.set_level(DifficultyManager.label_for(game_id))
-	
-	# A cor sai da propria arte da carta: uma definicao so de "vermelho de UNO"
-	# para o banner, a mao, a marca da mesa e a face impressa.
-	var col := UnoCardArt2D.color_of(UnoCardArt2D.color_key(active_color))
-	var col_name := tr(str(COLOR_NAMES.get(active_color, "COLOR_UNDEFINED")))
-	active_color_banner.text = tr("UNO_ACTIVE_COLOR") % col_name
-	active_color_banner.add_theme_color_override("font_color", col.lightened(0.48))
-	_paint_active_color(col)
-	
-	_pintar_mao_da_ia()
+	if em_rede:
+		_net_pintar_adversarios()
+	else:
+		set_duel_score(_count(player_hand), _count(ai_hand), "SCORE_YOURS", vista.assentos[0].title)
+		vista.mostrar([player_hand.size(), ai_hand.size()] as Array[int], draw_pile.size(),
+			UnoCardArt2D.color_key(active_color), -1 if game_over else (0 if is_player_turn else 1))
+	active_color_banner.text = tr(str(COLOR_NAMES.get(active_color, "COLOR_UNDEFINED")))
+	active_color_banner.accessibility_name = tr("UNO_ACTIVE_COLOR") % active_color_banner.text
+	# Sem nada para baixar, comprar é a única jogada e o botão se destaca.
+	TableStyle.style_button(btn_draw, not btn_draw.disabled
+		and UnoRules.get_playable_cards(player_hand.cards, active_color, discard_pile.peek()).is_empty())
 
 	# Mão do jogador
 	for c in player_cards_container.get_children():
@@ -265,14 +266,17 @@ func _update_ui() -> void:
 	
 	for i in range(player_hand.size()):
 		var card := player_hand.get_card(i)
-		var view := UnoCard2D.new()
-		view.setup(card)
-		view.accessibility_name = "%s %s" % [tr(COLOR_NAMES[card.color_type]), UnoCardArt2D.label_for(view.kind)]
+		var view := CartaNaMao.new(card)
+		view.accessibility_name = "%s %s" % [tr(COLOR_NAMES[card.color_type]), UnoCardArt2D.label_for(UnoCardArt2D.kind_key(card))]
 		view.playable = is_player_turn and not game_over and not waiting_color_pick \
 			and UnoRules.can_play_card(card, top_card, active_color)
 		if view.playable and not _landing:
 			_drag.bind_source(view, i, player_cards_container.get_parent())
 		player_cards_container.add_child(view)
+		var falta := (_chegada - Time.get_ticks_msec()) / 1000.0
+		var ordem := i - (player_hand.size() - _novas)
+		if ordem >= 0 and falta + ordem * Vista.PASSO > 0.0:
+			view.surgir(falta + ordem * Vista.PASSO)
 	_size_hand()
 
 
@@ -280,18 +284,40 @@ func _count(hand: CardHand) -> String:
 	return "1!" if hand.size() == 1 else str(hand.size())
 
 
-func _layout_actions() -> void:
-	var compact := size.y < 900 and size.x >= 900
-	$UI/Actions.alignment = BoxContainer.ALIGNMENT_END if compact else BoxContainer.ALIGNMENT_CENTER
-	_schedule_refit()
+## O salão vai até o pé da tela, porque a mão fica sobre o feltro.
+func _arrange_room() -> void:
+	if room == null or not is_inside_tree():
+		return
+	var tela := get_viewport_rect().size
+	var topo := get_mobile_hud_metrics().content_rect.position.y
+	var deitada := tela.x > tela.y
+	room.room_share = 0.22 if deitada else 0.235
+	room.arrange(Rect2(0, topo, tela.x, tela.y - topo))
+	var carta := minf(tela.x * 0.208, tela.y * (0.175 if deitada else 0.125))
+	$UI/PlayerArea.custom_minimum_size.y = ceilf(carta * Carta.RATIO * 1.24) - _strip.offset_bottom
+	_schedule_layout()
 
 
-# Em paisagem curta, as ações ocupam a lateral livre do descarte.
-func measure_hud_bands() -> Vector2:
-	var bands := super.measure_hud_bands()
-	if $UI/Actions.alignment == BoxContainer.ALIGNMENT_END:
-		bands.y = size.y - $UI/PlayerArea.get_global_rect().position.y + HUD_GAP
-	return bands
+func _schedule_layout() -> void:
+	_arrumar.call_deferred()
+	# As faixas só assentam depois do primeiro passe de layout.
+	if not get_tree().process_frame.is_connected(_arrumar):
+		get_tree().process_frame.connect(_arrumar, CONNECT_ONE_SHOT)
+
+
+func _arrumar() -> void:
+	if not is_inside_tree():
+		return
+	var tela := get_viewport_rect().size
+	var deitada := tela.x > tela.y
+	var topo := get_mobile_hud_metrics().content_rect.position.y + (56.0 if deitada else 64.0)
+	var pe := _strip.get_global_rect().position.y
+	vista.arrumar(Rect2(0, topo, tela.x, pe - topo), deitada)
+	btn_draw.size = Vector2(maxf(150.0, btn_draw.get_combined_minimum_size().x), UIKit.TOQUE_MIN)
+	btn_draw.position = vista.lugar_do_botao(btn_draw.size)
+	_jump.size = Vector2(112, UIKit.TOQUE_MIN)
+	_jump.position = Vector2(tela.x - 128.0, pe - 100.0)
+	_size_hand()
 
 
 func _hidden_cards() -> Array[Control]:
@@ -322,29 +348,37 @@ func _show_hidden() -> void:
 		_strip.ensure_control_visible(hidden[0])
 
 
-## A mão inicial cabe inteira. A partir da oitava, a faixa rola sem apertar os alvos.
+## A mão inicial cabe inteira, em leque. A partir da oitava, a faixa rola sem
+## apertar os alvos: cada carta mostra ao menos um dedo de largura.
 func _size_hand() -> void:
-	if not player_hand:
+	if not player_hand or not vista:
 		return
 	var count := maxi(1, player_hand.size())
-	var gap := 6
-	player_cards_container.add_theme_constant_override("separation", gap)
-	var available: float = player_cards_container.get_parent().size.x
-	var width := clampf(floorf((available - gap * (count - 1)) / count), UIKit.TOQUE_MIN, 100)
+	var available := _strip.size.x
+	var height := _strip.size.y
+	var width := floorf(height / (Carta.RATIO * 1.24))
+	var folga := height - width * Carta.RATIO
+	var step := width * 0.94
+	if count > 1:
+		step = clampf(floorf((available - width - 12.0) / (count - 1)), UIKit.TOQUE_MIN, step)
+	player_cards_container.add_theme_constant_override("separation", roundi(step - width))
+	var meio := (count - 1) * 0.5
 	for view in player_cards_container.get_children():
 		view.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		view.custom_minimum_size = Vector2(width, 8 + width * 1.4)
+		view.custom_minimum_size = Vector2(width, height)
+		var lado: float = (view.get_index() - meio) / maxf(3.0, meio)
+		view.acomodar(width, folga, lado, is_player_turn and not game_over and not view.playable)
+	vista.mao = _strip.get_global_rect().get_center()
+	vista.largura_da_mao = width
 
 
 func _on_card_dropped(idx: int, point: Vector2) -> void:
-	var camera := get_viewport().get_camera_3d()
-	if not camera or rules_panel.is_open():
+	if rules_panel.is_open():
 		return
-	var center := _color_marker.global_position
-	var target := camera.unproject_position(center)
-	var edge := camera.unproject_position(center + Vector3.RIGHT * Tokens3D.CARD_LENGTH * 0.6)
-	if target.distance_to(point) <= maxf(48.0, target.distance_to(edge)):
+	if vista.area_do_descarte().grow(48.0).has_point(point):
+		_origem = point
 		_on_player_card_clicked(idx)
+		_origem = Vector2.INF
 
 
 func _on_player_card_clicked(idx: int) -> void:
@@ -354,14 +388,19 @@ func _on_player_card_clicked(idx: int) -> void:
 	var top_card := discard_pile.peek()
 	
 	if not UnoRules.can_play_card(card, top_card, active_color): return
+	if _origem == Vector2.INF and idx < player_cards_container.get_child_count():
+		_origem = player_cards_container.get_child(idx).get_global_rect().get_center()
 	
+	if em_rede:
+		_net_tocar_carta(idx)
+		return
 	# Vincule só depois da queda. Um gesto iniciado antes continua sendo rolagem.
 	_landing = create_tween()
 	_landing.tween_interval(Quality3D.duration(DEAL_TIME))
 	_landing.tween_callback(_arm_hand)
 	player_hand.remove_at(idx)
 	discard_pile.push(card)
-	_spawn_top_discard_3d(card)
+	_baixar_na_vista(card, 0)
 	
 	if card.color_type == Card.ColorType.WILD:
 		waiting_color_pick = true
@@ -389,6 +428,9 @@ func _on_color_chosen(col_type: Card.ColorType) -> void:
 		return
 	waiting_color_pick = false
 	_mostrar_modal_de_cor(false)
+	if em_rede:
+		_net_jogar({"card": _curinga, "color": col_type})
+		return
 	active_color = col_type
 	
 	var played_card := discard_pile.peek()
@@ -398,10 +440,12 @@ func _handle_card_effects_and_advance(card: Card, was_player: bool) -> void:
 	_update_ui()
 	
 	if was_player and player_hand.size() == 0:
-		_end_game(tr("UNO_WIN"), true)
+		vista.encerrar(0)
+		_end_game(tr("RESULT_YOU_WIN"), true)
 		return
 	elif not was_player and ai_hand.size() == 0:
-		_end_game(tr("UNO_LOSE"), false)
+		vista.encerrar(1)
+		_end_game(tr("NET_OPPONENT_WINS") % vista.assentos[0].title, false)
 		return
 		
 	var effect := ""
@@ -413,19 +457,26 @@ func _handle_card_effects_and_advance(card: Card, was_player: bool) -> void:
 				var drawn := _draw_from_deck()
 				if drawn:
 					hand.add(drawn)
-			effect = "%s +%d" % [tr("SCORE_AI" if was_player else "SCORE_YOU").to_upper(), hand.size() - before]
+			effect = "%s +%d" % [vista.assentos[0].title if was_player else tr("SCORE_YOU"), hand.size() - before]
+			_comprar_na_vista(1 if was_player else 0, hand.size() - before, Vista.VOO)
 		Card.SpecialType.SKIP:
 			effect = tr("UNO_TURN_SKIPPED")
 		Card.SpecialType.REVERSE:
 			effect = "⇄ " + tr("UNO_TURN_SKIPPED")
 
+	if not effect.is_empty():
+		vista.sofrer(1 if was_player else 0, card.card_type)
 	is_player_turn = was_player if not effect.is_empty() else not was_player
-	var turn := tr("YOUR_TURN" if is_player_turn else "AI_TURN_SHORT")
+	var turn := _de_quem_e_a_vez()
 	set_status(turn if effect.is_empty() else "%s · %s" % [effect, turn])
 	_update_ui()
 	if not is_player_turn:
 		await get_tree().create_timer(0.9).timeout
 		_play_ai_turn()
+
+
+func _de_quem_e_a_vez() -> String:
+	return tr("NET_YOUR_TURN") if is_player_turn else tr("NET_THEIR_TURN") % vista.assentos[0].title
 
 
 func _play_ai_turn() -> void:
@@ -440,11 +491,11 @@ func _play_ai_turn() -> void:
 		var drawn: Card = _draw_from_deck()
 		if drawn != null:
 			ai_hand.add(drawn)
-			set_status(tr("UNO_AI_DREW"))
+			_comprar_na_vista(1, 1)
 			if UnoRules.can_play_card(drawn, top_card, active_color):
 				ai_hand.cards.erase(drawn)
 				discard_pile.push(drawn)
-				_spawn_top_discard_3d(drawn)
+				_baixar_na_vista(drawn, 1)
 				if drawn.color_type == Card.ColorType.WILD:
 					active_color = UnoRules.pick_best_color_for_hand(ai_hand.cards)
 				else:
@@ -452,7 +503,8 @@ func _play_ai_turn() -> void:
 				_handle_card_effects_and_advance(drawn, false)
 				return
 		is_player_turn = true
-		set_status(tr("UNO_YOUR_TURN"))
+		set_status(_de_quem_e_a_vez() if drawn == null
+			else "%s +1 · %s" % [vista.assentos[0].title, _de_quem_e_a_vez()])
 		_update_ui()
 	else:
 		var chosen_idx := UnoAI.escolher_carta(ai_hand.cards, top_card, active_color,
@@ -461,7 +513,7 @@ func _play_ai_turn() -> void:
 			chosen_idx = playable_indices[0]
 		var card := ai_hand.remove_at(chosen_idx)
 		discard_pile.push(card)
-		_spawn_top_discard_3d(card)
+		_baixar_na_vista(card, 1)
 		
 		if card.color_type == Card.ColorType.WILD:
 			active_color = UnoRules.pick_best_color_for_hand(ai_hand.cards)
@@ -472,70 +524,222 @@ func _play_ai_turn() -> void:
 
 func _on_btn_draw_pressed() -> void:
 	if not is_player_turn or game_over or waiting_color_pick or _landing: return
+	if em_rede:
+		_net_jogar({"draw": true})
+		return
 	var drawn: Card = _draw_from_deck()
 	if drawn != null:
 		player_hand.add(drawn)
-		set_status(tr("UNO_YOU_DREW"))
-		_update_ui()
+		_comprar_na_vista(0, 1)
 		
 		# Passa a vez
 		is_player_turn = false
-		set_status(tr("AI_TURN_SHORT"))
+		set_status(_de_quem_e_a_vez())
 		_update_ui()
 		await get_tree().create_timer(0.8).timeout
 		_play_ai_turn()
 
-func _end_game(msg: String, is_player_win: bool) -> void:
-	$UI/Actions.hide()
+func _end_game(msg: String, is_player_win: bool, extra: Dictionary = {}) -> void:
+	btn_draw.hide()
+	_jump.hide()
 	shell.timer.stop()
-	finish_game(msg, is_player_win, {"time": shell.timer.get_time()})
+	finish_game(msg, is_player_win, extra.merged({"time": shell.timer.get_time()}))
 	btn_restart.hide()
 
 
-## O veu escurece a mesa junto com o modal: sem ele o modal de 420x340 flutuava
-## sobre um tabuleiro que continuava parecendo tocavel, e a mao do jogador
-## debaixo dele continuava recebendo o toque.
+## O véu escurece a mesa e segura o toque enquanto a cor não é escolhida.
 func _mostrar_modal_de_cor(visivel: bool) -> void:
 	color_picker_veil.visible = visivel
 	color_picker_modal.visible = visivel
 
 
-## Redesenha o leque de costas da IA para casar com o tamanho da mao dela.
-##
-## Cartas entram e saem uma a uma, entao o leque so cresce ou encolhe pela
-## ponta: as que ficam apenas deslizam para a nova posicao, e a que entra cai
-## do alto como qualquer carta distribuida.
-func _pintar_mao_da_ia() -> void:
-	var quantas := ai_hand.size()
+# ------------------------------------------------------------ partida em rede
+#
+# Um lance é `{"card": índice na mão}`, com `"color"` no curinga, ou
+# `{"draw": true}`. As mãos têm a mesma ordem em todos os aparelhos.
 
-	while ai_cards_3d.size() > quantas:
-		var fora: Card3D = ai_cards_3d.pop_back()
-		if is_instance_valid(fora):
-			fora.queue_free()
-
-	while ai_cards_3d.size() < quantas:
-		var c_3d: Card3D = preload("res://shared/3d/Card3D.tscn").instantiate()
-		c_3d.atlas = UnoCardAtlas3D
-		c_3d.scale = Vector3.ONE * AI_FAN_ESCALA
-		# De costas: e a mao do adversario. O verso e o mesmo do baralho da mesa.
-		c_3d.setup(UnoCardArt2D.KINDS[0], UnoCardArt2D.RED, false)
-		cards_root.add_child(c_3d)
-		ai_cards_3d.append(c_3d)
-		c_3d.position = _lugar_no_leque(ai_cards_3d.size() - 1, quantas) + Vector3(0.0, 1.6, 0.0)
-
-	for i in range(ai_cards_3d.size()):
-		var carta: Card3D = ai_cards_3d[i]
-		if not is_instance_valid(carta):
-			continue
-		carta.move_to(_lugar_no_leque(i, quantas), Tokens3D.DUR_FAST)
+func _net_comecar() -> void:
+	table = SeatTable.for_game(self, net_seats())
+	sync = MatchSync.new(self, table)
+	sync.start()
+	mesa = UnoTable.new(table.count, sync.rng)
+	player_hand = mesa.hands[table.local_index()]
+	ai_hand = CardHand.new()
+	draw_pile = mesa.draw_pile
+	discard_pile = mesa.discard_pile
+	_net_sentar()
+	_distribuir()
+	shell.timer.reset()
+	shell.timer.start()
+	_net_mostrar()
 
 
-## Onde a i-esima carta do leque da IA pousa. O leque nao passa de
-## `AI_FAN_LARGURA`: com dezoito cartas na mao ele aperta em vez de sair da
-## mesa, e a pilha densa ainda diz "muita carta" de relance.
-func _lugar_no_leque(i: int, total: int) -> Vector3:
-	if total <= 1:
-		return Vector3(0.0, 0.02, AI_FAN_Z)
-	var passo: float = minf(0.30, AI_FAN_LARGURA / float(total - 1))
-	var x: float = (float(i) - float(total - 1) * 0.5) * passo
-	return Vector3(x, 0.02 + float(i) * 0.002, AI_FAN_Z)
+## O toque na carta. O curinga pergunta a cor antes de sair da mão: até lá os
+## outros veem uma pessoa pensando, e a máquina pode assumir a cadeira inteira.
+func _net_tocar_carta(idx: int) -> void:
+	if player_hand.get_card(idx).color_type != Card.ColorType.WILD:
+		_net_jogar({"card": idx})
+		return
+	_curinga = idx
+	waiting_color_pick = true
+	_mostrar_modal_de_cor(true)
+	set_status(tr("UNO_PICK_COLOR"))
+	_update_ui()
+
+
+## A jogada produzida aqui, da pessoa ou da máquina: sai pela rede e entra na
+## mesa pelo mesmo caminho das que chegam.
+func _net_jogar(lance: Dictionary) -> void:
+	sync.send(mesa.turn, lance)
+	_net_aplicar(mesa.turn, lance)
+
+
+func _on_net_move(payload: Dictionary) -> void:
+	if not em_rede:
+		return
+	var act := sync.accept(payload)
+	if not act.is_empty():
+		_net_aplicar(act["seat"], act["a"])
+
+
+## Fora da vez, carta que não existe ou não serve, curinga sem cor: nada muda.
+func _net_aplicar(seat: int, lance: Dictionary) -> void:
+	if game_over or seat != mesa.turn:
+		return
+	var compra: Variant = lance.get("draw")
+	var idx: Variant = lance.get("card")
+	var cor: Variant = lance.get("color", Card.ColorType.NONE)
+	if compra is bool and compra:
+		var vieram := mesa.draw(seat)
+		_comprar_na_vista(_lugar(seat), vieram)
+		_net_mostrar("%s +%d" % [table.display_name(seat, self), vieram])
+	elif idx is int and cor is int and mesa.can_play(seat, idx, cor):
+		var saiu := mesa.play(seat, idx, cor)
+		if table.is_local(seat):
+			_esperar_queda()
+		_baixar_na_vista(saiu["card"], _lugar(seat))
+		_net_animar_efeito(saiu)
+		_net_mostrar(_net_efeito(saiu))
+
+
+## O lugar da cadeira na vista: 0 é o daqui, os outros na ordem em que sentam.
+func _lugar(seat: int) -> int:
+	return posmod(seat - table.local_index(), table.count)
+
+
+func _net_animar_efeito(saiu: Dictionary) -> void:
+	var tipo: String = saiu["card"].card_type
+	var vitima: int = saiu["victim"]
+	if vitima >= 0:
+		_comprar_na_vista(_lugar(vitima), saiu["drew"], Vista.VOO)
+		vista.sofrer(_lugar(vitima), tipo)
+	elif tipo == "reverse":
+		vista.sofrer(-1, tipo)
+
+
+func _net_efeito(saiu: Dictionary) -> String:
+	var carta: Card = saiu["card"]
+	if saiu["drew"] > 0:
+		return "%s +%d" % [table.display_name(saiu["victim"], self), saiu["drew"]]
+	var texto := ""
+	if saiu["victim"] >= 0:
+		texto = "%s: %s" % [table.display_name(saiu["victim"], self), tr("UNO_TURN_SKIPPED")]
+	if carta.special_type == Card.SpecialType.REVERSE:
+		texto = ("⇄ " + texto).strip_edges()
+	return texto
+
+
+## Traz a mesa para a tela e, se ela acabou, fecha a partida.
+func _net_mostrar(efeito := "") -> void:
+	active_color = mesa.active_color as Card.ColorType
+	is_player_turn = not mesa.over() and table.is_local(mesa.turn)
+	var vez := tr("NET_YOUR_TURN") if is_player_turn \
+		else tr("NET_THEIR_TURN") % table.display_name(mesa.turn, self)
+	set_status(vez if efeito == "" else "%s · %s" % [efeito, vez])
+	_update_ui()
+	if mesa.over():
+		vista.encerrar(_lugar(mesa.winner) if mesa.winner >= 0 else -1)
+	if mesa.stuck:
+		_end_game(tr("DRAW_TITLE"), false, {"mode": "online", "draw": true})
+	elif mesa.winner >= 0:
+		var venci := table.is_local(mesa.winner)
+		_end_game(tr("RESULT_YOU_WIN") if venci
+			else tr("NET_OPPONENT_WINS") % table.display_name(mesa.winner, self), venci, {"mode": "online"})
+	else:
+		_net_chamar_maquina()
+
+
+func _esperar_queda() -> void:
+	_landing = create_tween()
+	_landing.tween_interval(Quality3D.duration(DEAL_TIME))
+	_landing.tween_callback(_arm_hand)
+
+
+## A máquina só pensa no aparelho do anfitrião; nos outros a jogada dela chega
+## pela rede.
+func _net_chamar_maquina() -> void:
+	_pedido_da_maquina += 1
+	if game_over or not table.ai_runs_here(mesa.turn):
+		return
+	var pedido := _pedido_da_maquina
+	await get_tree().create_timer(0.9).timeout
+	if pedido != _pedido_da_maquina or game_over or not is_inside_tree():
+		return
+	var mao := mesa.hands[mesa.turn].cards.duplicate()
+	var idx := UnoAI.escolher_carta(mao, discard_pile.peek(), mesa.active_color,
+		mesa.hands[mesa.after()].size(), ai_level)
+	if idx < 0:
+		_net_jogar({"draw": true})
+		return
+	mao.remove_at(idx)
+	_net_jogar({"card": idx, "color": UnoRules.pick_best_color_for_hand(mao)})
+
+
+func _on_net_player_left(seat: int) -> void:
+	if not em_rede:
+		return
+	table.seat_left(seat - 1)
+	if game_over:
+		return
+	set_status(tr("NET_AI_TOOK_OVER") % net_name(seat))
+	_update_ui()
+	_net_chamar_maquina()
+
+
+func _on_net_peer_left() -> void:
+	waiting_color_pick = false
+	_mostrar_modal_de_cor(false)
+	super()
+
+
+# Os adversários ficam no alto, da esquerda para a direita na ordem das cadeiras
+# depois da daqui: o sentido da mesa é o da leitura.
+
+func _net_sentar() -> void:
+	var quem: Array[Dictionary] = []
+	for i in table.count - 1:
+		var seat := (table.local_index() + 1 + i) % table.count
+		_leques.append({"seat": seat})
+		quem.append({"persona": 1 + seat % 4, "title": table.display_name(seat, self), "caption": ""})
+	vista.sentar(quem)
+
+
+func _net_pintar_adversarios() -> void:
+	var cartas: Array[int] = [player_hand.size()]
+	var perto: int = _leques[0]["seat"]
+	for i in _leques.size():
+		var seat: int = _leques[i]["seat"]
+		cartas.append(mesa.hands[seat].size())
+		if mesa.hands[seat].size() < mesa.hands[perto].size():
+			perto = seat
+		# A máquina pode ter assumido a cadeira desde a última vez.
+		vista.assentos[i].title = table.display_name(seat, self)
+	vista.sentido = mesa.direction
+	vista.mostrar(cartas, mesa.draw_pile.size(), UnoCardArt2D.color_key(active_color),
+		-1 if mesa.over() else _lugar(mesa.turn))
+	set_duel_score(_count(player_hand), _count(mesa.hands[perto]), "SCORE_YOURS", _nome_curto(perto))
+
+
+func _nome_curto(seat: int) -> String:
+	var nome := table.display_name(seat, self)
+	return nome if nome.length() <= 9 else nome.left(8) + "…"

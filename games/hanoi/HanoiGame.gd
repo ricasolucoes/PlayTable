@@ -7,10 +7,12 @@ extends BaseGame
 
 const Rules = preload("res://games/hanoi/HanoiRules.gd")
 
-const PEG_SPACING: float = 1.9
-const DISK_HEIGHT: float = 0.18
-const BASE_Y: float = 0.12
-const LIFT_Y: float = 2.4
+const HanoiSet := preload("res://games/hanoi/HanoiSet.gd")
+const HanoiPicker := preload("res://games/hanoi/HanoiPicker.gd")
+
+## Quase de frente: o que se lê aqui é a ordem dos discos empilhados.
+const CAMERA_TILT := 24.0
+const MOVE_TIME := 0.46
 
 ## Quantos discos a torre tem. Sai do degrau da escada do DifficultyManager, e
 ## nao de um campo proprio: antes o jogo voltava sempre para 3 discos -- o mais
@@ -43,7 +45,7 @@ var auto_step_index: int = 0
 ## Toque e arrasto sobre os três pinos, projetados da própria mesa 3D. Antes só
 ## havia os três botões: dois toques eram o único jeito de mover um disco, e
 ## pegar a peça com o dedo é o gesto que a pessoa tenta primeiro.
-var picker: DragPicker3D = null
+var picker: HanoiPicker = null
 
 ## Disco que está sendo arrastado, e de onde ele saiu.
 var _drag_node: Node3D = null
@@ -56,22 +58,25 @@ var _drag_peg: int = -1
 
 var _manual_pegs: Array[Array]
 var _resume_clock := false
-var _stars := Label.new()
 var _motion: Tween
 var _advance: Tween
 
 @onready var btn_undo: Button = $UI/Actions/BtnUndo
 @onready var btn_hint: Button = $UI/Actions/BtnHint
 @onready var btn_auto_solve: Button = $UI/Actions/BtnAutoSolve
-@onready var diff_buttons_container: HBoxContainer = $UI/VBoxContainer/DifficultyBar/Buttons
+@onready var btn_size: Button = $UI/Actions/BtnSize
+@onready var size_panel: PanelContainer = $UI/SizePanel
+@onready var diff_buttons_container: HBoxContainer = $UI/SizePanel/Buttons
+@onready var peg_buttons: Control = $UI/TouchPegs
+
+var _craft := HanoiSet.new()
+var _wide := false
+var _ghosts: Array[MeshInstance3D] = []
 
 func _ready() -> void:
 	env_3d = $TabletopEnvironment3D
 	status_label = shell.status_label
-	# O reiniciar desta cena e o da barra de acoes, sempre a vista. O botao do
-	# GameShell nasce em y=223, debaixo da barra de dificuldade (234 a 322), e
-	# quando `finish_game()` o mostrava ele ficava atras dos botoes de disco:
-	# visivel pela metade e sem receber toque nenhum.
+	# O reiniciar desta cena e o da barra de acoes, sempre a vista.
 	btn_restart = $UI/Actions/BtnRestart
 	shell.restart_requested.connect(_stop_demo_or_restart)
 	menu_scene_path = BaseGame.MENU_TABULEIRO
@@ -89,123 +94,118 @@ func _ready() -> void:
 
 func measure_hud_bands() -> Vector2:
 	var vp := get_viewport_rect().size
-	var pins: HBoxContainer = $UI/PegTouchArea
 	var actions: HBoxContainer = $UI/Actions
+	var width := minf(vp.x - 24.0, 900.0)
 	actions.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	pins.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	var side_by_side := vp.x >= 940 and vp.x > vp.y
-	btn_auto_solve.add_theme_font_size_override("font_size", 26)
-	for i in pins.get_child_count():
-		var btn := pins.get_child(i) as Button
-		var caption := tr("HANOI_BTN_PEG_" + ["A", "B", "C"][i])
-		btn.text = caption.get_slice("\n", 0) if side_by_side else caption
-		btn.accessibility_name = caption.replace("\n", " ")
-		btn.add_theme_font_size_override("font_size", 26 if side_by_side else 28)
-	var width := vp.x - 24.0
-	var split := minf(floorf(width * 0.49), width - actions.get_combined_minimum_size().x - 10)
-	var height := maxf(96, pins.get_combined_minimum_size().y)
-	actions.size = Vector2(width - split - 10 if side_by_side else width, 96)
-	actions.position = Vector2(split + 22 if side_by_side else 12, vp.y - 108)
-	pins.size = Vector2(split if side_by_side else width, height)
-	pins.position = Vector2(12, vp.y - height - (12 if side_by_side else 116))
+	actions.size = Vector2(width, 96)
+	actions.position = Vector2((vp.x - width) * 0.5, vp.y - 108)
+	size_panel.size = size_panel.get_combined_minimum_size()
+	size_panel.position = Vector2((vp.x - size_panel.size.x) * 0.5, actions.position.y - size_panel.size.y - 12)
 	var bands := super()
-	return Vector2(bands.x, vp.y - pins.position.y + HUD_GAP)
+	return Vector2(bands.x, vp.y - actions.position.y + HUD_GAP)
+
+
+## A câmera comum enquadra uma área deitada, e a torre é alta. A distância sai
+## daqui: a menor em que a base e o disco erguido cabem na faixa livre.
+func _apply_fit() -> void:
+	var vp := get_viewport_rect().size
+	if env_3d == null or vp.y <= 0.0:
+		return
+	if _wide != (vp.x > vp.y):
+		_build_board()
+		_build_3d_disks()
+	var bands := measure_hud_bands()
+	var camera := env_3d.camera
+	var half_v := tan(deg_to_rad(camera.fov) * 0.5)
+	var half_h := half_v * vp.x / vp.y
+	var free := maxf(vp.y - bands.x - bands.y, vp.y * 0.35) / vp.y
+	var tilt := deg_to_rad(CAMERA_TILT)
+	var area := _craft.size()
+	var top := _craft.lift_y() + _craft.disk_height(disk_count) + 0.1
+	var corners := [Vector2(0.0, area.y * 0.5), Vector2(0.0, -area.y * 0.5),
+		Vector2(top, _craft.disk_radius * 0.5), Vector2(top, -_craft.disk_radius * 0.5)]
+	var focus := top * 0.5
+	var distance := 5.0
+	while distance < 60.0:
+		var low := INF
+		var high := -INF
+		var near := INF
+		for corner: Vector2 in corners:
+			var y := corner.x - focus
+			var depth := distance - y * sin(tilt) - corner.y * cos(tilt)
+			var up := (y * cos(tilt) - corner.y * sin(tilt)) / depth
+			low = minf(low, up)
+			high = maxf(high, up)
+			near = minf(near, depth)
+		if near > 0.5 and area.x * 0.5 / near <= half_h * 0.98 and high - low <= 2.0 * half_v * free * 0.98:
+			focus += (high + low) * 0.5 * distance / cos(tilt)
+			break
+		distance += 0.05
+	var reach := 0.5 * camera.margin * cos(tilt)
+	_fit_size = Vector2(2.0 * (distance - reach) * half_h / camera.margin, 1.0)
+	_fit_center = Vector3(0, focus, 0)
+	_fit_max_tilt = CAMERA_TILT
+	super()
+	_place_peg_buttons.call_deferred()
+
+
+## Botões sem desenho sobre os pinos: o dedo passa direto para a mesa, e o
+## teclado e o leitor de tela continuam alcançando cada pino.
+func _place_peg_buttons() -> void:
+	var camera := env_3d.camera
+	for i in 3:
+		var button := peg_buttons.get_child(i) as Button
+		var x := _get_peg_base_pos(i).x
+		var half := _craft.disk_radius
+		var top_left := camera.unproject_position(Vector3(x - half, _craft.lift_y(), 0))
+		var bottom_right := camera.unproject_position(Vector3(x + half, 0.0, half))
+		button.position = top_left
+		button.size = bottom_right - top_left
 
 
 func _setup_3d_tabletop() -> void:
-	for c in board_root.get_children(): c.queue_free()
-	for c in pegs_root.get_children(): c.queue_free()
-	for c in halos_root.get_children(): c.queue_free()
-	
-	# Base de Madeira Nobre Chanfrada
-	var base_mesh: ArrayMesh = MeshBuilder3D.board_slab(6.2, 2.6, 0.22)
-	var base_instance := MeshInstance3D.new()
-	base_instance.mesh = base_mesh
-	base_instance.position = Vector3(0.0, 0.0, 0.0)
-	base_instance.material_override = MaterialFactory3D.get_wood_walnut()
-	board_root.add_child(base_instance)
-	
-	# Moldura externa em Mogno
-	var rim_mesh: ArrayMesh = MeshBuilder3D.board_slab(6.4, 2.8, 0.08)
-	var rim_instance := MeshInstance3D.new()
-	rim_instance.mesh = rim_mesh
-	rim_instance.position = Vector3(0.0, -0.09, 0.0)
-	rim_instance.material_override = MaterialFactory3D.get_wood_mahogany()
-	board_root.add_child(rim_instance)
-	
-	# 3 Pinos Verticais e Anéis de Estação
-	for i in range(3):
-		var peg_pos := _get_peg_base_pos(i)
-		
-		# Anel / Prato metálico da estação na base
-		var plate := MeshInstance3D.new()
-		var plate_cyl := CylinderMesh.new()
-		plate_cyl.top_radius = 0.78
-		plate_cyl.bottom_radius = 0.82
-		plate_cyl.height = 0.03
-		plate_cyl.radial_segments = 36
-		plate.mesh = plate_cyl
-		plate.position = Vector3(peg_pos.x, 0.115, peg_pos.z)
-		plate.material_override = MaterialFactory3D.get_gold()
-		board_root.add_child(plate)
-		
-		# Fuso / Haste vertical de Ouro polido
-		var spindle := MeshInstance3D.new()
-		var spindle_cyl := CylinderMesh.new()
-		spindle_cyl.top_radius = 0.075
-		spindle_cyl.bottom_radius = 0.078
-		spindle_cyl.height = 1.95
-		spindle_cyl.radial_segments = 24
-		spindle.mesh = spindle_cyl
-		spindle.position = Vector3(peg_pos.x, 1.08, peg_pos.z)
-		spindle.material_override = MaterialFactory3D.get_gold()
-		pegs_root.add_child(spindle)
-		
-		# Ponteira superior esférica
-		var cap := MeshInstance3D.new()
-		var cap_sphere := SphereMesh.new()
-		cap_sphere.radius = 0.10
-		cap_sphere.height = 0.20
-		cap.mesh = cap_sphere
-		cap.position = Vector3(peg_pos.x, 2.05, peg_pos.z)
-		cap.material_override = MaterialFactory3D.get_gold()
-		pegs_root.add_child(cap)
-
-	# Anel de estacao em volta do prato de cada pino (dica e selecao).
-	halos = CellHalo3D.new()
-	halos_root.add_child(halos)
-	halos.setup(3, 0.92)
-	var alvos: Array = []
-	for i in range(3):
-		var peg_pos := _get_peg_base_pos(i)
-		alvos.append(Vector3(peg_pos.x, 0.125 - CellHalo3D.ALTURA, peg_pos.z))
-	halos.set_targets(alvos)
-		
-	# Enquadra a câmera na área do jogo
-	# Sem tema proprio a cena herda o `casino_green`, mesa de carteado, cujo teto de
-	# inclinacao de camera e 56 graus para a face da carta nao achatar. Isto aqui e
-	# tabuleiro: em retrato quem manda e a largura, a camera quer deitar mais para
-	# aproveitar a altura que sobra, e batia nesse teto. Os outros temas herdam os
-	# 74 graus do padrao.
 	var tema := GameTheme3D.parlour_walnut()
-	# A Torre de Hanoi e o unico jogo da casa cujo conteudo e VERTICAL: o que se
-	# le e a ordem dos discos empilhados, e de cima os discos se escondem uns
-	# atras dos outros. Com a HUD alta desta cena a camera queria deitar ate o
-	# teto de 74 graus e a torre virava tres circulos concentricos. Teto proprio,
-	# baixo, e o que mantem a pilha a vista.
-	tema.camera_tilt = 34.0
-	tema.camera_max_tilt = 42.0
+	tema.room_wood = &""
+	tema.room_felt = TableRoom.FELT_GREEN
+	tema.camera_tilt = CAMERA_TILT
+	tema.camera_max_tilt = CAMERA_TILT
 	env_3d.apply_theme(tema)
 
-	fit_table(Vector2(6.8, 7.0), Vector3(0, 1.15, 0))
-
-	picker = DragPicker3D.new()
+	picker = HanoiPicker.new()
+	_build_board()
 	add_child(picker)
-	picker.attach(env_3d, BASE_Y)
+	picker.attach(env_3d)
 	picker.target_tapped.connect(func(id: Variant) -> void: _on_peg_pressed(int(id)))
 	picker.drag_started.connect(_on_disco_pego)
 	picker.drag_moved.connect(_on_disco_movido)
 	picker.drag_ended.connect(_on_disco_solto)
+	fit_table(Vector2(6.8, 1.0))
+	room.room_share = 0.30
+
+
+func _build_board() -> void:
+	var vp := get_viewport_rect().size
+	_wide = vp.x > vp.y
+	_craft.measure(_wide)
+	for root in [board_root, pegs_root, halos_root]:
+		for child in root.get_children():
+			child.queue_free()
+	_craft.build_base(board_root)
+	_ghosts.clear()
+	for i in 3:
+		_craft.build_peg(pegs_root, _get_peg_base_pos(i).x)
+		var ghost := _craft.build_ghost()
+		halos_root.add_child(ghost)
+		_ghosts.append(ghost)
+
+	# Anel de estacao em volta do prato de cada pino (dica e selecao).
+	halos = CellHalo3D.new()
+	halos_root.add_child(halos)
+	halos.setup(3, _craft.disk_radius + 0.13)
+	var alvos: Array = []
+	for i in range(3):
+		alvos.append(_get_peg_base_pos(i) + Vector3.UP * (HanoiSet.BASE_Y + 0.01 - CellHalo3D.ALTURA))
+	halos.set_targets(alvos)
 	_refazer_alvos_de_toque()
 
 
@@ -218,15 +218,38 @@ func _setup_difficulty_buttons() -> void:
 		btn.text = str(d)
 		btn.tooltip_text = tr("HANOI_DISC_COUNT") % d
 		btn.custom_minimum_size = Vector2(88, 88)
-		btn.clip_text = true
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(_on_difficulty_selected.bind(d))
 		diff_buttons_container.add_child(btn)
-	_stars.add_theme_font_size_override("font_size", 26)
-	_stars.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	diff_buttons_container.add_child(_stars)
+	size_panel.add_theme_stylebox_override("panel", _panel_style())
+	for button: Button in [btn_undo, btn_hint, btn_auto_solve, btn_size, btn_restart]:
+		TableStyle.style_button(button)
+		button.add_theme_font_size_override("font_size", 26)
+	TableGlyph.apply(btn_undo, TableGlyph.Kind.UNDO, tr("BTN_UNDO"))
+	TableGlyph.apply(btn_hint, TableGlyph.Kind.HINT, tr("BTN_HINT_ICON"))
+	TableGlyph.apply(btn_restart as Button, TableGlyph.Kind.RESTART, tr("BTN_RESET"))
+	btn_size.pressed.connect(_toggle_size_panel)
+	for i in 3:
+		var peg := peg_buttons.get_child(i) as Button
+		peg.pressed.connect(_on_peg_pressed.bind(i))
+		var frame := StyleBoxFlat.new()
+		frame.draw_center = false
+		frame.set_border_width_all(4)
+		frame.set_corner_radius_all(16)
+		frame.border_color = TableStyle.GOLD
+		peg.add_theme_stylebox_override("focus", frame)
+		for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+			peg.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+
+
+func _toggle_size_panel() -> void:
+	play_click()
+	size_panel.visible = not size_panel.visible
+
+
+func _panel_style() -> StyleBoxFlat:
+	var style := TableStyle.plate()
+	style.set_content_margin_all(12)
+	return style
 
 
 ## Quantos discos cada degrau da escada vale: um disco a mais por degrau, da
@@ -253,6 +276,7 @@ static func degrau_dos_discos(discos: int) -> int:
 ## O botao de discos empurra a escada, e a escada e quem grava. Antes o numero
 ## escolhido morria ao fechar a cena.
 func _on_difficulty_selected(new_disk_count: int) -> void:
+	size_panel.hide()
 	if new_disk_count == disk_count or is_animating or is_auto_solving:
 		return
 	if not game_over and not move_history.is_empty() and not _used_auto_solver:
@@ -290,6 +314,7 @@ func _start_new_game() -> void:
 	_used_auto_solver = false
 	selected_peg = -1
 	selected_disk_node = null
+	size_panel.hide()
 	move_history.clear()
 	move_count = 0
 	shell.timer.reset()
@@ -298,6 +323,7 @@ func _start_new_game() -> void:
 	disk_count = discos_do_degrau(DifficultyManager.get_level(game_id))
 	pegs = Rules.create_initial_pegs(disk_count)
 	_build_3d_disks()
+	_apply_fit()
 	_update_ui_stats()
 	_highlight_active_difficulty_button()
 	
@@ -314,88 +340,21 @@ func _build_3d_disks() -> void:
 	disk_nodes.clear()
 	
 	for d in range(1, disk_count + 1):
-		var disk_node := _create_disk_node(d, disk_count)
+		var disk_node := _craft.build_disk(d, disk_count)
 		disks_root.add_child(disk_node)
 		disk_nodes[d] = disk_node
 		
 	_sync_disks_position_instant()
 
 
-func _create_disk_node(disk_size: int, total_disks: int) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Disk_%d" % disk_size
-	
-	# Raio proporcional ao tamanho do disco
-	var r_min: float = 0.32
-	var r_max: float = 0.82
-	var t: float = float(disk_size - 1) / float(maxi(total_disks - 1, 1))
-	var radius: float = lerpf(r_min, r_max, t)
-	
-	# Malha chanfrada de disco nobre via MeshBuilder3D
-	var mesh_inst := MeshInstance3D.new()
-	var mesh: ArrayMesh = MeshBuilder3D.disc_token(radius, DISK_HEIGHT)
-	mesh_inst.mesh = mesh
-	mesh_inst.position = Vector3(0.0, DISK_HEIGHT * 0.5, 0.0)
-	mesh_inst.material_override = _get_disk_material(disk_size)
-	root.add_child(mesh_inst)
-	
-	# Orifício / Anel central em latão dourado para o fuso
-	var hole_ring := MeshInstance3D.new()
-	var hole_cyl := CylinderMesh.new()
-	hole_cyl.top_radius = 0.11
-	hole_cyl.bottom_radius = 0.11
-	hole_cyl.height = DISK_HEIGHT + 0.01
-	hole_cyl.radial_segments = 24
-	hole_ring.mesh = hole_cyl
-	hole_ring.position = Vector3(0.0, DISK_HEIGHT * 0.5, 0.0)
-	hole_ring.material_override = MaterialFactory3D.get_gold()
-	root.add_child(hole_ring)
-	
-	# Orifício interno em obsidiana (ilusão de furo profundo)
-	var hole_inner := MeshInstance3D.new()
-	var inner_cyl := CylinderMesh.new()
-	inner_cyl.top_radius = 0.088
-	inner_cyl.bottom_radius = 0.088
-	inner_cyl.height = DISK_HEIGHT + 0.02
-	inner_cyl.radial_segments = 24
-	hole_inner.mesh = inner_cyl
-	hole_inner.position = Vector3(0.0, DISK_HEIGHT * 0.5, 0.0)
-	hole_inner.material_override = MaterialFactory3D.get_obsidian()
-	root.add_child(hole_inner)
-	
-	# Sombra de contato suave na base do disco
-	var shadow := MeshInstance3D.new()
-	var shadow_plane := PlaneMesh.new()
-	shadow_plane.size = Vector2(radius * 2.2, radius * 2.2)
-	shadow.mesh = shadow_plane
-	shadow.position = Vector3(0.0, 0.005, 0.0)
-	shadow.material_override = MaterialFactory3D.get_contact_shadow()
-	root.add_child(shadow)
-	
-	return root
-
-
-func _get_disk_material(size: int) -> StandardMaterial3D:
-	match size:
-		1: return MaterialFactory3D.get_gemstone(Color(0.92, 0.16, 0.22)) # Rubi Carmesim
-		2: return MaterialFactory3D.get_gemstone(Color(0.98, 0.58, 0.10)) # Topázio Âmbar
-		3: return MaterialFactory3D.get_gold()                           # Ouro Nobre
-		4: return MaterialFactory3D.get_gemstone(Color(0.12, 0.82, 0.38)) # Esmeralda
-		5: return MaterialFactory3D.get_gemstone(Color(0.12, 0.76, 0.80)) # Turquesa
-		6: return MaterialFactory3D.get_gemstone(Color(0.16, 0.38, 0.95)) # Safira
-		7: return MaterialFactory3D.get_gemstone(Color(0.72, 0.22, 0.90)) # Ametista
-		8: return MaterialFactory3D.get_obsidian()                        # Obsidiana Imperial
-		_: return MaterialFactory3D.get_gemstone(Color(0.85, 0.40, 0.20))
-
-
 func _get_peg_base_pos(peg_idx: int) -> Vector3:
-	var x_offset: float = (float(peg_idx) - 1.0) * PEG_SPACING
+	var x_offset: float = (float(peg_idx) - 1.0) * _craft.spacing
 	return Vector3(x_offset, 0.0, 0.0)
 
 
 func _get_disk_stack_pos(peg_idx: int, stack_index: int) -> Vector3:
 	var base := _get_peg_base_pos(peg_idx)
-	var y: float = BASE_Y + (float(stack_index) * DISK_HEIGHT)
+	var y: float = HanoiSet.BASE_Y + 0.01 + float(stack_index) * _craft.disk_height(disk_count)
 	return Vector3(base.x, y, base.z)
 
 
@@ -417,7 +376,7 @@ func _sync_disks_position_instant() -> void:
 func _on_peg_pressed(peg_idx: int) -> void:
 	if game_over or is_animating or is_auto_solving:
 		return
-		
+	size_panel.hide()
 	if not shell.timer.active:
 		shell.timer.start()
 		
@@ -434,7 +393,7 @@ func _on_peg_pressed(peg_idx: int) -> void:
 		var top_disk_size: int = Rules.get_top_disk(pegs[peg_idx])
 		selected_disk_node = disk_nodes.get(top_disk_size)
 		_animate_disk_lift(selected_disk_node, peg_idx)
-		_show_peg_halo(peg_idx, Tokens3D.COLOR_SELECTED)
+		_show_destinations(peg_idx)
 		set_status(tr("HANOI_DISK_LIFTED") % top_disk_size)
 		return
 		
@@ -476,31 +435,45 @@ func _animate_disk_lift(disk_node: Node3D, _peg_idx: int) -> void:
 	if not disk_node: return
 	_play_place_sound()
 	if AppSettings.reduced_motion():
-		disk_node.position.y = LIFT_Y
+		disk_node.position.y = _craft.lift_y()
 		return
-
-	var tw := _begin_motion().set_parallel(true)
-	tw.tween_property(disk_node, "position:y", LIFT_Y, 0.22)\
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(disk_node, "rotation_degrees:y", disk_node.rotation_degrees.y + 20.0, 0.22)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_begin_motion().tween_property(disk_node, "position:y", _craft.lift_y(), 0.22)\
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _animate_disk_lower(disk_node: Node3D, peg_idx: int, stack_idx: int) -> void:
 	if not disk_node: return
-	var target_pos := _get_disk_stack_pos(peg_idx, stack_idx)
+	_fly(disk_node, _get_disk_stack_pos(peg_idx, stack_idx), 0.34, _play_place_sound)
+
+
+## O caminho inteiro de um disco: sobe pelo pino, cruza em arco e desce
+## encaixado no outro. Cada trecho só existe se ainda faltar percorrê-lo.
+func _fly(node: Node3D, target: Vector3, duration: float, done: Callable) -> void:
 	if AppSettings.reduced_motion():
-		disk_node.position = target_pos
+		if _motion: _motion.kill()
+		node.position = target
+		done.call()
 		return
-	
-	var tw := _begin_motion().set_parallel(true)
-	tw.tween_property(disk_node, "position", target_pos, 0.20)\
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(disk_node, "rotation_degrees:y", 0.0, 0.20)
+	var tween := _begin_motion()
+	var from := node.position
+	if absf(from.x - target.x) > 0.02 or absf(from.z) > 0.02:
+		var lift := _craft.lift_y()
+		if from.y < lift - 0.05:
+			from.y = lift
+			tween.tween_property(node, "position", from, duration * 0.28)\
+				.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		var over := Vector3(target.x, lift, 0)
+		var peak := (from + over) * 0.5 + Vector3.UP * 0.5
+		tween.tween_method(func(t: float) -> void:
+			node.position = from.lerp(peak, t).lerp(peak.lerp(over, t), t), 0.0, 1.0, duration * 0.42)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_property(node, "position", target, duration * 0.30)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_callback(done)
 
 
 func _execute_move_with_animation(from_peg: int, to_peg: int, disk_node: Node3D,
-		is_undo: bool = false, custom_duration: float = 0.35) -> void:
+		is_undo: bool = false, custom_duration: float = MOVE_TIME) -> void:
 	is_animating = true
 	var res: Dictionary = Rules.execute_move(pegs, from_peg, to_peg)
 	
@@ -508,27 +481,7 @@ func _execute_move_with_animation(from_peg: int, to_peg: int, disk_node: Node3D,
 		move_history.append(res)
 		move_count += 1
 	_update_ui_stats()
-	
-	var target_stack_idx: int = pegs[to_peg].size() - 1
-	var target_pos := _get_disk_stack_pos(to_peg, target_stack_idx)
-	if AppSettings.reduced_motion():
-		disk_node.position = target_pos
-		_move_finished()
-		return
-	var peak_pos := Vector3((_get_peg_base_pos(from_peg).x + _get_peg_base_pos(to_peg).x) * 0.5, LIFT_Y + 0.3, 0.0)
-	var above_target := Vector3(target_pos.x, LIFT_Y, target_pos.z)
-	
-	var tw := _begin_motion()
-	# 1. Arco horizontal de translação no ar
-	tw.tween_property(disk_node, "position", peak_pos, custom_duration * 0.45)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.tween_property(disk_node, "position", above_target, custom_duration * 0.45)\
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	# 2. Deslizar verticalmente pelo pino com amortecimento elástico
-	tw.tween_property(disk_node, "position", target_pos, custom_duration * 0.45)\
-		.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-		
-	tw.tween_callback(_move_finished)
+	_fly(disk_node, _get_disk_stack_pos(to_peg, pegs[to_peg].size() - 1), custom_duration, _move_finished)
 
 
 func _move_finished() -> void:
@@ -553,22 +506,23 @@ func _animate_invalid_move(disk_node: Node3D, from_peg: int, to_peg: int) -> voi
 		selected_disk_node = null
 		is_animating = false
 		return
-	var target_base := _get_peg_base_pos(to_peg)
-	var return_stack_idx: int = pegs[from_peg].size() - 1
-	var return_pos := _get_disk_stack_pos(from_peg, return_stack_idx)
-	
+	var return_pos := _get_disk_stack_pos(from_peg, pegs[from_peg].size() - 1)
+	var home := Vector3(return_pos.x, _craft.lift_y(), 0)
+	var reach := lerpf(home.x, _get_peg_base_pos(to_peg).x, 0.45)
+	_show_peg_halo(to_peg, Tokens3D.COLOR_INVALID)
 	var tw := _begin_motion()
-	tw.tween_property(disk_node, "position:x", target_base.x * 0.5 + disk_node.position.x * 0.5, 0.14)
-	tw.tween_property(disk_node, "position:x", disk_node.position.x + 0.15, 0.05)
-	tw.tween_property(disk_node, "position:x", disk_node.position.x - 0.15, 0.05)
-	tw.tween_property(disk_node, "position:x", disk_node.position.x + 0.10, 0.05)
-	tw.tween_property(disk_node, "position", return_pos, 0.22)\
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		
+	tw.tween_property(disk_node, "position", Vector3(reach, home.y, 0), 0.13).set_ease(Tween.EASE_OUT)
+	for shake in [0.12, -0.12, 0.0]:
+		tw.tween_property(disk_node, "position:x", reach + shake, 0.05)
+	tw.tween_property(disk_node, "position", home, 0.12)
+	tw.tween_property(disk_node, "position", return_pos, 0.14)\
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(func():
 		selected_peg = -1
 		selected_disk_node = null
 		is_animating = false
+		_hide_all_halos()
+		_play_place_sound()
 	)
 
 
@@ -580,7 +534,7 @@ func _on_btn_undo_pressed() -> void:
 	if is_animating or is_auto_solving or game_over or move_history.is_empty():
 		return
 	play_click()
-	
+	_hide_all_halos()
 	if selected_peg != -1 and selected_disk_node:
 		var curr_peg: int = selected_peg
 		selected_peg = -1
@@ -603,21 +557,10 @@ func _on_btn_undo_pressed() -> void:
 		var target_stack_idx: int = pegs[from_peg].size() - 1
 		var target_pos := _get_disk_stack_pos(from_peg, target_stack_idx)
 		
-		if AppSettings.reduced_motion():
-			disk_node.position = target_pos
-			set_status(tr("HANOI_UNDONE"))
-			return
 		is_animating = true
-		var tw := _begin_motion()
-		tw.tween_property(disk_node, "position:y", LIFT_Y, 0.15)\
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(disk_node, "position", Vector3(target_pos.x, LIFT_Y, target_pos.z), 0.18)
-		tw.tween_property(disk_node, "position", target_pos, 0.16)\
-			.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-		tw.tween_callback(func():
+		_fly(disk_node, target_pos, MOVE_TIME, func() -> void:
 			_play_place_sound()
-			is_animating = false
-		)
+			is_animating = false)
 		set_status(tr("HANOI_UNDONE"))
 
 
@@ -635,8 +578,10 @@ func _on_btn_hint_pressed() -> void:
 	var t: int = hint["to"]
 	var disk_val: int = Rules.get_top_disk(pegs[f])
 	
+	_hide_all_halos()
 	_show_peg_halo(f, Tokens3D.COLOR_SELECTED)
 	_show_peg_halo(t, Tokens3D.COLOR_VALID)
+	_show_ghost(t, disk_val)
 	set_status(tr("HANOI_HINT") % [disk_val, _get_peg_name(f), _get_peg_name(t)])
 
 
@@ -662,7 +607,8 @@ func _start_demo() -> void:
 	_sync_disks_position_instant()
 	is_auto_solving = true
 	_used_auto_solver = true
-	btn_auto_solve.text = tr("HANOI_BTN_STOP")
+	size_panel.hide()
+	btn_auto_solve.text = tr("HANOI_BTN_STOP").trim_prefix("⏹ ")
 	auto_solution_steps.clear()
 	_plan_demo(disk_count, Rules.PEG_DESTINO)
 	auto_step_index = 0
@@ -685,7 +631,7 @@ func _run_next_auto_step() -> void:
 	var disk_val: int = Rules.get_top_disk(pegs[f])
 	var disk_node: Node3D = disk_nodes.get(disk_val)
 	
-	_execute_move_with_animation(f, t, disk_node, false, 0.28)
+	_execute_move_with_animation(f, t, disk_node, false, 0.40)
 
 
 # O maior disco só precisa se mover se ainda estiver fora do destino.
@@ -809,10 +755,13 @@ func _update_time_display() -> void:
 	_pintar_placar()
 
 
-## Jogadas e cronometro na barra de cima. O minimo e as estrelas ficam nos
-## cartoes: sao a nota da partida, nao o placar dela.
+## Jogadas e cronometro na barra de cima. As estrelas ficam no cartao de
+## resultado: sao a nota da partida, nao o placar dela.
 func _pintar_placar() -> void:
-	_stars.text = _get_stars_string(Rules.calculate_stars(move_count, disk_count))
+	btn_size.text = tr("HANOI_DISC_COUNT") % disk_count
+	for i in 3:
+		peg_buttons.get_child(i).accessibility_name = "%s, %s" % [
+			tr("HANOI_BTN_PEG_" + "ABC"[i]).replace("\n", " "), tr("HANOI_DISC_COUNT") % pegs[i].size()]
 	set_counters([
 		{"value": "%d/%d" % [move_count, Rules.get_optimal_moves(disk_count)], "label": "SCORE_PLAYS"},
 		{"value": _format_time(shell.timer.get_time()), "label": "SCORE_TIME"},
@@ -827,14 +776,6 @@ func _format_time(seconds: float) -> String:
 	return "%02d:%02d" % [m, rem_s]
 
 
-func _get_stars_string(stars: int) -> String:
-	match stars:
-		3: return "⭐⭐⭐"
-		2: return "⭐⭐☆"
-		1: return "⭐☆☆"
-		_: return "☆☆☆"
-
-
 func _show_peg_halo(peg_idx: int, color: Color) -> void:
 	if halos:
 		halos.light(peg_idx, color)
@@ -843,13 +784,36 @@ func _show_peg_halo(peg_idx: int, color: Color) -> void:
 func _hide_all_halos() -> void:
 	if halos:
 		halos.clear()
+	for ghost in _ghosts:
+		ghost.hide()
+
+
+## Com o disco no ar, os três pinos respondem: o que aceita mostra a silhueta
+## do disco no lugar do pouso; o que recusa fica só com o anel vermelho.
+func _show_destinations(from_peg: int) -> void:
+	_hide_all_halos()
+	_show_peg_halo(from_peg, Tokens3D.COLOR_SELECTED)
+	for i in 3:
+		if i == from_peg:
+			continue
+		var fits := Rules.can_move_disk(pegs, from_peg, i)
+		_show_peg_halo(i, Tokens3D.COLOR_VALID if fits else Tokens3D.COLOR_INVALID)
+		if fits:
+			_show_ghost(i, Rules.get_top_disk(pegs[from_peg]))
+
+
+func _show_ghost(peg_idx: int, disk: int) -> void:
+	var radius := _craft.radius_of(disk, disk_count)
+	var ghost := _ghosts[peg_idx]
+	ghost.position = _get_disk_stack_pos(peg_idx, pegs[peg_idx].size()) + Vector3.UP * _craft.disk_height(disk_count) * 0.5
+	ghost.scale = Vector3(radius, _craft.disk_height(disk_count) * 0.96, radius)
+	ghost.show()
 
 
 func _highlight_active_difficulty_button() -> void:
 	for btn in diff_buttons_container.get_children():
 		if not btn is Button: continue
-		var is_active: bool = btn.text == str(disk_count)
-		btn.modulate = Color(1.0, 1.0, 1.0, 1.0) if is_active else Color(0.7, 0.7, 0.7, 0.7)
+		TableStyle.style_button(btn, btn.text == str(disk_count))
 
 
 func _play_error_buzz() -> void:
@@ -882,17 +846,21 @@ func _get_audio_mgr() -> Node:
 
 ## Onde o dedo pega e solta em cada pino.
 ##
-## O alvo fica na altura do TOPO da pilha, e não na base: é lá que está o disco
-## que se pode mover, e mirar na base faria o dedo passar longe numa torre alta.
+## O pino inteiro aceita o dedo, com o topo da pilha como primeira amostra: é
+## onde está o disco que se pode mover.
 func _refazer_alvos_de_toque() -> void:
 	if picker == null or pegs.size() < 3:
 		return
 	var alvos: Dictionary = {}
 	for i in range(3):
-		var pilha: Array = pegs[i]
-		var altura: float = BASE_Y + DISK_HEIGHT * float(maxi(pilha.size(), 1))
-		var base: Vector3 = _get_peg_base_pos(i)
-		alvos[i] = Vector3(base.x, altura, base.z)
+		var base := _get_peg_base_pos(i)
+		var stack := maxf(float(pegs[i].size()) - 0.5, 0.3) * _craft.disk_height(disk_count)
+		var samples: Array = [base + Vector3.UP * (HanoiSet.BASE_Y + stack)]
+		var y := 0.2
+		while y < _craft.lift_y() + 0.8:
+			samples.append(base + Vector3.UP * y)
+			y += 0.5
+		alvos[i] = samples
 	picker.set_targets(alvos)
 
 
@@ -908,6 +876,7 @@ func _on_disco_pego(id: Variant) -> void:
 		picker.cancel_drag()
 		return
 
+	size_panel.hide()
 	# Sair de um disco já erguido por toque deixaria dois discos no ar.
 	if selected_peg != -1:
 		_on_peg_pressed(selected_peg)
@@ -920,22 +889,21 @@ func _on_disco_pego(id: Variant) -> void:
 	_drag_peg = peg
 	_drag_node = disk_nodes.get(Rules.get_top_disk(pilha_peg))
 	_play_place_sound()
-	_show_peg_halo(peg, Tokens3D.COLOR_SELECTED)
+	_show_destinations(peg)
 
 
-func _on_disco_movido(_from_id: Variant, over: Variant, world: Vector3) -> void:
-	if _drag_node == null:
+func _on_disco_movido(_from_id: Variant, _over: Variant, world: Vector3) -> void:
+	if _drag_node == null or not world.is_finite():
 		return
-	# Acompanha o dedo sem tween: tween aqui atrasaria o disco em relação ao
-	# ponto tocado, e o gesto pareceria emperrado.
-	_drag_node.position = Vector3(world.x, BASE_Y + LIFT_Y * 0.5, world.z)
-	_hide_all_halos()
-	_show_peg_halo(_drag_peg, Tokens3D.COLOR_SELECTED)
-
-	if over != null and int(over) != _drag_peg:
-		var destino: int = int(over)
-		var pode: bool = Rules.can_move_disk(pegs, _drag_peg, destino)
-		_show_peg_halo(destino, Tokens3D.COLOR_VALID if pode else Tokens3D.COLOR_INVALID)
+	# Segue o dedo sem tween, que atrasaria o disco. Junto do pino ele desliza
+	# pela haste; fora dela só anda por cima das ponteiras.
+	var home := _get_disk_stack_pos(_drag_peg, pegs[_drag_peg].size() - 1)
+	var lift := _craft.lift_y()
+	if world.y < lift and absf(world.x - home.x) < 0.45:
+		_drag_node.position = Vector3(home.x, maxf(world.y, home.y), 0)
+		return
+	var limit := _craft.spacing + 0.3
+	_drag_node.position = Vector3(clampf(world.x, -limit, limit), clampf(world.y, lift, lift + 0.5), 0)
 
 
 func _on_disco_solto(from_id: Variant, to: Variant) -> void:

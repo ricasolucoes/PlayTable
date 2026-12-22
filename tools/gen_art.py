@@ -37,6 +37,10 @@ MANIFESTOS = RAIZ / "tools" / "art"
 
 MODELO_PADRAO = "gemini-3.1-flash-image"
 
+# Reserva para quando a cota do Gemini acaba. O `gpt-image-1` saiu do ar.
+# Conferido em 2026-12-22 na lista de modelos da conta.
+MODELO_OPENAI = "gpt-image-2.6-flare"
+
 # Fundo chroma pedido ao modelo. Verde puro porque nenhuma peça de tabuleiro é
 # verde puro, e porque transparência pedida ao modelo costuma voltar cinza.
 CHROMA = "#00FF00"
@@ -348,7 +352,7 @@ def gerar_um_openai(man, asset):
             "Authorization": f"Bearer {api_key}"
         },
         json={
-            "model": "gpt-image-1",
+            "model": MODELO_OPENAI,
             "prompt": prompt,
             "n": 1,
             "size": "1024x1024"
@@ -362,9 +366,9 @@ def gerar_um_openai(man, asset):
         img_url = data["data"][0]["url"]
         img_resp = requests.get(img_url, timeout=60)
         img_resp.raise_for_status()
-        return img_resp.content, "gpt-image-1"
+        return img_resp.content, MODELO_OPENAI
     elif "b64_json" in data["data"][0]:
-        return base64.b64decode(data["data"][0]["b64_json"]), "gpt-image-1"
+        return base64.b64decode(data["data"][0]["b64_json"]), MODELO_OPENAI
     else:
         raise RuntimeError(f"Formato de resposta desconhecido: {data}")
 

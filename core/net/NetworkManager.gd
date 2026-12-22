@@ -1,610 +1,641 @@
 extends Node
 
-## Partidas em rede: dois aparelhos, uma mesa.
+## Partidas em rede: de dois a oito aparelhos na mesma mesa.
 ##
-## Duas formas de chegar ao mesmo lugar:
+## Há duas portas para a mesma sala:
 ##
-##   - **Na mesma rede Wi-Fi** (`Transport.LAN`): um aparelho abre a sala
-##     (servidor ENet na porta `PORT`) e responde a quem procura na rede por UDP
-##     (`DISCOVERY_PORT`); o outro encontra a sala na lista ou digita o endereco.
-##     Nao precisa de servidor nenhum -- funciona no hotspot do proprio celular.
-##   - **Pela internet** (`Transport.RELAY`): em dois tempos, porque sao duas
-##     coisas diferentes. Primeiro a **sala**, que e cadastro: uma chamada HTTP
-##     comum ao RicaGames (`POST /api/v1/rooms`) devolve um codigo de cinco
-##     letras e o endereco do socket daquela partida. So depois a **partida**,
-##     que e conversa: os dois aparelhos abrem o WebSocket do relay e ficam
-##     ligados enquanto jogam. Servidor fora do ar em qualquer um dos dois
-##     tempos termina em `State.ONLINE_UNAVAILABLE`, a tela de sala diz que o
-##     online esta fora, e o resto do aplicativo segue inteiro -- como o
-##     contrato exige (`docs/server/api-contract.md`, secao 4).
+##   - **Rede local** (`Transport.LAN`): um aparelho abre a sala nele mesmo
+##     (`LanHub`) e os outros a encontram na lista ou digitam o endereço. Não
+##     precisa de servidor nem de internet; serve o hotspot do celular.
+##   - **Internet** (`Transport.RELAY`): o servidor `rust/rooms` guarda a sala.
+##     Dá para entrar por código, pela lista de salas abertas ou pela partida
+##     rápida. Sem servidor o estado vira `ONLINE_UNAVAILABLE` e o resto do
+##     aplicativo segue inteiro (`docs/server/salas.md`).
 ##
-## Os dois transportes falam o mesmo protocolo: RPCs deste autoload, que existe
-## no mesmo caminho (`/root/NetworkManager`) nos dois aparelhos. O jogo nao
-## sabe por onde a jogada viajou: `send_move()` de um lado vira `move_received`
-## do outro, e `BaseGame` entrega ao `_on_net_move()` de cada jogo.
+## As duas falam o mesmo contrato por `RoomLink`, e o jogo não sabe por onde a
+## jogada viajou: `send_move()` de um lado vira `move_received` nos outros, na
+## mesma ordem para todos.
 ##
-## Assentos: quem abre a sala e o jogador 1 (`local_seat == 1`), quem entra e o
-## 2. E o jogo quem decide o que cada assento significa (X ou O, vermelho ou
-## amarelo, pretas ou brancas).
+## Lugares vão de 1 a N. O anfitrião (`host_seat`) é o 1 até sair; depois, o
+## primeiro que ficou. É ele quem calcula a máquina e abre a próxima rodada.
+##
+## A fila de entrada (`_inbox`) espera a cena estar pronta e parada
+## (`BaseGame.net_busy()`): sem ela, a jogada que chega durante a troca de cena
+## ou no meio de uma animação se perderia, e os aparelhos discordariam.
 
 signal state_changed(state: int)
-signal room_found(info: Dictionary)
 signal rooms_changed(rooms: Array)
+signal public_rooms_changed(rooms: Array)
 signal match_started(game_id: String)
 signal room_ready(code: String)
+signal players_changed
 signal move_received(payload: Dictionary)
 signal restart_received
+## Alguém saiu, e a mesa continua sem essa pessoa.
+signal player_left(seat: int)
+## A partida acabou: não sobrou com quem jogar, ou a sala fechou.
 signal peer_left
+signal link_changed(online: bool)
 signal failed(reason_key: String)
 
-enum State { OFFLINE, HOSTING, JOINING, CONNECTED, ONLINE_UNAVAILABLE }
+## `HOSTING` e `WAITING` são a sala antes do começo, para quem abriu e para
+## quem entrou.
+enum State { OFFLINE, HOSTING, JOINING, CONNECTED, ONLINE_UNAVAILABLE, WAITING }
 enum Transport { LAN, RELAY }
 
+const Wire := preload("res://core/net/RoomWire.gd")
+const RoomLink := preload("res://core/net/RoomLink.gd")
+const LanHub := preload("res://core/net/LanHub.gd")
+const LanBeacon := preload("res://core/net/LanBeacon.gd")
+const NetNotice := preload("res://core/net/NetNotice.gd")
+
+const PROTOCOL := Wire.PROTOCOL
 const PORT := 47474
-const DISCOVERY_PORT := 47475
-const BEACON_ASK := "PLAYTABLE?"
-const BEACON_TAG := "PLAYTABLE!"
+const API_BASE := "https://games.ricasolucoes.com.br/api/v2"
+const LIST_TIMEOUT := 10.0
+## Tempo para o aviso de saída terminar de deixar o aparelho.
+const PARTING := 1.5
 
-## Versao do protocolo. Muda quando um RPC muda de assinatura; dois aparelhos
-## com versoes diferentes nao entram na mesma sala.
-const PROTOCOL := 1
-
-## Onde a sala e cadastrada. `https://` e obrigatorio (secao 2 do contrato); o
-## endereco do socket da partida nao esta escrito aqui de proposito -- quem diz
-## e a resposta da sala, e assim mudar o relay de lugar nao pede aplicativo novo.
-const API_BASE := "https://games.ricasolucoes.com.br/api/v1"
-
-## Quanto tempo o cadastro tem para responder. Curto, como manda a secao 4: sem
-## servidor, o jogador espera segundos e volta a jogar offline.
-const API_TIMEOUT := 12.0
-
-## Quanto tempo o socket da partida tem para abrir depois de a sala existir.
-const RELAY_TIMEOUT := 8.0
-
-## Quanto tempo uma sala vista na rede fica na lista sem responder de novo.
-const ROOM_TTL := 4.0
-const SCAN_INTERVAL := 1.0
+const REASONS := {
+	"room_not_found": "NET_ROOM_NOT_FOUND",
+	"room_full": "NET_ROOM_FULL",
+	"room_started": "NET_ROOM_STARTED",
+	"version": "NET_VERSION_MISMATCH",
+	"idle": "NET_ROOM_EXPIRED",
+	"lost": "NET_CONNECTION_LOST",
+	"host_left": "NET_HOST_LEFT",
+}
 
 var state: int = State.OFFLINE
 var transport: int = Transport.LAN
 var game_id: String = ""
 var local_seat: int = 0
-var opponent_name: String = ""
+var host_seat: int = 1
 var room_code: String = ""
+## `{"name", "on", "gone"}` por lugar; o lugar 1 é o índice 0.
+var players: Array = []
+var room: Dictionary = {}
 
-var _peer: MultiplayerPeer = null
-var _http: HTTPRequest = null
-var _udp: PacketPeerUDP = null
-var _scan_timer: float = 0.0
-var _relay_timer: float = 0.0
-var _rooms: Dictionary = {}   # "ip" -> {"ip", "name", "game_id", "seen"}
-var _partner_id: int = 0
+## A rodada em andamento e o sorteio dela, iguais em todos os aparelhos.
+var round_number: int = 0
+var round_seed: int = 0
 
-## Jogadas enviadas quando nao ha peer -- so na suite, com `_test_activate()`.
+## Quem mandou a jogada que `move_received` está entregando.
+var move_sender: int = 0
+
+## O nome de quem está do outro lado, nas partidas de duas pessoas.
+var opponent_name: String:
+	get:
+		for seat in range(1, players.size() + 1):
+			if seat != local_seat:
+				return player_name_of(seat)
+		return ""
+
+## Por que a partida terminou, quando não foi a saída de alguém.
+var end_reason_key: String = ""
+
+## Jogadas enviadas sem ligação nenhuma -- só na suíte, com `_test_activate()`.
 var sent_moves: Array[Dictionary] = []
+
+var _link: RoomLink = null
+var _hub: LanHub = null
+var _beacon: LanBeacon = null
+var _table: BaseGame = null
+var _inbox: Array[Dictionary] = []
+var _parting: Array = []   # [WebSocketPeer, tempo]
+var _http: HTTPRequest = null
+## Um convidado pediu outra partida.
+var _again := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	multiplayer.peer_connected.connect(_on_peer_connected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	multiplayer.connected_to_server.connect(_on_connected_to_server)
-	multiplayer.connection_failed.connect(_on_connection_failed)
-	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	set_process(false)
+	add_child(NetNotice.new())
+
+
+func _process(delta: float) -> void:
+	# Cópias locais: um aviso no meio da leitura pode fechar a sala e soltar
+	# o objeto que ainda está rodando.
+	var hub := _hub
+	var link := _link
+	var beacon := _beacon
+	if hub != null:
+		hub.poll(delta)
+	if link != null:
+		link.poll(delta)
+	if beacon != null:
+		beacon.poll(delta)
+	_deliver()
+	for i in range(_parting.size() - 1, -1, -1):
+		var ws: WebSocketPeer = _parting[i][0]
+		ws.poll()
+		_parting[i][1] -= delta
+		if ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
+			_parting.remove_at(i)
+		elif _parting[i][1] <= 0.0:
+			ws.close(-1)
+			_parting.remove_at(i)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED:
+		if _hub != null and OS.get_name() == "iOS":
+			_hub.relisten()
+		if _link != null:
+			_link.refresh()
 
 
 # ----------------------------------------------------------------- consultas
 
-## Verdadeiro durante uma partida em rede: e o que o jogo consulta no `_ready`.
+## Verdadeiro durante uma partida em rede: é o que o jogo consulta no `_ready`.
 func is_active() -> bool:
 	return state == State.CONNECTED and game_id != ""
 
 
+## Dentro de uma sala que ainda não começou.
+func in_lobby() -> bool:
+	return state == State.HOSTING or state == State.WAITING
+
+
 func is_host() -> bool:
-	return local_seat == 1
+	return local_seat != 0 and local_seat == host_seat
 
 
+func can_start() -> bool:
+	return state == State.HOSTING and players.size() >= int(room.get("min", 2))
+
+
+## Lugares com gente, inclusive quem está reconectando.
+func humans() -> int:
+	return players.filter(func(p: Dictionary) -> bool: return not p.get("gone", false)).size()
+
+
+func has_human(seat: int) -> bool:
+	return seat >= 1 and seat <= players.size() and not players[seat - 1].get("gone", false)
+
+
+func is_online(seat: int) -> bool:
+	return has_human(seat) and bool(players[seat - 1].get("on", true))
+
+
+## O outro lugar de uma partida de duas pessoas.
 func remote_seat() -> int:
 	return 2 if local_seat == 1 else 1
 
 
-## De quem e a vez, na convencao de assentos: `player` e 1 ou 2.
+## De quem é a vez, na convenção de lugares: `player` é 1 ou 2.
 func is_my_turn(player: int) -> bool:
 	return player == local_seat
 
 
 func player_name() -> String:
 	if PlayGamesManager != null and PlayGamesManager.is_logged_in():
-		var nome: String = PlayGamesManager.player_name()
+		var nome: String = Wire.clean_name(PlayGamesManager.player_name())
 		if nome != "":
 			return nome
 	return tr("NET_PLAYER_DEFAULT")
 
 
-## O endereco IPv4 privado deste aparelho na rede local, ou "" fora de uma.
+## O nome na mesa. Sem Play Games todos se chamam "Jogador", e quatro iguais
+## não dizem de quem é a vez: nome repetido ou vazio ganha o número do lugar.
+func player_name_of(seat: int) -> String:
+	if seat < 1 or seat > players.size():
+		return tr("NET_OPPONENT")
+	var nome: String = str(players[seat - 1].get("name", ""))
+	var iguais := players.filter(func(p: Dictionary) -> bool: return str(p.get("name", "")) == nome).size()
+	if nome == "":
+		return "%s %d" % [tr("NET_PLAYER_DEFAULT"), seat]
+	return "%s %d" % [nome, seat] if iguais > 1 else nome
+
+
+## O endereço deste aparelho na rede local, ou "" fora de uma.
 func local_address() -> String:
-	for addr in IP.get_local_addresses():
-		var a: String = addr
-		if a.begins_with("192.168.") or a.begins_with("10."):
-			return a
-		if a.begins_with("172."):
-			var segundo := int(a.get_slice(".", 1))
-			if segundo >= 16 and segundo <= 31:
-				return a
-	return ""
+	var all := LanBeacon.local_addresses()
+	return all[0] if not all.is_empty() else ""
 
 
 func rooms() -> Array:
-	var lista: Array = []
-	for info in _rooms.values():
-		lista.append(info)
-	lista.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]) < str(b["name"]))
-	return lista
+	return _beacon.rooms() if _beacon != null else []
 
 
-# --------------------------------------------------------------------- sala
+# ---------------------------------------------------------------- rede local
 
-## A rede só pode abrir as mesmas cenas oferecidas pelo lobby. Um jogo solo,
-## inclusive um simulador bloqueado, nunca é destino de anúncio ou RPC.
-static func _network_game(id: String) -> GameDefinition:
-	for game in GameCatalog.get_net_games():
-		if GameCatalog.game_id_of(game) == id:
-			return game
-	return null
-
-
-## Abre uma sala na rede local para `p_game_id` e passa a responder a quem
-## procura. Quem entrar comeca a partida nos dois aparelhos.
-func host(p_game_id: String) -> bool:
-	if _network_game(p_game_id) == null:
+## Abre uma sala neste aparelho e passa a responder a quem procura.
+## `seats` é o tamanho da mesa; zero usa o máximo do jogo.
+func host(p_game_id: String, seats: int = 0) -> bool:
+	var def := GameCatalog.net_game(p_game_id)
+	if def == null:
 		failed.emit("NET_ERROR_HOST")
 		return false
 	leave()
-	var enet := ENetMultiplayerPeer.new()
-	var erro := enet.create_server(PORT, 1)
-	if erro != OK:
-		_falhar("NET_ERROR_HOST")
+	var hub := LanHub.new()
+	if not hub.open(PORT, p_game_id, _seats(def, seats), def.net_min):
+		_fail("NET_ERROR_HOST")
 		return false
-	_peer = enet
-	multiplayer.multiplayer_peer = enet
+	_hub = hub
 	transport = Transport.LAN
 	game_id = p_game_id
-	local_seat = 1
-	room_code = local_address()
-	_abrir_farol()
-	_set_state(State.HOSTING)
+	room_code = _shown_address()
+	_beacon = LanBeacon.new()
+	_beacon.announce(_announcement)
+	_set_state(State.JOINING)
+	_open_link("ws://127.0.0.1:%d" % hub.port, {"op": "create", "name": player_name()})
 	return true
 
 
-## Entra na sala de `address` (rede local).
+## Entra na sala de `address`: "192.168.1.5" ou "192.168.1.5:47475".
 func join(address: String) -> bool:
 	leave()
-	var enet := ENetMultiplayerPeer.new()
-	var erro := enet.create_client(address.strip_edges(), PORT)
-	if erro != OK:
-		_falhar("NET_ERROR_JOIN")
-		return false
-	_peer = enet
-	multiplayer.multiplayer_peer = enet
 	transport = Transport.LAN
-	local_seat = 2
-	room_code = address.strip_edges()
+	var parts := address.strip_edges().split(":")
+	var port := int(parts[1]) if parts.size() == 2 else PORT
+	if parts.size() > 2 or not parts[0].is_valid_ip_address() or port < 1 or port > 65535:
+		_fail("NET_ERROR_ADDRESS")
+		return false
+	room_code = parts[0]
 	_set_state(State.JOINING)
+	_open_link("ws://%s:%d" % [parts[0], port], {"op": "join", "name": player_name()})
 	return true
 
 
-## Procura salas na rede: manda o farol em broadcast a cada `SCAN_INTERVAL` e
-## junta as respostas em `rooms()`.
+## Procura salas na rede; o que achar sai em `rooms_changed`.
 func start_scan() -> void:
-	_fechar_udp()
-	_udp = PacketPeerUDP.new()
-	_udp.set_broadcast_enabled(true)
-	_udp.bind(0)
-	_rooms.clear()
-	_scan_timer = 0.0
-	set_process(true)
+	if state != State.OFFLINE and state != State.ONLINE_UNAVAILABLE:
+		return
+	_beacon = LanBeacon.new()
+	_beacon.changed.connect(func(found: Array) -> void: rooms_changed.emit(found))
+	_beacon.scan()
 
 
 func stop_scan() -> void:
-	if state == State.OFFLINE:
-		_fechar_udp()
-		set_process(false)
+	if _hub == null and _beacon != null:
+		_beacon.close()
+		_beacon = null
 
 
-## Sala pela internet: `code` vazio abre uma sala nova; com codigo, entra na
-## sala de um amigo. A sala nasce numa chamada HTTP -- e cadastro, nao partida --
-## e o socket so abre depois, no endereco que a resposta trouxer. Sem servidor,
-## termina em ONLINE_UNAVAILABLE sem atrapalhar o resto do aplicativo.
-func connect_online(p_game_id: String, code: String = "") -> void:
-	if (code.is_empty() or not p_game_id.is_empty()) and _network_game(p_game_id) == null:
+func _announcement() -> String:
+	if _hub == null or not _hub.joinable():
+		return ""
+	return LanBeacon.build(player_name(), _hub.game, _hub.port, _hub.players(), _hub.cap)
+
+
+## O endereço que o amigo digita. A porta só aparece quando não é a de sempre.
+func _shown_address() -> String:
+	var ip := local_address()
+	if ip == "" or _hub == null or _hub.port == PORT:
+		return ip
+	return "%s:%d" % [ip, _hub.port]
+
+
+# ------------------------------------------------------------------ internet
+
+## O endereço da API. A variável de ambiente existe para a suíte e para testes
+## com um servidor local; no aparelho ela nunca está definida.
+static func api_base() -> String:
+	var chosen := OS.get_environment("PLAYTABLE_API")
+	return chosen if chosen != "" else API_BASE
+
+
+## Sem código, abre uma sala; com código, entra na de um amigo. `public` põe a
+## sala na lista que qualquer jogador vê.
+func connect_online(p_game_id: String, code: String = "", seats: int = 0, public: bool = false) -> void:
+	var clean := code.strip_edges().to_upper()
+	if clean != "":
+		_go_online("", {"op": "join", "code": clean})
+		return
+	var def := GameCatalog.net_game(p_game_id)
+	if def == null:
 		failed.emit("NET_ERROR_JOIN")
 		return
+	_go_online(p_game_id, {"op": "create", "game": p_game_id, "seats": _seats(def, seats),
+		"min": def.net_min, "public": public})
+
+
+## Partida rápida: senta na primeira mesa aberta do jogo ou abre uma e espera.
+func quick_match(p_game_id: String, seats: int = 0) -> void:
+	var def := GameCatalog.net_game(p_game_id)
+	if def == null:
+		failed.emit("NET_ERROR_JOIN")
+		return
+	_go_online(p_game_id, {"op": "quick", "game": p_game_id, "seats": _seats(def, seats), "min": def.net_min})
+
+
+func _go_online(p_game_id: String, hello: Dictionary) -> void:
 	leave()
 	transport = Transport.RELAY
 	game_id = p_game_id
-	local_seat = 1 if code == "" else 2
-	room_code = code.strip_edges().to_upper()
+	room_code = str(hello.get("code", ""))
+	hello["name"] = player_name()
 	_set_state(State.JOINING)
-	_pedir_sala()
+	_open_link(api_base().replace("http", "ws") + "/rooms/play", hello)
 
 
-## O endereco da API. A variavel de ambiente existe para a suite e para o teste
-## de mesa apontarem a um servidor local; no aparelho ela nunca esta definida.
-static func api_base() -> String:
-	var escolhido := OS.get_environment("PLAYTABLE_API")
-	return escolhido if escolhido != "" else API_BASE
-
-
-## Abre a sala (sem codigo) ou entra na de um amigo (com codigo).
-func _pedir_sala() -> void:
-	_http = HTTPRequest.new()
-	_http.timeout = API_TIMEOUT
-	add_child(_http)
-	_http.request_completed.connect(_on_sala_respondida)
-
-	var cabecalhos := PackedStringArray([
-		"Content-Type: application/json",
-		"Accept: application/json",
-	])
-	var url := ""
-	var corpo := {"player_name": player_name(), "protocol": PROTOCOL}
-	if room_code == "":
-		url = "%s/rooms" % api_base()
-		corpo["game"] = game_id
-		# Retentativa nao pode virar sala duplicada (contrato, secao 6).
-		cabecalhos.append("Idempotency-Key: %s" % _nova_chave())
-	else:
-		url = "%s/rooms/%s/join" % [api_base(), room_code]
-
-	if _http.request(url, cabecalhos, HTTPClient.METHOD_POST, JSON.stringify(corpo)) != OK:
-		_online_fora()
-
-
-func _on_sala_respondida(resultado: int, codigo_http: int, _cabecalhos: PackedStringArray, corpo: PackedByteArray) -> void:
-	_soltar_http()
-	if state != State.JOINING or transport != Transport.RELAY:
-		return  # o jogador desistiu enquanto o servidor pensava
-	if resultado != HTTPRequest.RESULT_SUCCESS:
-		# Tempo esgotado, DNS que nao resolve, conexao recusada: tudo a mesma
-		# coisa para o jogador -- nao ha servidor agora (contrato, secao 4).
-		_online_fora()
-		return
-
-	var lido: Variant = JSON.parse_string(corpo.get_string_from_utf8())
-	var resposta: Dictionary = lido if lido is Dictionary else {}
-
-	if codigo_http >= 400:
-		var motivo := ""
-		if resposta.has("erro") and resposta["erro"] is Dictionary:
-			motivo = str((resposta["erro"] as Dictionary).get("codigo", ""))
-		match motivo:
-			"sala_inexistente":
-				_falhar("NET_ROOM_NOT_FOUND")
-			"sala_cheia":
-				_falhar("NET_ROOM_FULL")
-			"protocolo_diferente":
-				_falhar("NET_VERSION_MISMATCH")
-			_:
-				_online_fora()
-		return
-
-	var dados: Dictionary = resposta.get("data", {}) if resposta.get("data") is Dictionary else {}
-	var endereco := str(dados.get("ws_url", ""))
-	if endereco == "":
-		_online_fora()
-		return
-
-	room_code = str(dados.get("code", room_code))
-	if dados.get("game", "") != "":
-		game_id = str(dados["game"])
-		if _network_game(game_id) == null:
-			_falhar("NET_ERROR_JOIN")
-			return
-	room_ready.emit(room_code)
-	_abrir_socket(endereco)
-
-
-## O socket da partida. Daqui para a frente e o mesmo caminho da rede local:
-## os RPCs nao sabem por onde a jogada viajou.
-func _abrir_socket(url: String) -> void:
-	var ws := WebSocketMultiplayerPeer.new()
-	if ws.create_client(url) != OK:
-		_online_fora()
-		return
-	_peer = ws
-	multiplayer.multiplayer_peer = ws
-	_relay_timer = RELAY_TIMEOUT
-	set_process(true)
-
-
-## Uma chave por tentativa de abrir sala, no formato do contrato.
-func _nova_chave() -> String:
-	var bytes := PackedByteArray()
-	for i in 16:
-		bytes.append(randi() % 256)
-	return "%d-%s" % [Time.get_unix_time_from_system(), bytes.hex_encode()]
-
-
-func _online_fora() -> void:
-	_desligar_peer()
-	_relay_timer = 0.0
-	_set_state(State.ONLINE_UNAVAILABLE)
-
-
-## `cancelar` so quando a resposta ainda nao chegou: cancelar de dentro do
-## `request_completed` seria pedir para interromper o que ja terminou.
-func _soltar_http(cancelar: bool = false) -> void:
+## Pede a lista de salas públicas do jogo; sai em `public_rooms_changed`. Sem
+## servidor a lista vem vazia e nada mais acontece.
+func fetch_public_rooms(p_game_id: String) -> void:
 	if _http == null:
+		_http = HTTPRequest.new()
+		_http.timeout = LIST_TIMEOUT
+		add_child(_http)
+		_http.request_completed.connect(_on_list)
+	_http.cancel_request()
+	_http.request("%s/rooms?game=%s" % [api_base(), p_game_id.uri_encode()])
+
+
+func _on_list(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	var found: Array = []
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		var raw: Variant = Wire.parse(body.get_string_from_utf8()).get("rooms", [])
+		for entry in (raw if raw is Array else []):
+			if entry is Dictionary and GameCatalog.net_game(str(entry.get("game", ""))) != null:
+				found.append({"code": str(entry.get("code", "")), "game_id": str(entry["game"]),
+					"name": Wire.clean_name(str(entry.get("host", ""))),
+					"players": int(entry.get("players", 0)), "cap": int(entry.get("cap", 0))})
+	public_rooms_changed.emit(found)
+
+
+# ---------------------------------------------------------------------- sala
+
+static func _seats(def: GameDefinition, wanted: int) -> int:
+	return clampi(wanted if wanted > 0 else def.net_max, def.net_min, def.net_max)
+
+
+func _open_link(url: String, hello: Dictionary) -> void:
+	_link = RoomLink.new()
+	_link.room_updated.connect(_on_room)
+	_link.message.connect(_on_message)
+	_link.seat_presence.connect(_on_presence)
+	_link.seat_left.connect(_on_seat_left)
+	_link.link_changed.connect(func(online: bool) -> void: link_changed.emit(online))
+	_link.ended.connect(_on_ended)
+	_link.open(url, hello)
+
+
+## Quem abriu a sala começa sem esperar a mesa encher.
+func start_match() -> void:
+	if can_start() and _link != null:
+		_link.start()
+
+
+func _on_room(info: Dictionary) -> void:
+	var fresh := room.is_empty()
+	room = info
+	var listed: Array = info["players"] if info.get("players") is Array else []
+	if state == State.CONNECTED:
+		# A volta de uma queda no meio da partida. Quem saiu nesse meio-tempo
+		# chega pela ordem das jogadas; daqui só interessa a presença.
+		for i in mini(listed.size(), players.size()):
+			players[i]["on"] = bool(listed[i].get("on", false))
+		players_changed.emit()
 		return
-	if cancelar:
-		_http.cancel_request()
-	_http.queue_free()
-	_http = null
+	var def := GameCatalog.net_game(str(info.get("game", "")))
+	var seat: int = info["seat"]
+	if def == null or seat < 1 or seat > listed.size() or listed.size() > def.net_max:
+		_fail("NET_ERROR_JOIN")
+		return
+	game_id = str(info["game"])
+	local_seat = seat
+	host_seat = info["host"]
+	players = listed
+	for p in players:
+		p["name"] = Wire.clean_name(str(p.get("name", "")))
+	if str(info.get("code", "")) != "":
+		room_code = str(info["code"])
+	if bool(info.get("started", false)):
+		_begin(info["seed"])
+		return
+	_set_state(State.HOSTING if is_host() else State.WAITING)
+	if fresh:
+		room_ready.emit(room_code)
+	players_changed.emit()
 
 
-## Sai da sala, seja qual for o estado. O outro lado recebe `peer_left`.
+func _begin(seed_value: int) -> void:
+	round_number = 1
+	round_seed = seed_value
+	_inbox.clear()
+	_table = null
+	if _beacon != null:
+		_beacon.close()
+		_beacon = null
+	_set_state(State.CONNECTED)
+	players_changed.emit()
+	match_started.emit(game_id)
+	if SceneManager != null:
+		SceneManager.goto_scene(GameCatalog.net_game(game_id).scene_path)
+
+
+func _on_presence(seat: int, on: bool) -> void:
+	if seat >= 1 and seat <= players.size():
+		players[seat - 1]["on"] = on
+		players_changed.emit()
+
+
+func _on_ended(reason: String) -> void:
+	if is_active():
+		end_reason_key = REASONS.get(reason, "NET_CONNECTION_LOST")
+		_table_over()
+	elif transport == Transport.RELAY and reason in ["unavailable", "busy", "rate"]:
+		_close_all()
+		_set_state(State.ONLINE_UNAVAILABLE)
+	else:
+		_fail(REASONS.get(reason, "NET_ERROR_JOIN"))
+
+
+## Sai da sala, seja qual for o estado. Os outros são avisados.
 func leave() -> void:
-	_fechar_udp()
-	_soltar_http(true)
-	if _peer != null:
-		_peer.close()
-		_peer = null
-	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
-		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
-	_partner_id = 0
-	_relay_timer = 0.0
-	set_process(false)
-	var estava := state
+	var before := state
+	_close_all()
 	state = State.OFFLINE
 	game_id = ""
 	local_seat = 0
-	opponent_name = ""
+	host_seat = 1
+	players = []
 	room_code = ""
-	if estava != State.OFFLINE:
+	round_number = 0
+	round_seed = 0
+	_again = false
+	if before != State.OFFLINE:
 		state_changed.emit(state)
 
 
-# ------------------------------------------------------------------ partida
+func _close_all() -> void:
+	if _link != null:
+		_part(_link.leave())
+		_link = null
+	if _hub != null:
+		for ws in _hub.close():
+			_part(ws)
+		_hub = null
+	if _beacon != null:
+		_beacon.close()
+		_beacon = null
+	_inbox.clear()
+	room = {}
 
-## Manda a jogada ao outro aparelho. O formato e do jogo; aqui e so um
-## dicionario de tipos simples (int, String, Array).
-func send_move(payload: Dictionary) -> void:
+
+func _part(ws: WebSocketPeer) -> void:
+	if ws != null:
+		_parting.append([ws, PARTING])
+
+
+# ------------------------------------------------------------------- partida
+
+## A cena da partida se apresenta: só depois disso as jogadas começam a sair
+## da fila.
+func attach(table: BaseGame) -> void:
+	_table = table
+
+
+func detach(table: BaseGame) -> void:
+	if _table == table:
+		_table = null
+
+
+## Manda a jogada aos outros aparelhos. O formato é do jogo: um dicionário de
+## tipos simples. `to` escolhe um lugar só.
+func send_move(payload: Dictionary, to: int = Wire.OTHERS) -> void:
 	if not is_active():
 		return
-	if _partner_id == 0:
-		sent_moves.append(payload.duplicate())
+	if _link == null:
+		sent_moves.append(payload.duplicate(true))
 		return
-	_rpc_move.rpc_id(_partner_id, payload)
+	_link.send({"k": "m", "r": round_number, "p": payload}, to)
 
 
-## Pede ao outro lado que recomece a partida junto.
-func send_restart() -> void:
-	if is_active() and _partner_id != 0:
-		_rpc_restart.rpc_id(_partner_id)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_hello(nome: String, protocolo: int, p_game_id: String) -> void:
-	var quem := multiplayer.get_remote_sender_id()
-	if protocolo != PROTOCOL:
-		_rpc_reject.rpc_id(quem, "NET_VERSION_MISMATCH")
+## Manda uma ação que este aparelho também só aplica quando ela voltar, na
+## mesma ordem para todos. É o caminho dos jogos em que várias pessoas agem ao
+## mesmo tempo.
+func send_ordered(payload: Dictionary) -> void:
+	if is_active() and _link == null:
+		sent_moves.append(payload.duplicate(true))
+		_inbox.append({"from": local_seat, "r": round_number, "p": payload.duplicate(true)})
 		return
-	opponent_name = nome
-	_partner_id = quem
+	send_move(payload, Wire.EVERYONE)
+
+
+## Pede uma rodada nova. Quem abre é sempre o anfitrião: dois toques ao mesmo
+## tempo em aparelhos diferentes viram uma rodada só.
+func request_restart() -> void:
+	if not is_active():
+		return
 	if is_host():
-		# O anfitriao manda o jogo; o convidado pode ter entrado sem saber qual.
-		_rpc_start.rpc_id(quem, game_id, player_name())
-		_comecar()
-	elif p_game_id != "":
-		game_id = p_game_id
+		var seed_value := maxi(1, randi())
+		# O aviso sai antes de abrir aqui: a máquina pode jogar já na abertura,
+		# e a jogada dela não pode chegar aos outros antes da rodada.
+		if _link != null:
+			_link.send({"k": "round", "r": round_number + 1, "s": seed_value})
+		_open_round(round_number + 1, seed_value)
+	elif _link != null:
+		_link.send({"k": "again", "r": round_number}, host_seat)
 
 
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_start(p_game_id: String, nome_anfitriao: String) -> void:
-	opponent_name = nome_anfitriao
-	_partner_id = multiplayer.get_remote_sender_id()
-	game_id = p_game_id
-	_comecar()
+func _open_round(number: int, seed_value: int) -> void:
+	round_number = number
+	round_seed = seed_value
+	_again = false
+	restart_received.emit()
 
 
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_reject(reason_key: String) -> void:
-	_falhar(reason_key)
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_move(payload: Dictionary) -> void:
-	if multiplayer.get_remote_sender_id() != _partner_id:
+func _on_message(from: int, payload: Dictionary) -> void:
+	if not is_active():
 		return
-	move_received.emit(payload)
+	var number := int(payload.get("r", 0))
+	match str(payload.get("k", "")):
+		"m":
+			var move: Variant = payload.get("p")
+			if move is Dictionary:
+				_inbox.append({"from": from, "r": number, "p": move})
+		"round":
+			# Na fila, como as jogadas: um aparelho atrasado termina de ver a
+			# rodada anterior, e conta o resultado dela, antes de abrir a nova.
+			_inbox.append({"from": from, "round": number, "seed": int(payload.get("s", 1))})
+		"again":
+			# Pedido repetido ou de outra rodada não vale. O certo espera a
+			# partida acabar também na mesa daqui (`_deliver`).
+			_again = _again or (is_host() and number == round_number)
 
 
-@rpc("any_peer", "call_remote", "reliable")
-func _rpc_restart() -> void:
-	if multiplayer.get_remote_sender_id() == _partner_id:
-		restart_received.emit()
+func _on_seat_left(seat: int, new_host: int) -> void:
+	_inbox.append({"left": seat, "host": new_host})
 
 
-func _comecar() -> void:
-	var def := _network_game(game_id)
-	if def == null:
-		_falhar("NET_ERROR_JOIN")
+func _deliver() -> void:
+	if _again and _inbox.is_empty() and is_instance_valid(_table) and _table.game_over:
+		_again = false
+		request_restart()
 		return
-	_fechar_udp()
-	set_process(false)
-	_set_state(State.CONNECTED)
-	match_started.emit(game_id)
-	if SceneManager != null:
-		SceneManager.goto_scene(def.scene_path)
+	while not _inbox.is_empty() and is_active():
+		if not is_instance_valid(_table) or _table.net_busy():
+			return
+		var item: Dictionary = _inbox.pop_front()
+		if item.has("left"):
+			_drop_player(item["left"], item["host"])
+		elif item.has("round"):
+			if item["from"] == host_seat and item["round"] == round_number + 1:
+				_open_round(item["round"], item["seed"])
+		elif item["r"] == round_number:
+			move_sender = item["from"]
+			move_received.emit(item["p"])
+			move_sender = 0
 
 
-# ------------------------------------------------------------ sinais do peer
-
-func _on_peer_connected(id: int) -> void:
-	if is_host():
-		return  # o convidado se apresenta com _rpc_hello
-	if transport == Transport.RELAY and id == 1:
-		return  # o relay em si nao e o adversario
-	_rpc_hello.rpc_id(id, player_name(), PROTOCOL, game_id)
-
-
-func _on_connected_to_server() -> void:
-	# Em LAN o servidor e o anfitriao; no relay ele e o intermediario, e o
-	# convidado se apresenta a sala em vez de a um peer.
-	_relay_timer = 0.0
-	_rpc_hello.rpc_id(1, player_name(), PROTOCOL, game_id)
-	# Quem abriu a sala online passa a esperar o amigo, e a tela mostra o codigo
-	# enquanto isso -- o convidado continua em JOINING ate a partida comecar.
-	if transport == Transport.RELAY and is_host():
-		_set_state(State.HOSTING)
-
-
-func _on_connection_failed() -> void:
-	if transport == Transport.RELAY:
-		_online_fora()
+func _drop_player(seat: int, new_host: int) -> void:
+	if not has_human(seat):
+		return
+	players[seat - 1]["gone"] = true
+	players[seat - 1]["on"] = false
+	host_seat = new_host
+	var def := GameCatalog.net_game(game_id)
+	if def != null and def.net_bots:
+		players_changed.emit()
+		player_left.emit(seat)
 	else:
-		_falhar("NET_ERROR_JOIN")
+		_table_over()
 
 
-func _on_peer_disconnected(id: int) -> void:
-	if id == _partner_id or _partner_id == 0:
-		_finalizar_desconexao.call_deferred(_peer)
-
-
-func _on_server_disconnected() -> void:
-	_finalizar_desconexao.call_deferred(_peer)
-
-
-## O ENet ainda está processando pacotes durante os sinais de desconexão.
-## Fechar o peer dentro desse processamento derruba o cliente. Os dois
-## sinais podem vir juntos, ou uma nova sala já pode ter sido aberta.
-func _finalizar_desconexao(peer: MultiplayerPeer) -> void:
-	if peer != null and peer == _peer:
-		_adversario_saiu()
-
-
-func _adversario_saiu() -> void:
-	var estava_jogando := is_active()
+func _table_over() -> void:
+	var names := players
+	var seat := local_seat
 	leave()
-	if estava_jogando:
-		peer_left.emit()
+	# O aviso na mesa ainda precisa do nome de quem saiu.
+	players = names
+	local_seat = seat
+	peer_left.emit()
+	players = []
+	local_seat = 0
+	end_reason_key = ""
 
 
-func _falhar(reason_key: String) -> void:
+func _fail(reason_key: String) -> void:
 	leave()
 	failed.emit(reason_key)
 
 
-func _desligar_peer() -> void:
-	if _peer != null:
-		_peer.close()
-		_peer = null
-	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+func _set_state(next: int) -> void:
+	if state != next:
+		state = next
+		state_changed.emit(state)
 
 
-func _set_state(novo: int) -> void:
-	if state == novo:
-		return
-	state = novo
-	state_changed.emit(state)
+# ---------------------------------------------------------------- para a suíte
 
-
-# ------------------------------------------------------------ farol na rede
-
-func _abrir_farol() -> void:
-	_fechar_udp()
-	_udp = PacketPeerUDP.new()
-	if _udp.bind(DISCOVERY_PORT, "*") != OK:
-		_udp = null
-		return
-	set_process(true)
-
-
-func _fechar_udp() -> void:
-	if _udp != null:
-		_udp.close()
-		_udp = null
-
-
-func _process(delta: float) -> void:
-	if _relay_timer > 0.0:
-		_relay_timer -= delta
-		if _relay_timer <= 0.0 and state == State.JOINING and transport == Transport.RELAY:
-			_online_fora()
-	if _udp == null:
-		return
-	if state == State.HOSTING:
-		_responder_farol()
-	elif state == State.OFFLINE:
-		_varrer(delta)
-
-
-func _responder_farol() -> void:
-	while _udp.get_available_packet_count() > 0:
-		var pacote := _udp.get_packet()
-		if pacote.get_string_from_utf8() != BEACON_ASK:
-			continue
-		var ip := _udp.get_packet_ip()
-		var porta := _udp.get_packet_port()
-		_udp.set_dest_address(ip, porta)
-		_udp.put_packet(build_beacon(player_name(), game_id).to_utf8_buffer())
-
-
-func _varrer(delta: float) -> void:
-	_scan_timer -= delta
-	if _scan_timer <= 0.0:
-		_scan_timer = SCAN_INTERVAL
-		_udp.set_dest_address("255.255.255.255", DISCOVERY_PORT)
-		_udp.put_packet(BEACON_ASK.to_utf8_buffer())
-	var mudou := false
-	while _udp.get_available_packet_count() > 0:
-		var pacote := _udp.get_packet()
-		var info := parse_beacon(pacote.get_string_from_utf8())
-		if info.is_empty():
-			continue
-		info["ip"] = _udp.get_packet_ip()
-		info["seen"] = Time.get_ticks_msec() / 1000.0
-		var nova := not _rooms.has(info["ip"])
-		_rooms[info["ip"]] = info
-		mudou = true
-		if nova:
-			room_found.emit(info)
-	var agora := Time.get_ticks_msec() / 1000.0
-	for ip in _rooms.keys():
-		if agora - float(_rooms[ip]["seen"]) > ROOM_TTL:
-			_rooms.erase(ip)
-			mudou = true
-	if mudou:
-		rooms_changed.emit(rooms())
-
-
-## O anuncio de uma sala, como texto: `PLAYTABLE!|<protocolo>|<jogo>|<nome>`.
-static func build_beacon(nome: String, p_game_id: String) -> String:
-	return "%s|%d|%s|%s" % [BEACON_TAG, PROTOCOL, p_game_id, nome.replace("|", " ")]
-
-
-## O inverso de `build_beacon`; vazio quando o texto nao e um anuncio valido ou
-## e de outra versao do protocolo.
-static func parse_beacon(texto: String) -> Dictionary:
-	var partes := texto.split("|")
-	if partes.size() < 4 or partes[0] != BEACON_TAG:
-		return {}
-	if int(partes[1]) != PROTOCOL:
-		return {}
-	if _network_game(partes[2]) == null:
-		return {}
-	return {"game_id": partes[2], "name": partes[3]}
-
-
-# ---------------------------------------------------------------- para a suite
-
-## Poe o gerente em partida sem peer nenhum: `send_move()` guarda em
-## `sent_moves`, e a suite entrega jogadas remotas emitindo `move_received`.
-func _test_activate(p_game_id: String, seat: int) -> void:
+## Põe o gerente em partida sem ligação nenhuma: `send_move()` guarda em
+## `sent_moves`, e a suíte entrega jogadas remotas emitindo `move_received`.
+func _test_activate(p_game_id: String, seat: int, seats: int = 2) -> void:
 	leave()
 	game_id = p_game_id
 	local_seat = seat
-	opponent_name = "Teste"
+	for i in seats:
+		players.append({"name": "Teste" if i != seat - 1 else "Eu", "on": true, "gone": false})
+	round_number = 1
+	round_seed = 12345
 	sent_moves.clear()
 	_set_state(State.CONNECTED)
+
+
+## Entrega uma jogada como se viesse do lugar `from`, sem passar pela fila.
+func _test_receive(payload: Dictionary, from: int) -> void:
+	move_sender = from
+	move_received.emit(payload)
+	move_sender = 0

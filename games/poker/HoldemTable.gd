@@ -1,14 +1,17 @@
 extends Control
 
 signal started
-signal changed(stack: int, can_switch: bool)
+signal changed(stack: int)
 signal completed(won: bool, details: Dictionary)
 
 const Rules := preload("res://games/poker/HoldemRules.gd")
 const Bot := preload("res://games/poker/HoldemAI.gd")
 const Felt := preload("res://games/poker/HoldemFelt.gd")
 const UI := preload("res://core/telas/CasinoUI.gd")
-const Hud := preload("res://games/poker/PokerHUD.gd")
+## A partida em rede acaba nesta mão, se ninguém levar tudo antes.
+const NET_HANDS := 10
+## Segundos com o resultado da mão na mesa antes da próxima.
+const NET_PAUSE := 4.0
 
 var game := Rules.new()
 var felt := Felt.new()
@@ -28,6 +31,15 @@ var _countdown := 0.0
 var _initial := 0
 var _raising := false
 var _waiting := false
+## Cadeira de quem está no aparelho. Fora da rede, sempre a 0.
+var me := 0
+var online := false
+var chairs: SeatTable
+var sync: MatchSync
+var _owner: BaseGame
+var _local: Rules
+var _pause := 0.0
+var _closed := false
 
 
 func _draw() -> void:
@@ -66,7 +78,7 @@ func _button(line: HBoxContainer, id: String, title: String, action: Callable,
 	var button := UIKit.botao(title)
 	button.name = id
 	button.custom_minimum_size.x = width
-	Hud._style_button(button, primary)
+	TableStyle.style_button(button, primary)
 	if line == raise_row:
 		button.add_theme_font_size_override("font_size", 26)
 	UI.connect_action(button, action)
@@ -86,7 +98,7 @@ func arrange(metrics: MobileHudMetrics) -> void:
 
 
 func _start() -> void:
-	if not visible or not game.finished:
+	if online or not visible or not game.finished:
 		return
 	if game.table_over():
 		game = Rules.new()
@@ -100,8 +112,134 @@ func _start() -> void:
 	_sync()
 
 
+# ------------------------------------------------------------ partida em rede
+
+## A mesa é a mesma em todos os aparelhos, cadeira por cadeira; só o desenho
+## gira. A mesa contra a máquina fica guardada e volta quando a rede acaba.
+func start_online(owner_game: BaseGame) -> void:
+	if not online:
+		_local = game
+	online = true
+	_owner = owner_game
+	chairs = SeatTable.for_game(owner_game, Rules.COUNT)
+	sync = MatchSync.new(owner_game, chairs)
+	sync.start()
+	me = chairs.local_index()
+	game = Rules.new()
+	game.limit = NET_HANDS
+	felt.game = game
+	felt.me = me
+	felt.clear()
+	_closed = false
+	_name_people()
+	_deal_online()
+
+
+func leave_online() -> void:
+	if not online:
+		return
+	close_online()
+	online = false
+	me = 0
+	game = _local
+	felt.game = game
+	felt.me = 0
+	felt.people = {}
+	felt.clear()
+	_sync()
+
+
+## Nada mais entra nem sai: a partida acabou ou a conexão caiu.
+func close_online() -> void:
+	_closed = true
+	_waiting = false
+	_raising = false
+	sync.stop()
+	_sync()
+
+
+func _name_people() -> void:
+	felt.people = {}
+	for i in Rules.COUNT:
+		if chairs.is_remote(i):
+			felt.people[i] = _owner.net_name(i + 1)
+
+
+func _deal_online() -> void:
+	_raising = false
+	_waiting = false
+	_countdown = 0.0
+	_initial = game.seats[me].stack
+	game.start_hand(sync.rng)
+	AudioManager.play_shuffle()
+	felt.distribute()
+	_sync()
+
+
+## Enquanto a mesa distribui, vira a rua ou mostra a última ação, a próxima
+## jogada espera na fila.
+func busy() -> bool:
+	return online and not _closed and (felt.dealing or (not game.finished and game.actor < 0)
+		or (_waiting and _countdown > 0))
+
+
+func receive(payload: Dictionary) -> void:
+	if not online or _closed or busy() or not payload.get("seat") is int:
+		return
+	var act := sync.accept(payload)
+	if act.is_empty():
+		return
+	var seat: int = act["seat"]
+	var action: Dictionary = act["a"]
+	if action.has("next"):
+		# Só quem abriu a sala chama a próxima mão, e uma vez por mão.
+		if seat == chairs.host and action["next"] is int and action["next"] == game.number + 1 \
+				and game.finished and not game.table_over():
+			_deal_online()
+		return
+	var move: Variant = action.get("move")
+	var target: Variant = action.get("to")
+	if move is String and target is int and game.act(seat, move, target):
+		_after_action(seat)
+
+
+func player_left(seat: int) -> void:
+	if not online or _closed:
+		return
+	chairs.seat_left(seat)
+	_name_people()
+	_sync()
+
+
+func _between_hands(delta: float) -> void:
+	_pause -= delta
+	if _pause > 0:
+		return
+	if game.table_over():
+		_finish_online()
+	elif chairs.is_host() or not chairs.online():
+		sync.send(me, {"next": game.number + 1})
+		_deal_online()
+
+
+func _finish_online() -> void:
+	close_online()
+	var top := game.leaders()
+	var draw := top.size() > 1
+	var won := not draw and top[0] == me
+	var message := tr("RESULT_YOU_WIN")
+	if draw:
+		message = "%s   %s" % [tr("DRAW_TITLE"), ", ".join(top.map(felt.seat_name))]
+	elif not won:
+		message = tr("NET_OPPONENT_WINS") % felt.seat_name(top[0])
+	felt.message = message
+	felt.queue_redraw()
+	_owner.finish_game(message, won,
+		{"mode": "online", "draw": draw and top.has(me), "score": game.seats[me].stack})
+
+
 func _can_act() -> bool:
-	return visible and not game.finished and game.actor == 0 and not felt.dealing and not _waiting
+	return visible and not _closed and not game.finished and game.actor == me and not felt.dealing and not _waiting
 
 
 func _choose_amount() -> void:
@@ -133,10 +271,13 @@ func _cancel_amount() -> void:
 func _play(move: String) -> void:
 	if not _can_act() or _raising != (move == "raise"):
 		return
-	if not game.act(0, move, int(slider.value)):
+	var target := int(slider.value)
+	if not game.act(me, move, target):
 		return
+	if online:
+		sync.send(me, {"move": move, "to": target})
 	_raising = false
-	_after_action(0)
+	_after_action(me)
 
 
 func _after_action(i: int) -> void:
@@ -145,25 +286,32 @@ func _after_action(i: int) -> void:
 
 
 func _next() -> void:
-	_waiting = game.actor != 0
+	_waiting = game.actor != me
 	_countdown = 0.44 if game.actor < 0 else 0.71
-	if game.seats[0].folded:
+	if game.seats[me].folded:
 		_countdown *= 0.4
 	_countdown = maxf(Quality3D.duration(_countdown), felt.turn_started())
 	_sync()
 
 
 func _process(delta: float) -> void:
+	if online and not _closed and game.finished:
+		_between_hands(delta)
+		return
 	if not _waiting or not visible:
 		return
 	_countdown -= delta
 	if _countdown > 0:
 		return
+	# Outra pessoa, ou a máquina calculada em outro aparelho: a jogada vem pela rede.
+	if online and game.actor >= 0 and not chairs.ai_runs_here(game.actor):
+		return
 	_waiting = false
-	if game.actor >= 1:
+	if game.actor >= 0:
 		var i := game.actor
 		var choice := bot.decide(i, game.seats[i].hand, game.board, game.options(), DifficultyManager.get_level("poker"))
-		game.act(i, choice.move, choice.target)
+		if game.act(i, choice.move, choice.target) and online:
+			sync.send(i, {"move": choice.move, "to": choice.target})
 		_after_action(i)
 	elif game.advance():
 		if game.finished:
@@ -175,6 +323,9 @@ func _process(delta: float) -> void:
 
 func _finish() -> void:
 	felt.show_result()
+	if online:
+		_pause = NET_PAUSE
+		return
 	var hero := game.seats[0]
 	var won := hero.stack > _initial
 	var hand := Rules.Rank.name_key(hero.score) if hero.score >= 0 else ""
@@ -193,35 +344,36 @@ func _message() -> String:
 	if game.number == 0:
 		return tr("HE_READY")
 	if game.finished:
-		if game.seats[0].stack == Rules.START * Rules.COUNT:
+		if game.seats[me].stack == Rules.START * Rules.COUNT:
 			return tr("HE_DONE")
 		var first := game.winners[0]
 		var result := tr("HE_UNCALLED")
 		if game.showdown:
 			result = tr(Rules.Rank.name_key(game.seats[first].score))
 		if game.winners.size() == 1:
-			return "%s   +%d   ·   %s" % [tr(Felt.NAMES[first]), game.seats[first].prize, result]
+			return "%s   +%d   ·   %s" % [felt.seat_name(first), game.seats[first].prize, result]
 		var names := PackedStringArray()
 		var split := true
 		for i in game.winners:
-			names.append("%s +%d" % [tr(Felt.NAMES[i]), game.seats[i].prize])
+			names.append("%s +%d" % [felt.seat_name(i), game.seats[i].prize])
 			if game.seats[i].score != game.seats[first].score:
 				split = false
 		return "%s   ·   %s" % [tr("HE_SPLIT" if split else "HE_SIDE"), "   ".join(names)]
 	if felt.dealing or game.actor < 0:
-		return tr("POKER_DEALING")
-	if game.actor != 0:
-		return tr("HE_THINKING") % Felt.NAMES[game.actor]
-	var text := tr("HE_TURN")
+		var dealing := tr("POKER_DEALING")
+		return "%s   ·   %d/%d" % [dealing, game.number, game.limit] if online else dealing
+	if game.actor != me:
+		return tr("NET_THEIR_TURN" if online else "HE_THINKING") % felt.seat_name(game.actor)
+	var text := tr("NET_YOUR_TURN" if online else "HE_TURN")
 	if game.board.size() >= 3:
-		text += "   ·   " + tr(Rules.Rank.name_key(Rules.Rank.score(game.seats[0].hand + game.board)))
+		text += "   ·   " + tr(Rules.Rank.name_key(Rules.Rank.score(game.seats[me].hand + game.board)))
 	return text
 
 
 func _sync() -> void:
 	row.visible = not _raising
 	raise_row.visible = _raising
-	deal.visible = game.finished
+	deal.visible = game.finished and not online
 	deal.text = tr("HE_NEW" if game.table_over() else ("HE_NEXT" if game.number else "POKER_BTN_DEAL"))
 	for button in [fold, call_bet, raise_bet]:
 		button.visible = not game.finished
@@ -232,7 +384,7 @@ func _sync() -> void:
 		var legal := game.options()
 		raise_bet.disabled = not legal.raise
 		if legal.cost > 0:
-			call_bet.text = tr("HE_ALL_IN_AMOUNT") % legal.cost if legal.cost == game.seats[0].stack else tr("HE_CALL") % legal.cost
+			call_bet.text = tr("HE_ALL_IN_AMOUNT") % legal.cost if legal.cost == game.seats[me].stack else tr("HE_CALL") % legal.cost
 	felt.message = _message()
 	felt.queue_redraw()
-	changed.emit(game.seats[0].stack, game.finished)
+	changed.emit(game.seats[me].stack)

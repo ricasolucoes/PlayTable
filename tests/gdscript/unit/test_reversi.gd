@@ -383,3 +383,82 @@ func test_em_dupla_o_fim_anuncia_o_lado_e_nao_voce() -> void:
 	assert_true(jogo.game_over, "a partida fechou")
 	var placar := "\n%s 5 × 1 %s" % [tr("REVERSI_BLACK"), tr("REVERSI_WHITE")]
 	assert_eq(jogo.status_label.text, tr("PLAYER_WINS") % PRETO + placar, "o cartao anuncia o jogador 1 e o placar")
+
+
+# ------------------------------------------------------------ mesa e animacao
+
+const DiscScene = preload("res://games/reversi/ReversiDisc.tscn")
+
+
+## Cada face esta de um lado do disco: preta em +Y, branca em -Y.
+func _para_cima(disco: Node) -> int:
+	return PRETO if disco.mesh_instance.basis.y.y > 0.0 else BRANCO
+
+
+func test_virar_o_disco_mostra_a_face_de_baixo() -> void:
+	var disco = add_child_autofree(DiscScene.instantiate())
+	assert_eq(_para_cima(disco), PRETO, "comeca com a preta para cima")
+	disco.turn_to(BRANCO, Vector3.RIGHT)
+	assert_true(await wait_until(func(): return _para_cima(disco) == BRANCO, 5.0), "a branca subiu")
+	# Uma virada que chega no meio de outra parte da face ja anunciada.
+	disco.turn_to(PRETO, Vector3.BACK)
+	disco.turn_to(BRANCO, Vector3.LEFT, 0.0, 0.0)
+	assert_eq(_para_cima(disco), BRANCO, "a ultima ordem vale")
+
+
+func test_a_jogada_sai_do_suporte_e_a_mesa_termina_igual_ao_tabuleiro() -> void:
+	var jogo = _cena_em_dupla()
+	assert_eq([jogo.table.stock(PRETO), jogo.table.stock(BRANCO)], [30, 30], "suportes cheios")
+	jogo._on_cell_clicked(2, 3)
+	jogo._on_cell_clicked(2, 2)
+	assert_eq([jogo.table.stock(PRETO), jogo.table.stock(BRANCO)], [29, 29], "um disco de cada")
+	await wait_until(func(): return jogo._settle_left() <= 0.0, 5.0)
+	await wait_seconds(0.1)
+	for casa in jogo.pieces_3d:
+		assert_eq(_para_cima(jogo.pieces_3d[casa]), jogo.grid_data.get_cell(casa.x, casa.y), str(casa))
+
+
+func test_os_aneis_marcam_exatamente_as_jogadas_legais() -> void:
+	var jogo = _cena_em_dupla()
+	assert_eq(jogo.table.move_count(), 4, "quatro aberturas")
+	jogo.game_over = true
+	jogo._highlight_valid_moves()
+	assert_eq(jogo.table.move_count(), 0, "nada a jogar depois do fim")
+
+
+func test_o_adversario_e_a_placa_nao_encolhem_o_tabuleiro() -> void:
+	for tamanho: Vector2i in [Vector2i(720, 1280), Vector2i(720, 1600), Vector2i(720, 960)]:
+		var tela := SubViewport.new()
+		tela.size = tamanho
+		tela.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		add_child_autofree(tela)
+		var jogo = GameScene.instantiate()
+		tela.add_child(jogo)
+		await wait_process_frames(5)
+		var meio: Vector2 = jogo.board_3d.content_size() * 0.5
+		var camera: Camera3D = jogo.env_3d.camera
+		var esquerda := camera.unproject_position(Vector3(-meio.x, 0.0, meio.y))
+		var direita := camera.unproject_position(Vector3(meio.x, 0.0, meio.y))
+		assert_gt(direita.x - esquerda.x, tamanho.x * 0.92, "%s: o tabuleiro usa a largura" % tamanho)
+		var fundo := camera.unproject_position(Vector3(0.0, 0.0, -meio.y))
+		assert_gt(fundo.y, jogo.rival_seat.get_global_rect().end.y, "%s: o adversario fica acima" % tamanho)
+
+
+func test_o_cartao_vem_depois_da_contagem_e_a_mesa_volta_a_posicao_final() -> void:
+	var jogo = _cena_em_dupla()
+	jogo._end_game()
+	assert_false(jogo.btn_restart.visible, "a contagem vem antes do botao")
+	assert_true(await wait_until(func(): return jogo.result_panel.is_showing(), 8.0), "o cartao aparece")
+	jogo.result_panel.dismiss()
+	assert_true(jogo.btn_restart.visible, "reiniciar fica a mao com o cartao fechado")
+	await wait_seconds(0.8)
+	var preta: Vector3 = jogo.board_3d.get_cell_position_3d(3, 4, jogo.FLOOR)
+	assert_almost_eq(jogo.pieces_3d[Vector2i(3, 4)].position, preta, Vector3.ONE * 0.01, "o disco voltou")
+
+
+func test_reiniciar_durante_a_contagem_nao_mostra_o_cartao_velho() -> void:
+	var jogo = _cena_em_dupla()
+	jogo._end_game()
+	jogo.restart_game()
+	await wait_seconds(2.5)
+	assert_false(jogo.result_panel.is_showing(), "o resultado da partida anterior morreu com ela")

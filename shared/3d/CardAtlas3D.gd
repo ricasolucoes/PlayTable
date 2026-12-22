@@ -224,6 +224,16 @@ static func _make_card_material() -> StandardMaterial3D:
 	mat.texture_filter = Quality3D.texture_filter()
 	return mat
 
+## O verso faz parte do atlas: trocar de verso pede outro. A mesa aberta segue
+## com o antigo; a próxima já nasce com o novo.
+static func rebuild_back() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	while _state == "building" and tree != null:
+		await tree.process_frame
+	if _state == "ready":
+		clear_cache()
+		request_warmup()
+
 static func clear_cache() -> void:
 	_atlas = null
 	_state = "cold"

@@ -48,6 +48,9 @@ var street := 0
 var price := 0
 var last_raise := BB
 var number := 0
+## Mãos até o fim da partida. Zero joga até alguém quebrar a mesa ou a cadeira 0
+## ficar sem fichas, como na mesa contra a máquina.
+var limit := 0
 var finished := true
 var showdown := false
 var winners: Array[int] = []
@@ -74,10 +77,24 @@ func contenders() -> int:
 
 
 func table_over() -> bool:
+	if limit > 0:
+		return finished and (number >= limit or leaders().size() == 1 and seats[leaders()[0]].stack == START * COUNT)
 	return finished and (seats[0].stack == 0 or seats[0].stack == START * COUNT)
 
 
-func start_hand() -> bool:
+## Quem tem mais fichas, na ordem das cadeiras.
+func leaders() -> Array[int]:
+	var top: Array[int] = []
+	for i in COUNT:
+		if top.is_empty() or seats[i].stack > seats[top[0]].stack:
+			top = [i]
+		elif seats[i].stack == seats[top[0]].stack:
+			top.append(i)
+	return top
+
+
+## `rng` é o sorteio da sala: com ele, todos os aparelhos dão as mesmas cartas.
+func start_hand(rng: RandomNumberGenerator = null) -> bool:
 	if not finished or table_over():
 		return false
 	number += 1
@@ -90,7 +107,10 @@ func start_hand() -> bool:
 	last_raise = BB
 	price = BB
 	deck = Deck.create_standard_52(true)
-	deck.shuffle()
+	if rng != null:
+		MatchSync.shuffle_with(deck.cards, rng)
+	else:
+		deck.shuffle()
 	for seat in seats:
 		seat.reset()
 	button = (button + 1) % COUNT

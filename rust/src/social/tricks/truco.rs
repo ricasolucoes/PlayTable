@@ -1,7 +1,5 @@
 use super::*;
 
-const TEAM: [&str; 2] = ["Sua dupla", "Bia e Duda"];
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Play,
@@ -14,6 +12,7 @@ enum Phase {
 
 pub(super) struct Truco {
     mineiro: bool,
+    crew: Crew,
     score: [usize; 2],
     starter: usize,
     table: Table,
@@ -23,13 +22,19 @@ pub(super) struct Truco {
     last_raise: Option<usize>, // somente a outra dupla pode aumentar de novo
     special: Option<usize>,
     blind: bool,
-    message: String,
+    /// O que cada dupla lê. A mesma jogada é "vaza nossa" para uma e "vaza
+    /// delas" para a outra.
+    message: [String; 2],
 }
 
+/// A outra dupla, pelos nomes.
+const RIVALS: [&str; 2] = ["{1} e {3}", "{0} e {2}"];
+
 impl Truco {
-    pub(super) fn new(mineiro: bool) -> Self {
-        Self {
+    pub(super) fn new(mineiro: bool, crew: Crew) -> Self {
+        let mut game = Self {
             mineiro,
+            crew,
             score: [0, 0],
             starter: 0,
             table: Table::new(3, 0, mineiro),
@@ -39,8 +44,29 @@ impl Truco {
             last_raise: None,
             special: None,
             blind: false,
-            message: "Você e Caio contra Bia e Duda.".into(),
-        }
+            message: Default::default(),
+        };
+        game.tell("{p} contra {r}.");
+        game.bots();
+        game
+    }
+
+    /// A mesma frase para as duas duplas. `{p}` é quem lê com o parceiro e
+    /// `{r}`, a outra dupla.
+    fn tell(&mut self, phrase: &str) {
+        self.message = [phrase.to_owned(), phrase.to_owned()];
+    }
+
+    fn tell_each(&mut self, team: usize, ours: String, theirs: String) {
+        self.message[team] = ours;
+        self.message[1 - team] = theirs;
+    }
+
+    fn read(&self, phrase: &str, me: usize) -> String {
+        let phrase = phrase
+            .replace("{p}", &format!("{{{me}}} e {{{}}}", (me + 2) % 4))
+            .replace("{r}", RIVALS[me % 2]);
+        self.crew.fill(&phrase, me)
     }
 
     fn values(&self) -> [usize; 5] {
@@ -55,6 +81,11 @@ impl Truco {
         12 - self.values()[0]
     }
 
+    /// Alguém de verdade joga por esta dupla?
+    fn manned(&self, team: usize) -> bool {
+        !self.crew.bot(team) || !self.crew.bot(team + 2)
+    }
+
     fn deal(&mut self) {
         self.level = 0;
         self.last_raise = None;
@@ -62,22 +93,19 @@ impl Truco {
         self.starter = (self.starter + 1) % 4;
         self.table = Table::new(3, self.starter, self.mineiro);
         self.phase = Phase::Play;
-        self.message = "Nova mão. Você joga com Caio.".into();
+        self.message = [
+            "Nova mão. Você joga com {partner}.".into(),
+            "Nova mão. Você joga com {partner}.".into(),
+        ];
         self.special = self.score.iter().position(|&s| s == self.target());
         self.blind = self.score == [self.target(); 2];
         if self.blind {
-            self.message = "Mão de ferro! Escolha sem olhar.".into();
-        } else if self.special == Some(0) {
+            self.special = Some(0);
+            self.tell("Mão de ferro! Escolha sem olhar.");
+        } else if let Some(team) = self.special {
             self.phase = Phase::Special;
-            self.message = format!("Confira a mão de Caio. Jogar vale {}.", self.values()[1]);
-        } else if self.special == Some(1) {
-            // Somente na mão especial os parceiros podem ver as duas mãos.
-            if self.confidence(1) + self.confidence(3) >= 16 {
-                self.level = 1;
-                self.message = "Bia e Duda aceitaram jogar.".into();
-            } else {
-                self.finish(Some(0), "Bia e Duda correram.");
-            }
+            let ours = format!("Confira a mão de {{partner}}. Jogar vale {}.", self.values()[1]);
+            self.tell_each(team, ours, "{r} estão decidindo.".into());
         }
     }
 
@@ -87,38 +115,61 @@ impl Truco {
             && self.last_raise != Some(self.table.actor() % 2)
     }
 
-    fn finish(&mut self, winner: Option<usize>, reason: &str) {
-        if let Some(team) = winner {
-            let pts = self.values()[self.level];
-            self.score[team] += pts;
-            self.message = format!("{reason} {} +{pts}.", TEAM[team]);
-            if self.score[team] >= 12 {
-                self.phase = Phase::Over;
-                return;
-            }
+    /// `ours` é a frase da dupla que ganhou os pontos, `theirs` a da outra.
+    fn finish(&mut self, winner: Option<usize>, ours: &str, theirs: &str) {
+        let Some(team) = winner else {
+            self.tell("Três empates. Ninguém pontuou.");
+            self.phase = Phase::EndHand;
+            return;
+        };
+        let pts = self.values()[self.level];
+        self.score[team] += pts;
+        self.tell_each(
+            team,
+            format!("{ours} Sua dupla +{pts}."),
+            format!("{theirs} {{r}} +{pts}."),
+        );
+        self.phase = if self.score[team] >= 12 {
+            Phase::Over
         } else {
-            self.message = "Três empates. Ninguém pontuou.".into();
-        }
-        self.phase = Phase::EndHand;
+            Phase::EndHand
+        };
+    }
+
+    fn fold(&mut self, team: usize) {
+        self.finish(Some(1 - team), "Elas correram.", "Sua dupla correu.");
+    }
+
+    fn join_special(&mut self, team: usize) {
+        self.level = 1;
+        self.phase = Phase::Play;
+        self.tell_each(
+            team,
+            "Sua dupla aceitou jogar.".into(),
+            "{r} aceitaram jogar.".into(),
+        );
     }
 
     fn end_trick(&mut self) {
         let team = self.table.winner(true).map(|seat| seat % 2);
         self.tricks.push(team);
-        let reason = match team {
-            Some(0) => "Vaza nossa.",
-            Some(_) => "Vaza delas.",
-            None => "Vaza empatada.",
+        let winner = match self.tricks.as_slice() {
+            [a, b] if a.is_some() && (a == b || b.is_none()) => Some(*a),
+            [None, Some(b)] => Some(Some(*b)),
+            [a, _, c] => Some(c.or(*a)),
+            _ => None,
         };
-        // Uma vaza ganha e um empate bastam. Se cada dupla fez uma,
-        // a terceira decide e, se ela amarrar, leva quem fez a primeira.
-        match self.tricks.as_slice() {
-            [a, b] if a.is_some() && (a == b || b.is_none()) => self.finish(*a, reason),
-            [None, Some(b)] => self.finish(Some(*b), reason),
-            [a, _, c] => self.finish(c.or(*a), reason),
-            _ => {
+        // A vaza que decide pode ser empate, e aí a mão é de quem fez a primeira.
+        let (ours, theirs) = match team {
+            None => ("Vaza empatada.", "Vaza empatada."),
+            Some(t) if winner.is_none_or(|w| w == Some(t)) => ("Vaza nossa.", "Vaza delas."),
+            Some(_) => ("Vaza delas.", "Vaza nossa."),
+        };
+        match winner {
+            Some(winner) => self.finish(winner, ours, theirs),
+            None => {
                 self.phase = Phase::EndTrick;
-                self.message = reason.into();
+                self.tell_each(team.unwrap_or(0), ours.into(), theirs.into());
             }
         }
     }
@@ -159,22 +210,31 @@ impl Truco {
         self.level += 1;
         self.last_raise = Some(caller % 2);
         self.phase = Phase::Play;
-        self.message = format!("Pedido aceito. Vale {}.", self.values()[self.level]);
+        self.tell(&format!("Pedido aceito. Vale {}.", self.values()[self.level]));
     }
 
+    /// A máquina joga até depender de uma pessoa.
     fn bots(&mut self) {
         loop {
             match self.phase {
-                Phase::Offer(caller) if caller % 2 == 0 => {
+                Phase::Offer(caller) if !self.manned(1 - caller % 2) => {
                     let responder = (caller + 1) % 4;
                     let power = self.confidence(responder);
                     if power < 5 + self.level {
-                        self.finish(Some(0), "Elas correram.");
+                        self.fold(responder % 2);
                     } else {
                         self.accept(caller);
                         if power >= 13 + self.level && self.level < 4 {
                             self.phase = Phase::Offer(responder);
                         }
+                    }
+                }
+                Phase::Special if !self.manned(self.special.unwrap()) => {
+                    let team = self.special.unwrap();
+                    if self.confidence(team) + self.confidence(team + 2) >= 16 {
+                        self.join_special(team);
+                    } else {
+                        self.fold(team);
                     }
                 }
                 Phase::Play => {
@@ -183,7 +243,7 @@ impl Truco {
                         break;
                     }
                     let seat = self.table.actor();
-                    if seat == 0 {
+                    if !self.crew.bot(seat) {
                         break;
                     }
                     if self.can_raise() && self.confidence(seat) >= 12 + self.level {
@@ -197,28 +257,41 @@ impl Truco {
         }
     }
 
-    pub(super) fn act(&mut self, action: &str) -> bool {
+    /// Esta cadeira pode decidir alguma coisa agora? Num pedido, qualquer um
+    /// da dupla desafiada responde.
+    fn may_act(&self, seat: usize) -> bool {
+        match self.phase {
+            Phase::Play => seat == self.table.actor(),
+            Phase::Offer(caller) => seat % 2 != caller % 2,
+            Phase::Special => Some(seat % 2) == self.special,
+            Phase::EndTrick | Phase::EndHand => true,
+            Phase::Over => false,
+        }
+    }
+}
+
+impl Match for Truco {
+    fn act(&mut self, seat: usize, action: &str) -> bool {
+        if seat >= 4 || self.crew.bot(seat) || !self.may_act(seat) {
+            return false;
+        }
         match (self.phase, action) {
             (Phase::EndHand, "next") => self.deal(),
             (Phase::EndTrick, "next") => {
                 self.table.next(self.table.winner(true));
                 self.phase = Phase::Play;
             }
-            (Phase::Special, "fold") => self.finish(Some(1), "Sua dupla correu."),
-            (Phase::Special, "accept") => {
-                self.level = 1;
-                self.phase = Phase::Play;
-                self.message = "Sua dupla aceitou jogar.".into();
-            }
+            (Phase::Special, "fold") => self.fold(seat % 2),
+            (Phase::Special, "accept") => self.join_special(seat % 2),
             (Phase::Offer(caller), "accept") => self.accept(caller),
-            (Phase::Offer(_), "fold") => self.finish(Some(1), "Sua dupla correu."),
+            (Phase::Offer(_), "fold") => self.fold(seat % 2),
             (Phase::Offer(caller), "raise") if self.level < 3 => {
                 self.accept(caller);
-                self.phase = Phase::Offer(0);
+                self.phase = Phase::Offer(seat);
             }
-            (Phase::Play, "raise") if self.can_raise() => self.phase = Phase::Offer(0),
+            (Phase::Play, "raise") if self.can_raise() => self.phase = Phase::Offer(seat),
             (Phase::Play, _) => {
-                let Some(index) = choice(action, "play/", self.table.hands[0].len()) else {
+                let Some(index) = choice(action, "play/", self.table.hands[seat].len()) else {
                     return false;
                 };
                 self.table.play(index);
@@ -229,14 +302,23 @@ impl Truco {
         true
     }
 
-    pub(super) fn view(&self) -> Value {
+    fn vacate(&mut self, seat: usize) {
+        self.crew.leave(seat);
+        self.bots();
+    }
+
+    fn view(&self, me: usize) -> Value {
         let values = self.values();
-        let mut rows = self.table.rows();
-        if self.phase == Phase::Special {
-            rows.push(json!({"title":"Caio · seu parceiro", "cards":display_cards(&self.table.hands[2], false, false)}));
+        let (team, partner) = (me % 2, (me + 2) % 4);
+        let mine = self.may_act(me);
+        let name = |seat: usize| self.crew.name(seat, me);
+        let mut rows = self.table.rows(&self.crew, me);
+        if self.phase == Phase::Special && self.special == Some(team) {
+            rows.push(json!({"title":format!("{} · seu parceiro", name(partner)), "cards":display_cards(&self.table.hands[partner], false, false)}));
         }
         let mut buttons = Vec::new();
         let status = match self.phase {
+            Phase::Play if !mine => format!("Vez de {}", name(self.table.actor())),
             Phase::Play => {
                 if self.can_raise() {
                     let call = if self.level == 0 {
@@ -252,19 +334,23 @@ impl Truco {
                 format!("Vaza {} · Jogue uma carta", self.tricks.len() + 1)
             }
             Phase::Offer(caller) => {
-                buttons.push(button("accept", "Aceitar"));
-                buttons.push(button("fold", "Correr"));
-                if self.level < 3 {
-                    buttons.push(button(
-                        "raise",
-                        &format!("Pedir {}", values[self.level + 2]),
-                    ));
+                if mine {
+                    buttons.push(button("accept", "Aceitar"));
+                    buttons.push(button("fold", "Correr"));
+                    if self.level < 3 {
+                        buttons.push(button(
+                            "raise",
+                            &format!("Pedir {}", values[self.level + 2]),
+                        ));
+                    }
                 }
-                format!("{} pediu {}!", NAMES[caller], values[self.level + 1])
+                format!("{} pediu {}!", name(caller), values[self.level + 1])
             }
             Phase::Special => {
-                buttons.push(button("accept", "Jogar"));
-                buttons.push(button("fold", "Correr"));
+                if mine {
+                    buttons.push(button("accept", "Jogar"));
+                    buttons.push(button("fold", "Correr"));
+                }
                 format!("Mão de {}", self.target())
             }
             Phase::EndTrick => {
@@ -275,25 +361,28 @@ impl Truco {
                 buttons.push(button("next", "Próxima mão"));
                 "Fim da mão".into()
             }
-            Phase::Over if self.score[0] >= 12 => "Sua dupla venceu!".into(),
-            Phase::Over => "Bia e Duda venceram".into(),
+            Phase::Over if self.score[team] >= 12 => "Sua dupla venceu!".into(),
+            Phase::Over => self.read("{r} venceram", me),
         };
         let variant = if self.mineiro {
             "Manilhas fixas da maior para a menor: 4♣, 7♥, A♠ e 7♦. A mão vale 2 e pode subir para 4, 6, 10 e 12."
         } else {
             "A carta seguinte à vira é a manilha (depois do 3 vem o 4). Entre manilhas, ♣ vence ♥, depois ♠ e ♦. A mão vale 1 e pode subir para 3, 6, 9 e 12."
         };
-        let rules = format!(
-            "Você e Caio contra Bia e Duda. Cheguem a 12 pontos. Em cada vaza todos jogam uma carta. A maior vence e abre a próxima. Duas vazas ganham a mão. Se uma empatar, a primeira vitória decide. Três empates anulam a mão.\n\nA força cresce de 4, 5, 6, 7, Q, J, K, A, 2 e 3 até as manilhas. {variant}\n\nSó a dupla que recebeu o pedido pode subir de novo. Correr dá ao adversário o valor anterior. Com {} pontos, veja a mão do parceiro e escolha correr ou jogar por {}, sem aumentos. Se ambas chegaram a {}, jogam às cegas.",
-            self.target(),
-            values[1],
-            self.target()
+        let rules = self.read(
+            &format!(
+                "{{p}} contra {{r}}. Cheguem a 12 pontos. Em cada vaza todos jogam uma carta. A maior vence e abre a próxima. Duas vazas ganham a mão. Se uma empatar, a primeira vitória decide. Três empates anulam a mão.\n\nA força cresce de 4, 5, 6, 7, Q, J, K, A, 2 e 3 até as manilhas. {variant}\n\nSó a dupla que recebeu o pedido pode subir de novo. Correr dá ao adversário o valor anterior. Com {} pontos, veja a mão do parceiro e escolha correr ou jogar por {}, sem aumentos. Se ambas chegaram a {}, jogam às cegas.",
+                self.target(),
+                values[1],
+                self.target()
+            ),
+            me,
         );
         let tally = self
             .tricks
             .iter()
             .map(|v| match v {
-                Some(0) => "Nós",
+                Some(t) if *t == team => "Nós",
                 Some(_) => "Elas",
                 None => "Empate",
             })
@@ -302,12 +391,20 @@ impl Truco {
         if !tally.is_empty() {
             rows.push(json!({"title":format!("Vazas · {tally}"), "cards":[]}));
         }
-        json!({
-            "score":format!("Nós {} × {} Elas  ·  Vale {}", self.score[0], self.score[1], values[self.level]),
-            "status":status, "rules":rules, "rows":rows, "message":self.message,
-            "hand":display_cards(&self.table.hands[0], self.phase == Phase::Play, self.blind),
+        let message = self.message[team].replace("{partner}", name(partner));
+        let turn = match self.phase {
+            Phase::Play => Some(self.crew.from(self.table.actor(), me)),
+            _ => None,
+        };
+        let mut view = json!({
+            "names": self.crew.names(me), "turn": turn,
+            "score":format!("Nós {} × {} Elas  ·  Vale {}", self.score[team], self.score[1 - team], values[self.level]),
+            "status":status, "rules":rules, "rows":rows, "message":self.read(&message, me),
+            "hand":display_cards(&self.table.hands[me], self.phase == Phase::Play && mine, self.blind),
             "buttons":buttons, "over":self.phase == Phase::Over,
-        })
+        });
+        verdict(&mut view, self.phase == Phase::Over, self.score[team] >= 12, false);
+        view
     }
 }
 
@@ -317,7 +414,7 @@ mod tests {
 
     #[test]
     fn first_decisive_trick_breaks_a_tie() {
-        let mut game = Truco::new(true);
+        let mut game = Truco::new(true, Crew::solo(4));
         game.table.plays = SUITS.map(|s| Card(3, s)).to_vec();
         game.tricks = vec![Some(0), Some(1)];
         game.end_trick();
@@ -338,19 +435,19 @@ mod tests {
     #[test]
     fn special_hand_can_decline_then_both_sides_play_blind() {
         for mineiro in [true, false] {
-            let mut game = Truco::new(mineiro);
+            let mut game = Truco::new(mineiro, Crew::solo(4));
             game.score = [game.target(), 0];
             game.deal();
             assert!(game.phase == Phase::Special);
-            assert_eq!(game.view()["rows"][2]["cards"].as_array().unwrap().len(), 3);
-            assert!(!game.act("raise"));
-            assert!(game.act("fold"));
+            assert_eq!(game.view(0)["rows"][2]["cards"].as_array().unwrap().len(), 3);
+            assert!(!game.act(0, "raise"));
+            assert!(game.act(0, "fold"));
             assert_eq!(game.score[1], game.values()[0]);
             game.score[1] = game.target();
-            assert!(game.act("next"));
+            assert!(game.act(0, "next"));
             assert!(game.blind);
-            assert!(!game.act("raise"));
-            for card in game.view()["hand"].as_array().unwrap() {
+            assert!(!game.act(0, "raise"));
+            for card in game.view(0)["hand"].as_array().unwrap() {
                 assert_eq!(card["face"], "?");
             }
         }
@@ -358,32 +455,32 @@ mod tests {
 
     #[test]
     fn folding_costs_the_previously_accepted_value() {
-        let mut game = Truco::new(false);
+        let mut game = Truco::new(false, Crew::solo(4));
         game.table.vira = Some(Card(3, '♦'));
         game.table.hands[1] = vec![Card(4, '♣'), Card(3, '♠'), Card(2, '♦')];
-        assert!(game.act("raise"));
+        assert!(game.act(0, "raise"));
         assert!(game.phase == Phase::Offer(1));
         assert_eq!(game.level, 1);
-        assert!(!game.act("play/0"));
-        assert!(game.act("fold"));
+        assert!(!game.act(0, "play/0"));
+        assert!(game.act(0, "fold"));
         assert_eq!(game.score, [0, 3]);
     }
 
     #[test]
     fn mineiro_raises_stop_at_twelve_and_the_same_team_cannot_raise_twice() {
-        let mut game = Truco::new(true);
+        let mut game = Truco::new(true, Crew::solo(4));
         assert_eq!(game.values(), [2, 4, 6, 10, 12]);
         game.table.hands[1] = vec![Card(3, '♣'), Card(2, '♣'), Card(7, '♣')];
-        assert!(game.act("raise"));
+        assert!(game.act(0, "raise"));
         assert_eq!(game.level, 1);
-        assert!(!game.act("raise"));
+        assert!(!game.act(0, "raise"));
         game.phase = Phase::Offer(1);
-        assert!(game.act("raise"));
+        assert!(game.act(0, "raise"));
         assert_eq!(game.level, 3);
         game.phase = Phase::Offer(3);
-        assert!(!game.act("raise"));
-        assert!(game.act("accept"));
+        assert!(!game.act(0, "raise"));
+        assert!(game.act(0, "accept"));
         assert_eq!(game.level, 4);
-        assert!(!game.act("raise"));
+        assert!(!game.act(0, "raise"));
     }
 }

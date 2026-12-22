@@ -12,6 +12,7 @@ enum Phase {
 }
 
 pub(super) struct Forecast {
+    crew: Crew,
     errors: [usize; 4],
     guesses: [Option<usize>; 4],
     won: [usize; 4],
@@ -22,8 +23,9 @@ pub(super) struct Forecast {
 }
 
 impl Forecast {
-    pub(super) fn new() -> Self {
-        Self {
+    pub(super) fn new(crew: Crew) -> Self {
+        let mut game = Self {
+            crew,
             errors: [0; 4],
             guesses: [None; 4],
             won: [0; 4],
@@ -31,6 +33,21 @@ impl Forecast {
             phase: Phase::Guess,
             table: Table::new(SIZES[0], 0, false),
             message: "Menos erros vence. Escolha seu palpite.".into(),
+        };
+        game.bots();
+        game
+    }
+
+    /// De quem é a vez de dar o palpite.
+    fn guesser(&self) -> usize {
+        (self.table.leader + self.guesses.iter().flatten().count()) % 4
+    }
+
+    fn turn(&self) -> Option<usize> {
+        match self.phase {
+            Phase::Guess => Some(self.guesser()),
+            Phase::Play => Some(self.table.actor()),
+            _ => None,
         }
     }
 
@@ -49,8 +66,8 @@ impl Forecast {
                 self.message = "Vazas ganhas / palpite de cada jogador.".into();
                 break;
             }
-            let seat = (self.table.leader + count) % 4;
-            if seat == 0 {
+            let seat = self.guesser();
+            if !self.crew.bot(seat) {
                 return;
             }
             let estimate = self.table.hands[seat]
@@ -67,7 +84,7 @@ impl Forecast {
                 break;
             }
             let seat = self.table.actor();
-            if seat == 0 {
+            if !self.crew.bot(seat) {
                 break;
             }
             let t = &self.table;
@@ -98,7 +115,7 @@ impl Forecast {
     fn end_trick(&mut self) {
         if let Some(seat) = self.table.winner(false) {
             self.won[seat] += 1;
-            self.message = format!("Vaza de {}.", NAMES[seat]);
+            self.message = format!("Vaza de {{{seat}}}.");
         } else {
             self.message = "Empate. Ninguém leva a vaza.".into();
         }
@@ -109,10 +126,6 @@ impl Forecast {
         for i in 0..4 {
             self.errors[i] += self.won[i].abs_diff(self.guesses[i].unwrap());
         }
-        self.message.push_str(&format!(
-            " Seu erro nesta mão foi {}.",
-            self.won[0].abs_diff(self.guesses[0].unwrap())
-        ));
         self.phase = if self.round + 1 == SIZES.len() {
             Phase::Over
         } else {
@@ -120,7 +133,13 @@ impl Forecast {
         };
     }
 
-    pub(super) fn act(&mut self, action: &str) -> bool {
+}
+
+impl Match for Forecast {
+    fn act(&mut self, seat: usize, action: &str) -> bool {
+        if seat >= 4 || self.crew.bot(seat) || self.turn().is_some_and(|turn| turn != seat) {
+            return false;
+        }
         match self.phase {
             Phase::Guess => {
                 let Some(guess) = choice(action, "guess/", SIZES[self.round] + 1) else {
@@ -129,10 +148,10 @@ impl Forecast {
                 if !self.legal_guess(guess) {
                     return false;
                 }
-                self.guesses[0] = Some(guess);
+                self.guesses[seat] = Some(guess);
             }
             Phase::Play => {
-                let Some(index) = choice(action, "play/", self.table.hands[0].len()) else {
+                let Some(index) = choice(action, "play/", self.table.hands[seat].len()) else {
                     return false;
                 };
                 self.table.play(index);
@@ -155,22 +174,38 @@ impl Forecast {
         true
     }
 
-    pub(super) fn view(&self) -> Value {
-        let mut rows = self.table.rows();
-        let tally = (0..4)
+    fn vacate(&mut self, seat: usize) {
+        self.crew.leave(seat);
+        self.bots();
+    }
+
+    fn view(&self, me: usize) -> Value {
+        let name = |seat: usize| self.crew.name(seat, me);
+        let turn = self.turn();
+        let mine = turn == Some(me);
+        let mut rows = self.table.rows(&self.crew, me);
+        let tally = self
+            .crew
+            .around(me)
             .map(|seat| {
                 let prediction = self.guesses[seat]
                     .map(|n| n.to_string())
                     .unwrap_or("–".to_owned());
-                format!("{} {}/{prediction}", NAMES[seat], self.won[seat])
+                format!("{} {}/{prediction}", name(seat), self.won[seat])
             })
             .collect::<Vec<_>>()
             .join(" · ");
         rows.push(json!({"title":tally, "cards":[]}));
         let size = SIZES[self.round];
         let mut buttons = Vec::new();
-        let mut message = self.message.clone();
+        let mut message = self.crew.fill(&self.message, me);
+        if matches!(self.phase, Phase::EndHand | Phase::Over) {
+            let error = self.won[me].abs_diff(self.guesses[me].unwrap());
+            message.push_str(&format!(" Seu erro nesta mão foi {error}."));
+        }
+        let best = *self.errors.iter().min().unwrap();
         let status = match self.phase {
+            Phase::Guess | Phase::Play if !mine => format!("Vez de {}", name(turn.unwrap())),
             Phase::Guess => {
                 for n in 0..=size {
                     if self.legal_guess(n) {
@@ -183,7 +218,7 @@ impl Forecast {
             }
             Phase::Play => format!(
                 "Vaza {} de {size} · Sua vez",
-                size + 1 - self.table.hands[0].len()
+                size + 1 - self.table.hands[me].len()
             ),
             Phase::EndTrick => {
                 buttons.push(button("next", "Próxima vaza"));
@@ -194,26 +229,34 @@ impl Forecast {
                 "Fim da mão".into()
             }
             Phase::Over => {
-                let best = self.errors.iter().min().unwrap();
-                let winners = (0..4)
-                    .filter(|&seat| self.errors[seat] == *best)
-                    .map(|seat| NAMES[seat])
+                let winners = self
+                    .crew
+                    .around(me)
+                    .filter(|&seat| self.errors[seat] == best)
+                    .map(name)
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!("Menos erros · {winners}")
             }
         };
-        let score = (0..4)
-            .map(|i| format!("{} {}", NAMES[i], self.errors[i]))
+        let score = self
+            .crew
+            .around(me)
+            .map(|i| format!("{} {}", name(i), self.errors[i]))
             .collect::<Vec<_>>()
             .join(" · ");
-        json!({
+        let mut view = json!({
+            "names": self.crew.names(me), "turn": turn.map(|seat| self.crew.from(seat, me)),
             "score":format!("Erros · {score}"), "status":format!("Mão {}/9 · {status}", self.round + 1),
             "rules":"Preveja quantas vazas vai ganhar. Jogue uma carta por vaza, sem obrigação de seguir naipe. O último palpite não pode completar a soma das vazas da mão.\n\nA força cresce na ordem 4, 5, 6, 7, Q, J, K, A, 2, 3. A próxima depois da vira é a manilha (após 3 vem 4). Entre manilhas vale ♣ acima de ♥, ♠ e ♦. A maior carta leva a vaza e abre a próxima. Empate na maior anula a vaza e mantém a saída.\n\nVazas ganhas / palpite aparecem na mesa. A diferença entre os dois soma erros. As mãos vão de uma carta a cinco e voltam a uma. Quem acumular menos erros vence.",
             "rows":rows, "message":message,
-            "hand":display_cards(&self.table.hands[0], self.phase == Phase::Play, false),
+            "hand":display_cards(&self.table.hands[me], self.phase == Phase::Play && mine, false),
             "buttons":buttons, "over":self.phase == Phase::Over,
-        })
+        });
+        let tied = self.errors.iter().filter(|&&e| e == best).count() > 1;
+        let won = self.errors[me] == best;
+        verdict(&mut view, self.phase == Phase::Over, won, won && tied);
+        view
     }
 }
 
@@ -223,13 +266,13 @@ mod tests {
 
     #[test]
     fn last_guess_cannot_complete_total() {
-        let mut game = Forecast::new();
+        let mut game = Forecast::new(Crew::solo(4));
         game.round = 1;
         game.table = Table::new(2, 1, false);
         game.guesses = [None, Some(1), Some(0), Some(0)];
-        assert!(!game.act("guess/1"));
-        assert!(!game.act("guess/3"));
-        assert!(game.act("guess/2"));
+        assert!(!game.act(0, "guess/1"));
+        assert!(!game.act(0, "guess/3"));
+        assert!(game.act(0, "guess/2"));
         assert!(game.phase == Phase::Play);
         assert_eq!(game.table.actor(), 0);
         assert_eq!(game.table.plays.len(), 3);
@@ -237,7 +280,7 @@ mod tests {
 
     #[test]
     fn difference_counts_even_when_nobody_wins() {
-        let mut game = Forecast::new();
+        let mut game = Forecast::new(Crew::solo(4));
         game.guesses = [Some(1), Some(0), Some(0), Some(1)];
         game.table.hands = Default::default();
         game.table.vira = Some(Card(4, '♣'));

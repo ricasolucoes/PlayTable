@@ -197,16 +197,29 @@ func test_o_curinga_abre_o_modal_com_veu() -> void:
 func test_o_leque_da_ia_tem_uma_carta_por_carta_da_mao() -> void:
 	var jogo = add_child_autofree(GameScene.instantiate())
 	await wait_process_frames(1)
-	assert_eq(jogo.ai_cards_3d.size(), jogo.ai_hand.size(), "sete de costas na mesa")
-	for carta in jogo.ai_cards_3d:
-		assert_false((carta as Card3D).is_face_up, "a mao do adversario fica escondida")
+	assert_eq(jogo.vista.leques.size(), 1, "um adversario sentado")
+	assert_eq(jogo.vista.leques[0].cartas, jogo.ai_hand.size(), "sete de costas na mesa")
 	jogo.ai_hand.add(jogo.draw_pile.draw())
 	jogo._update_ui()
-	assert_eq(jogo.ai_cards_3d.size(), jogo.ai_hand.size(), "comprou uma, o leque cresceu")
+	assert_eq(jogo.vista.leques[0].cartas, jogo.ai_hand.size(), "comprou uma, o leque cresceu")
 	jogo.ai_hand.remove_at(0)
 	jogo.ai_hand.remove_at(0)
 	jogo._update_ui()
-	assert_eq(jogo.ai_cards_3d.size(), jogo.ai_hand.size(), "jogou duas, o leque encolheu")
+	assert_eq(jogo.vista.leques[0].cartas, jogo.ai_hand.size(), "jogou duas, o leque encolheu")
+
+
+## Quem fica com uma carta e avisado no assento, e o aviso sai quando ele compra.
+func test_o_assento_avisa_a_ultima_carta() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	await wait_process_frames(1)
+	assert_false(jogo.vista.leques[0].ultima)
+	while jogo.ai_hand.size() > 1:
+		jogo.ai_hand.remove_at(0)
+	jogo._update_ui()
+	assert_true(jogo.vista.leques[0].ultima, "uma carta na mao")
+	jogo.ai_hand.add(jogo.draw_pile.draw())
+	jogo._update_ui()
+	assert_false(jogo.vista.leques[0].ultima, "comprou, nao esta mais por uma")
 
 
 func test_partida_completa_nao_trava() -> void:

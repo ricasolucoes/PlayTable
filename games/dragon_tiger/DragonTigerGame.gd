@@ -7,6 +7,9 @@ const CUTOFF := Roulette.CUTOFF
 const DEAL_DURATION := 2000
 const REVEAL := Roulette.LAND
 const CYCLE := Roulette.CYCLE
+## Fim do ciclo em que a crupiê recolhe as cartas.
+const SWEEP := 350
+const RECENT := 5
 enum Phase { SYNC, OPEN, CLOSED, RESULT }
 
 var phase := Phase.OPEN
@@ -32,10 +35,6 @@ func _ready() -> void:
 	if not board:
 		set_process(false)
 		return
-	# O texto do resultado pode quebrar em duas linhas. Reservar esse espaço
-	# antes da distribuição mantém o tamanho da mesa durante a virada.
-	_message.custom_minimum_size.y = _message.get_line_height() * 2 + _message.get_theme_constant("line_spacing")
-	_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var past := WalletService.recent(game_id)
 	if not past.is_empty():
 		_last = past.front()
@@ -43,7 +42,7 @@ func _ready() -> void:
 		_network.room_changed.connect(_sync)
 		_network.join(0, game_id)
 	else:
-		for entry in past.slice(0, 4):
+		for entry in past.slice(0, RECENT):
 			_winners.append(entry.result.winner)
 	_refresh()
 
@@ -61,12 +60,12 @@ func _exit_tree() -> void:
 
 func _build_primary(actions: HBoxContainer) -> void:
 	_rooms = button("Tables", "", WalletService._panel.bind(self, "tables"))
-	_rooms.add_theme_font_size_override("font_size", 25)
+	_rooms.add_theme_font_size_override("font_size", 26)
 	actions.add_child(UIKit.expandir(_rooms))
 	_deadline = UIKit.barra(CUTOFF, CUTOFF, Color("#98e4bd"), 8)
 	_deadline.name = "Deadline"
 	_tray.add_child(_deadline)
-	_tray.move_child(_deadline, _message.get_index() + 1)
+	_tray.move_child(_deadline, _status.get_index() + 1)
 
 
 func _can_edit() -> bool:
@@ -119,25 +118,11 @@ func _refresh() -> void:
 	_caption(maxi(0, Time.get_ticks_msec() - _origin))
 
 
-func _layout() -> void:
-	super._layout()
-	_recent.custom_minimum_size.y = 2 * _recent.get_line_height() + _recent.get_theme_constant("line_spacing") if _wide else 0
-	_recent.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_refresh_recent()
-
-
 func _refresh_recent() -> void:
-	var recent := PackedStringArray()
+	# O servidor já lista a rodada em curso. Ela só entra depois da virada.
 	var first := 1 if _network and not _deal.is_empty() and phase != Phase.RESULT else 0
-	for winner: String in _winners.slice(first, first + 4):
-		recent.append(tr("CARD_" + winner.to_upper()))
-	if recent.is_empty() and phase == Phase.OPEN and bets.is_empty():
-		_recent.text = tr("BACCARAT_HINT")
-	elif _wide and recent.size() > 2:
-		_recent.text = tr("CASINO_RECENT") % "   ·   ".join(recent.slice(0, 2))
-		_recent.text += "\n" + "   ·   ".join(recent.slice(2))
-	else:
-		_recent.text = tr("CASINO_RECENT") % ("—" if recent.is_empty() else "   ·   ".join(recent))
+	_recent.hide()
+	board.show_recent(_winners.slice(first, first + RECENT))
 
 
 func _caption(ms: int) -> void:
@@ -154,11 +139,14 @@ func _caption(ms: int) -> void:
 			label = tr("ROULETTE_CLOSING") % maxi(0, ceili((CUTOFF - ms) / 1000.0))
 			if _network and _network.pending:
 				label += " · " + tr("ROULETTE_SENDING")
+			elif bets.is_empty() and not _low.visible:
+				label = tr("BACCARAT_HINT") + "\n" + label
 		Phase.CLOSED:
 			label = tr("ROULETTE_CLOSED")
 		Phase.RESULT:
 			if not _receipt.is_empty():
-				label = UI.round_result(_receipt)
+				var summary := UI.summary(_receipt)
+				label = UI.round_result(_receipt).replace(summary + "  •  ", summary + "\n")
 			elif not _deal.is_empty():
 				label = UI.summary({"game": game_id, "result": _deal})
 			else:
@@ -168,6 +156,7 @@ func _caption(ms: int) -> void:
 	_message.visible = true
 	if label != _message.text:
 		_message.text = label
+		show_status()
 		_deadline.accessibility_name = label
 
 
@@ -207,13 +196,16 @@ func _tick(ms: int) -> void:
 			board.render_deal(_deal, 1.0)
 			if not _receipt.is_empty():
 				_last = _receipt
+				board.settle(_receipt, _motion)
 				WalletService.vibrate()
 			if not _network and not _deal.is_empty():
 				_winners.push_front(_deal.winner)
-				_winners.resize(mini(4, _winners.size()))
+				_winners.resize(mini(RECENT, _winners.size()))
 			_refresh()
 		elif _motion and not _deal.is_empty():
 			board.render_deal(_deal, inverse_lerp(CUTOFF, REVEAL, ms))
+	elif phase == Phase.RESULT and _motion and ms > CYCLE - SWEEP:
+		board.sweep(clampf(inverse_lerp(CYCLE - SWEEP, CYCLE, ms), 0.0, 1.0))
 	if ms >= CYCLE and not _network:
 		_origin += ms - ms % CYCLE
 		_reset_round()
@@ -230,7 +222,7 @@ func _reset_round() -> void:
 	_placements.clear()
 	_receipt = {}
 	_deal = {}
-	board.render_deal({}, 0.0, 0.0)
+	board.clear_table()
 
 
 func _lost() -> void:

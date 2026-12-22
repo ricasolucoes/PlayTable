@@ -320,13 +320,6 @@ func _start_new_game() -> void:
 	_pintar_nivel()
 	_pintar_placar()
 
-	if sync.waiting_for_deal():
-		set_status(tr("NET_WAITING_DEAL"))
-		copo.set_caption(net_opponent_name())
-		_pintar_folha()
-		_pintar_botao()
-		_pintar_dica_dados()
-		return
 	_comecar_vez()
 
 
@@ -520,8 +513,7 @@ func _vez_da_pessoa() -> bool:
 
 ## A mesa aceita toque da pessoa daqui agora?
 func _aberta() -> bool:
-	return not game_over and not _rolando and sync != null \
-		and not sync.waiting_for_deal() and _vez_da_pessoa()
+	return not game_over and not _rolando and sync != null and _vez_da_pessoa()
 
 
 func _pode_rolar_agora() -> bool:
@@ -663,13 +655,9 @@ func _ia_rolar(serial: int, presos: Array) -> void:
 func _on_net_move(payload: Dictionary) -> void:
 	if sync == null or table == null or not table.online():
 		return
-	var msg := sync.accept(payload)
-	match str(msg.get("t", "")):
-		"deal":
-			if not game_over:
-				_comecar_vez()
-		"act":
-			_aplicar(int(msg["seat"]), msg["a"])
+	var act := sync.accept(payload)
+	if not act.is_empty():
+		_aplicar(act["seat"], act["a"])
 
 
 # ----------------------------------------------------------------------- HUD

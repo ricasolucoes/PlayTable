@@ -17,8 +17,6 @@ script = ExtResource("1_script")
 
 [node name="BoardRoot" type="Node3D" parent="TabletopEnvironment3D"]
 
-[node name="HeapsParent" type="Node3D" parent="TabletopEnvironment3D/BoardRoot"]
-
 [node name="UI" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
@@ -30,118 +28,6 @@ mouse_filter = 2
 
 [node name="GameShell" parent="UI" instance=ExtResource("3_shell")]
 layout_mode = 1
-
-[node name="Presets" type="ScrollContainer" parent="UI"]
-metadata/mobile_hud_band = "content_header"
-metadata/collapse_when_hidden = true
-visible = false
-metadata/mobile_hud_margin = 12.0
-layout_mode = 1
-anchors_preset = 10
-anchor_right = 1.0
-offset_left = 16.0
-offset_top = 226.0
-offset_right = -16.0
-offset_bottom = 322.0
-grow_horizontal = 2
-horizontal_scroll_mode = 1
-vertical_scroll_mode = 0
-
-[node name="PresetButtons" type="HBoxContainer" parent="UI/Presets"]
-layout_mode = 2
-size_flags_horizontal = 3
-alignment = 1
-theme_override_constants/separation = 8
-
-[node name="DiffContainer" type="ScrollContainer" parent="UI"]
-metadata/mobile_hud_band = "content_header"
-metadata/collapse_when_hidden = true
-visible = false
-metadata/mobile_hud_margin = 12.0
-layout_mode = 1
-anchors_preset = 10
-anchor_right = 1.0
-offset_left = 16.0
-offset_top = 330.0
-offset_right = -16.0
-offset_bottom = 426.0
-grow_horizontal = 2
-horizontal_scroll_mode = 1
-vertical_scroll_mode = 0
-
-[node name="DiffButtons" type="HBoxContainer" parent="UI/DiffContainer"]
-layout_mode = 2
-size_flags_horizontal = 3
-alignment = 1
-theme_override_constants/separation = 8
-
-[node name="HeapControls" type="ScrollContainer" parent="UI"]
-metadata/mobile_hud_band = "bottom"
-metadata/mobile_hud_margin = 12.0
-layout_mode = 1
-anchors_preset = 12
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -312.0
-offset_right = -16.0
-offset_bottom = -216.0
-grow_horizontal = 2
-grow_vertical = 0
-horizontal_scroll_mode = 1
-vertical_scroll_mode = 0
-
-[node name="HeapButtons" type="HBoxContainer" parent="UI/HeapControls"]
-layout_mode = 2
-size_flags_horizontal = 3
-alignment = 1
-theme_override_constants/separation = 10
-
-[node name="TakeControls" type="VBoxContainer" parent="UI"]
-custom_minimum_size = Vector2(0, 184)
-metadata/mobile_hud_band = "bottom"
-metadata/mobile_hud_margin = 12.0
-visible = false
-layout_mode = 1
-anchors_preset = 12
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -208.0
-offset_right = -16.0
-offset_bottom = -112.0
-grow_horizontal = 2
-grow_vertical = 0
-alignment = 1
-theme_override_constants/separation = 8
-
-[node name="Amounts" type="HBoxContainer" parent="UI/TakeControls"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 6
-
-[node name="Commands" type="HBoxContainer" parent="UI/TakeControls"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 8
-
-[node name="Cancel" type="Button" parent="UI/TakeControls/Commands"]
-layout_mode = 2
-custom_minimum_size = Vector2(88, 88)
-text = "BTN_CANCEL"
-
-[node name="BtnTakeAll" type="Button" parent="UI/TakeControls/Commands"]
-custom_minimum_size = Vector2(88.0, 88.0)
-layout_mode = 2
-text = "NIM_BTN_ALL"
-
-[node name="BtnConfirm" type="Button" parent="UI/TakeControls/Commands"]
-custom_minimum_size = Vector2(130.0, 88.0)
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.95, 0.4, 1)
-text = "BTN_CONFIRM_ICON"
 
 [node name="Actions" type="HBoxContainer" parent="UI"]
 metadata/mobile_hud_band = "bottom"
@@ -161,37 +47,60 @@ alignment = 1
 theme_override_constants/separation = 8
 
 [node name="BtnUndo" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(88.0, 88.0)
+custom_minimum_size = Vector2(88, 88)
 layout_mode = 2
-text = "BTN_BACK_ICON"
-clip_text = true
 
 [node name="BtnHint" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(88.0, 88.0)
+custom_minimum_size = Vector2(88, 88)
 layout_mode = 2
-text = "BTN_HINT_GLYPH"
-clip_text = true
 
-[node name="BtnModeToggle" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(100.0, 88.0)
+[node name="BtnConfirm" type="Button" parent="UI/Actions"]
+custom_minimum_size = Vector2(270, 88)
 layout_mode = 2
-text = "NIM_BTN_VS_AI"
-clip_text = true
-
-[node name="BtnRuleToggle" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(100.0, 88.0)
-layout_mode = 2
-text = "NIM_BTN_MISERE"
-clip_text = true
+text = "BTN_CONFIRM"
 
 [node name="Options" type="Button" parent="UI/Actions"]
+custom_minimum_size = Vector2(150, 88)
 layout_mode = 2
-custom_minimum_size = Vector2(88, 88)
-text = "⚙"
 toggle_mode = true
 
-[node name="BtnRestart" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(95.0, 88.0)
+[node name="Options" type="PanelContainer" parent="UI"]
+visible = false
+layout_mode = 0
+
+[node name="Box" type="VBoxContainer" parent="UI/Options"]
 layout_mode = 2
-text = "BTN_RESET_GLYPH"
-clip_text = true
+theme_override_constants/separation = 10
+
+[node name="Rules" type="HBoxContainer" parent="UI/Options/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="BtnRuleNow" type="Button" parent="UI/Options/Box/Rules"]
+custom_minimum_size = Vector2(300, 88)
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+focus_mode = 0
+
+[node name="BtnRuleToggle" type="Button" parent="UI/Options/Box/Rules"]
+custom_minimum_size = Vector2(300, 88)
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="PresetButtons" type="GridContainer" parent="UI/Options/Box"]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 2
+
+[node name="DiffButtons" type="GridContainer" parent="UI/Options/Box"]
+layout_mode = 2
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 10
+columns = 3
+
+[node name="BtnRestart" type="Button" parent="UI/Options/Box"]
+custom_minimum_size = Vector2(0, 88)
+layout_mode = 2
+text = "BTN_RESET"

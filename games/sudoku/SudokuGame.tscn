@@ -1,7 +1,7 @@
 [gd_scene load_steps=5 format=3 uid="uid://sudokugame"]
 
 [ext_resource type="Script" path="res://games/sudoku/SudokuGame.gd" id="1_script"]
-[ext_resource type="PackedScene" uid="uid://tabletopbg01" path="res://shared/ui/TabletopBackground.tscn" id="2_bg"]
+[ext_resource type="Script" path="res://games/sudoku/SudokuKey.gd" id="2_key"]
 [ext_resource type="Theme" uid="uid://cxq6a87e8qf1b" path="res://shared/theme/MainTheme.tres" id="3_theme"]
 [ext_resource type="PackedScene" uid="uid://gameshelluid" path="res://shared/ui/GameShell.tscn" id="4_shell"]
 
@@ -14,9 +14,6 @@ grow_horizontal = 2
 grow_vertical = 2
 theme = ExtResource("3_theme")
 script = ExtResource("1_script")
-
-[node name="TabletopBackground" parent="." instance=ExtResource("2_bg")]
-layout_mode = 1
 
 [node name="GameShell" parent="." instance=ExtResource("4_shell")]
 layout_mode = 1
@@ -35,7 +32,7 @@ mouse_filter = 2
 custom_minimum_size = Vector2(150, 88)
 layout_mode = 2
 toggle_mode = true
-text = "SUDOKU_NOTES_OFF"
+script = ExtResource("2_key")
 
 [node name="BoardContainer" type="Control" parent="."]
 metadata/mobile_hud_band = "content"
@@ -65,8 +62,8 @@ offset_right = 270.0
 offset_bottom = 270.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/h_separation = 6
-theme_override_constants/v_separation = 6
+theme_override_constants/h_separation = 5
+theme_override_constants/v_separation = 5
 columns = 3
 
 [node name="NumberPad" type="GridContainer" parent="."]

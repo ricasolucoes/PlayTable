@@ -1,8 +1,7 @@
-[gd_scene load_steps=4 format=3 uid="uid://menutabuleiro"]
+[gd_scene load_steps=3 format=3 uid="uid://menutabuleiro"]
 
 [ext_resource type="Script" path="res://core/telas/MenuTabuleiro.gd" id="1_script"]
-[ext_resource type="PackedScene" uid="uid://tabletopbg01" path="res://shared/ui/TabletopBackground.tscn" id="2_bg"]
-[ext_resource type="Theme" uid="uid://cxq6a87e8qf1b" path="res://shared/theme/MainTheme.tres" id="3_theme"]
+[ext_resource type="Theme" uid="uid://cxq6a87e8qf1b" path="res://shared/theme/MainTheme.tres" id="2_theme"]
 
 [node name="MenuTabuleiro" type="Control"]
 layout_mode = 3
@@ -11,61 +10,5 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme = ExtResource("3_theme")
+theme = ExtResource("2_theme")
 script = ExtResource("1_script")
-
-[node name="TabletopBackground" parent="." instance=ExtResource("2_bg")]
-layout_mode = 1
-
-[node name="VBoxContainer" type="VBoxContainer" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 24.0
-offset_top = 36.0
-offset_right = -24.0
-offset_bottom = -36.0
-grow_horizontal = 2
-grow_vertical = 2
-theme_override_constants/separation = 20
-
-[node name="TopBar" type="HBoxContainer" parent="VBoxContainer"]
-layout_mode = 2
-theme_override_constants/separation = 16
-
-[node name="BtnVoltar" type="Button" parent="VBoxContainer/TopBar"]
-custom_minimum_size = Vector2(140.0, 88.0)
-layout_mode = 2
-text = "BTN_BACK"
-
-[node name="Title" type="Label" parent="VBoxContainer/TopBar"]
-layout_mode = 2
-size_flags_horizontal = 3
-text = "MENU_BOARD_GAMES"
-vertical_alignment = 1
-clip_text = true
-
-[node name="BtnFiltro" type="Button" parent="VBoxContainer/TopBar"]
-custom_minimum_size = Vector2(150.0, 88.0)
-layout_mode = 2
-text = "BTN_FILTERS"
-
-[node name="Resumo" type="Label" parent="VBoxContainer"]
-visible = false
-layout_mode = 2
-theme_override_colors/font_color = Color(0.82, 0.72, 0.52, 1)
-text = ""
-
-[node name="ScrollContainer" type="ScrollContainer" parent="VBoxContainer"]
-layout_mode = 2
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
-
-[node name="Lista" type="VBoxContainer" parent="VBoxContainer/ScrollContainer"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-theme_override_constants/separation = 20
-
-[connection signal="pressed" from="VBoxContainer/TopBar/BtnVoltar" to="." method="_on_btn_voltar_pressed"]

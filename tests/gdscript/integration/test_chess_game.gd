@@ -95,15 +95,49 @@ func test_alternar_3d_preserva_selecao_e_destino_por_toque() -> void:
 	_tap(game.btn_moves.get_global_rect().get_center())
 	assert_false(game.panel.visible)
 	_tap(_point(game, "g1"))
+	assert_false(game.classic_view)
 	_tap(game.btn_view.get_global_rect().get_center())
 	await wait_process_frames(3)
-	assert_false(game.classic_view)
+	assert_true(game.classic_view)
 	assert_eq(game.selected, ChessRules.sq("g1"))
 	_tap(_point(game, "f3"))
 	assert_eq(game.moves, PackedStringArray(["Nf3"]))
 	_tap(game.btn_view.get_global_rect().get_center())
-	assert_true(game.classic_view)
+	assert_false(game.classic_view)
 	assert_eq(game.pieces_3d.size(), 32)
+
+
+func test_dedo_na_cabeca_da_peca_escolhe_a_peca_e_nao_a_casa_de_tras() -> void:
+	var game := await _game()
+	game._on_modo_trocado(false)
+	await wait_process_frames(3)
+	for sq in ["d2", "d4", "d7", "d5"]:
+		_click(game, sq)
+	var pe: Vector3 = game.board_3d.to_global(game._cell_pos(ChessRules.sq("d1")))
+	var cabeca: Vector2 = game.env_3d.camera.unproject_position(pe + Vector3.UP * ChessPieces3D.ALTURA[ChessRules.QUEEN])
+	_tap(cabeca)
+	assert_eq(game.selected, ChessRules.sq("d1"))
+	# Com a dama escolhida, a mesma casa coberta por ela vira destino.
+	_tap(_point(game, "d2"))
+	assert_eq(game.moves[-1], "Qd2")
+
+
+func test_capturada_vai_para_a_fila_e_volta_no_desfazer() -> void:
+	DifficultyManager.set_level("xadrez", 0)
+	var game := await _game()
+	game.estado = ChessRules.empty_state()
+	for par in [["e1", 6], ["d1", 5], ["d5", -1], ["h8", -6], ["a7", -1]]:
+		game.estado.b[ChessRules.sq(par[0])] = par[1]
+	game._sync_pieces()
+	_click(game, "d1")
+	_click(game, "d5")
+	assert_eq(game.capturadas[0], -ChessRules.PAWN)
+	assert_eq(game.bandeja.get_child_count(), 1)
+	await wait_until(func() -> bool: return not game._pensando, 5.0)
+	game._desfazer()
+	await wait_process_frames(2)
+	assert_true(game.capturadas.is_empty())
+	assert_eq(game.bandeja.get_child_count(), 0)
 
 
 func test_nivel_zero_e_escolha_de_pretas_por_toque() -> void:
@@ -214,7 +248,8 @@ func test_desconexao_apos_mate_mantem_resultado_do_convidado() -> void:
 	assert_true(game.game_over)
 	var result: String = game.status_label.text
 	assert_true(result.contains(tr("XADREZ_CHECKMATE")))
-	NetworkManager._adversario_saiu()
+	NetworkManager._on_seat_left(1, 2)
+	await wait_process_frames(2)
 	assert_eq(game.status_label.text, result)
 
 

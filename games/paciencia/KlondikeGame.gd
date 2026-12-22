@@ -45,19 +45,21 @@ func _ready() -> void:
 	btn_restart = shell.btn_restart
 	menu_scene_path = MENU_CARTAS
 	env_3d = $TabletopEnvironment3D
-	env_3d.set_felt_color(Color(0.06, 0.3, 0.18))
 	$UI/Tableau.hide()
 	$UI/TopRow.set_meta("collapse_when_hidden", true)
 	$UI/TopRow.hide()
 	shell.level_label.hide()
-	status_label.custom_minimum_size.y = 80
+	status_label.custom_minimum_size.y = 40
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var actions := UIKit.hbox(16)
 	shell.get_node("ActionRail").add_child(actions)
-	btn_undo = UIKit.botao(tr("BTN_UNDO_ICON"))
-	btn_hint = UIKit.botao(tr("BTN_HINT_ICON"))
+	btn_undo = UIKit.botao("")
+	btn_hint = UIKit.botao("")
+	TableGlyph.apply(btn_undo, TableGlyph.Kind.UNDO, tr("SPIDER_UNDO_BUTTON"))
+	TableGlyph.apply(btn_hint, TableGlyph.Kind.HINT, tr("SPIDER_HINT_BUTTON"))
 	for button: Button in [btn_undo, btn_hint]:
-		button.custom_minimum_size.x = 240
+		button.custom_minimum_size.x = 160
+		TableStyle.style_button(button)
 		actions.add_child(button)
 	btn_undo.pressed.connect(_on_undo_pressed)
 	btn_hint.pressed.connect(_on_hint_pressed)
@@ -72,6 +74,7 @@ func _ready() -> void:
 	btn_stock.pressed.connect(_on_stock_pressed)
 	btn_waste.pressed.connect(_on_waste_pressed)
 	add_child(_picker)
+	_picker.on_felt(self)
 	_picker.attach(env_3d)
 	_picker.move_requested.connect(_move_between_piles)
 	_picker.lifting.connect(_select_pile)
@@ -115,8 +118,14 @@ func _start_new_game() -> void:
 		card.is_face_up = false
 		stock.push(card)
 		
+	_picker.deal_next = true
 	_update_ui()
-	set_status(tr("SPIDER_HINT"))
+	set_status(tr("KLONDIKE_TAP"))
+
+func set_status(text: String) -> void:
+	super(text)
+	_picker.fit_line(status_label)
+
 
 func _sync_3d_table() -> void:
 	_picker.display(cards_root, tableau, stock, waste, foundations)
@@ -290,6 +299,7 @@ func _on_hint_pressed() -> void:
 
 func _show_hint(id: Variant, row: int, destination: Variant) -> void:
 	_select_pile(id, row)
+	_picker.mark(id, row, [destination])
 	var card := _pile_for(id).get_card(row)
 	var to := card.get_suit_symbol()
 	if destination is int:
@@ -357,3 +367,4 @@ func _check_win() -> void:
 	for f in foundations: total_found += f.size()
 	if total_found == 52:
 		finish_game(tr("KLONDIKE_WIN"), true)
+		_picker.celebrate(cards_root, tableau, stock, waste, foundations)

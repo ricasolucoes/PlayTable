@@ -46,7 +46,23 @@ func build(game_id: String, titulo: String) -> void:
 	_raiz = null
 	if not RulesCatalog.has(game_id):
 		return
+	_montar(titulo)
+	_preencher(game_id)
 
+
+## O mesmo painel para o jogo que traz as regras em texto corrido.
+func build_text(titulo: String, texto: String) -> void:
+	if texto.is_empty():
+		return
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	_montar(titulo)
+	for trecho in texto.split("\n\n", false):
+		_conteudo.add_child(_paragrafo(trecho, UIKit.TEXTO))
+
+
+func _montar(titulo: String) -> void:
 	_raiz = Control.new()
 	_raiz.name = "Raiz"
 	_raiz.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -93,8 +109,6 @@ func build(game_id: String, titulo: String) -> void:
 	_conteudo = UIKit.vbox(12)
 	_conteudo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rolagem.add_child(_conteudo)
-
-	_preencher(game_id)
 
 	var fechar := UIKit.botao(tr("RULES_CLOSE"))
 	UIKit.conectar_toque(fechar, close)

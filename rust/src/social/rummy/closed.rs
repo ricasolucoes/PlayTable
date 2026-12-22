@@ -1,6 +1,6 @@
 //! As cartas só são baixadas na batida. Cada bit identifica uma posição
 //! distinta da mão, inclusive quando o segundo baralho traz uma carta igual.
-use super::{Card, Game, PLAYERS, Phase, RANKS, Rummy};
+use super::{Card, Game, Phase, RANKS, Rummy};
 use std::cmp::Reverse;
 
 fn valid(cards: &[Card], wild: Option<u8>) -> bool {
@@ -155,8 +155,11 @@ impl<'a> Groups<'a> {
 }
 
 impl Rummy {
-    pub(super) fn closed_bot(&mut self, player: usize) -> Option<Card> {
-        let top = *self.pile.last()?;
+    pub(super) fn closed_draw(&mut self, player: usize) {
+        let Some(&top) = self.pile.last() else {
+            self.draw(player, false);
+            return;
+        };
         let mut simulated = self.hands[player].clone();
         simulated.push(top);
         let candidate = Groups::new(&simulated, self.wild());
@@ -164,6 +167,10 @@ impl Rummy {
         // mesma carta circule indefinidamente sem melhorar mão alguma.
         let open = candidate.win().is_some() || candidate.discard(None) != top;
         self.draw(player, open);
+    }
+
+    /// A carta a descartar, ou nada quando as dez já fecham.
+    pub(super) fn closed_choice(&self, player: usize) -> Option<Card> {
         let hand = Groups::new(&self.hands[player], self.wild());
         if hand.win().is_some() {
             None
@@ -178,14 +185,14 @@ impl Rummy {
             self.winning_groups = groups;
             let points = if hand.len() == 10 { 2 } else { 1 };
             self.scores[player] += points;
-            self.result = format!("{} bateu com {} cartas!", PLAYERS[player], hand.len());
+            self.result = format!("{{{player}}} bateu com {} cartas!", hand.len());
+            self.winner = Some(player);
         } else if self.deck.is_empty() {
             self.result = "Monte esgotado • Mão empatada.".to_owned();
         } else {
             return;
         }
         self.blocked = None;
-        self.selected.clear();
         self.phase = if self.game == Game::Pife || self.scores[player] >= 3 {
             Phase::Over
         } else {
@@ -193,22 +200,29 @@ impl Rummy {
         };
     }
 
-    pub(super) fn closed_score(&self) -> String {
+    pub(super) fn closed_score(&self, me: usize) -> String {
+        let seats = self.crew.around(me);
         if let Some(vira) = self.vira {
-            let [me, bia, caio, dani] = self.scores;
+            let tally: Vec<_> = seats
+                .map(|s| format!("{} {}", self.crew.name(s, me), self.scores[s]))
+                .collect();
             format!(
-                "Você {me} • Bia {bia} • Caio {caio} • Dani {dani}\nVira {} • Curinga {}",
+                "{}\nVira {} • Curinga {}",
+                tally.join(" • "),
                 vira.face(),
                 RANKS[(vira.rank() % 13) as usize]
             )
         } else {
-            "Você • Bia • Caio • Dani   |   3 jogos de 3".into()
+            let names: Vec<_> = seats.map(|s| self.crew.name(s, me)).collect();
+            format!("{}   |   3 jogos de 3", names.join(" • "))
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::touch;
+    use super::super::Crew;
     use super::*;
 
     #[test]
@@ -237,33 +251,36 @@ mod tests {
 
     #[test]
     fn cacheta_wraps_vira_and_ten_counts_double_then_nine_wins() {
-        let mut g = Rummy::new("cacheta");
+        let mut g = Rummy::new("cacheta", Crew::solo(4));
         g.hands[0] = [2, 3, 4, 5, 15, 16, 17, 28, 29, 30].map(Card).to_vec();
         g.phase = Phase::Play;
+        g.turn = 0;
         g.vira = Some(Card(12));
         assert_eq!(g.wild(), Some(1));
-        assert!(g.act("finish"));
+        assert!(touch(&mut g, "finish"));
         assert_eq!(g.scores, [2, 0, 0, 0]);
         assert_eq!(g.phase, Phase::Between);
-        assert!(g.act("next"));
+        assert!(touch(&mut g, "next"));
         g.phase = Phase::Play;
+        g.turn = 0;
         g.hands[0] = [2, 3, 4, 5, 15, 16, 17, 28, 29, 30].map(Card).to_vec();
         g.vira = Some(Card(12));
         g.blocked = None;
-        assert!(g.act("card:5"));
-        assert!(g.act("discard"));
+        assert!(touch(&mut g, "card:5"));
+        assert!(touch(&mut g, "discard"));
         assert_eq!(g.scores[0], 3);
         assert_eq!(g.phase, Phase::Over);
     }
 
     #[test]
     fn pife_requires_nine_and_keeps_physical_twins_separate() {
-        let mut g = Rummy::new("pife");
+        let mut g = Rummy::new("pife", Crew::solo(4));
         g.hands[0] = [2, 3, 4, 54, 55, 56, 28, 29, 30, 5].map(Card).to_vec();
         g.phase = Phase::Play;
-        assert!(!g.act("finish"));
-        assert!(g.act("card:5"));
-        assert!(g.act("discard"));
+        g.turn = 0;
+        assert!(!touch(&mut g, "finish"));
+        assert!(touch(&mut g, "card:5"));
+        assert!(touch(&mut g, "discard"));
         assert_eq!(g.phase, Phase::Over);
         assert_eq!(g.winning_groups.len(), 3);
     }

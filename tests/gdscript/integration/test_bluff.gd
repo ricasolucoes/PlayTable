@@ -39,15 +39,16 @@ func _tap(id: String) -> void:
 
 
 func test_practice_faces_private_dice_and_reveal() -> void:
-	await _tap("Help")
-	assert_true(_game._help.visible)
+	await _tap("BtnRules")
+	assert_true(_game.rules_panel.is_open())
 	_game.voltar_do_aparelho()
 	await wait_process_frames(2)
 	await _tap("Practice")
 	assert_eq(_game._cups.size(), 3)
 	assert_true(_game._cups[0]._shown)
 	assert_false(_game._cups[1]._shown)
-	assert_eq(_game._cups[0]._stage.get_child_count(), 9)
+	assert_eq(_game._cups[0].dice.size(), 5)
+	assert_eq(_game._cups[1].dice.size(), 0)
 	assert_true(_game.find_child("Doubt", true, false).disabled)
 	await _tap("Face5")
 	await _tap("Bid")
@@ -62,7 +63,7 @@ func test_practice_faces_private_dice_and_reveal() -> void:
 	assert_not_null(_game.state.result)
 	for cup in _game._cups:
 		assert_true(cup._shown)
-		assert_eq(cup._stage.get_child_count(), 9)
+		assert_eq(cup.dice.size(), 5)
 	_game._action("next")
 	# A troca de rodada libera os copos e controles anteriores com queue_free.
 	await wait_process_frames(2)
@@ -76,6 +77,8 @@ func test_six_places_and_last_legal_challenge() -> void:
 	_game.state.bid = [30, 6, 5]
 	_game.state.bots = [false, false, false, false, false, false]
 	_game.state.id = 1
+	# A mesa do servidor não manda nomes: os lugares são numerados.
+	_game.state.erase("names")
 	_game._online = true
 	_game._pending = true
 	_game._table()

@@ -29,40 +29,6 @@ grow_vertical = 2
 mouse_filter = 2
 
 
-[node name="DiceControls" type="HBoxContainer" parent="UI"]
-metadata/mobile_hud_band = "bottom"
-metadata/mobile_hud_margin = 12.0
-layout_mode = 1
-anchors_preset = 12
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -148.0
-offset_right = -16.0
-offset_bottom = -92.0
-grow_horizontal = 2
-grow_vertical = 0
-alignment = 1
-theme_override_constants/separation = 12
-
-[node name="DiceHBox" type="HBoxContainer" parent="UI/DiceControls"]
-layout_mode = 2
-alignment = 1
-theme_override_constants/separation = 8
-
-[node name="BtnRoll" type="Button" parent="UI/DiceControls"]
-custom_minimum_size = Vector2(140.0, 88.0)
-layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.95, 0.4, 1)
-text = "BACKGAMMON_BTN_ROLL"
-
-[node name="BtnEndTurn" type="Button" parent="UI/DiceControls"]
-visible = false
-custom_minimum_size = Vector2(130.0, 88.0)
-layout_mode = 2
-text = "BTN_END_TURN_GLYPH"
-
 [node name="Actions" type="HBoxContainer" parent="UI"]
 metadata/mobile_hud_band = "bottom"
 metadata/mobile_hud_margin = 12.0
@@ -72,35 +38,38 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = -82.0
+offset_top = -112.0
 offset_right = -16.0
 offset_bottom = -24.0
 grow_horizontal = 2
 grow_vertical = 0
 alignment = 1
-theme_override_constants/separation = 8
+theme_override_constants/separation = 10
 
 [node name="BtnUndo" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(88.0, 88.0)
+custom_minimum_size = Vector2(88, 88)
 layout_mode = 2
 disabled = true
-text = "BTN_UNDO_GLYPH"
-clip_text = true
 
 [node name="BtnModeToggle" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(95.0, 88.0)
+custom_minimum_size = Vector2(88, 88)
 layout_mode = 2
-text = "BTN_MODE_GLYPH"
-clip_text = true
 
 [node name="BtnDiffToggle" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(90.0, 88.0)
+custom_minimum_size = Vector2(104, 88)
 layout_mode = 2
-text = ""
-clip_text = true
+theme_override_font_sizes/font_size = 28
 
 [node name="BtnRestart" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(95.0, 88.0)
+custom_minimum_size = Vector2(88, 88)
 layout_mode = 2
-text = "BTN_RESET_GLYPH"
-clip_text = true
+
+[node name="RollSlot" type="MarginContainer" parent="UI/Actions"]
+custom_minimum_size = Vector2(272, 88)
+layout_mode = 2
+
+[node name="BtnRoll" type="Button" parent="UI/Actions/RollSlot"]
+custom_minimum_size = Vector2(272, 88)
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "BACKGAMMON_BTN_ROLL"

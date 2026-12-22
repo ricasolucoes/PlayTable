@@ -299,3 +299,21 @@ func test_soltar_em_outra_casa_cancela_e_reinicio_volta_a_revelar() -> void:
 	assert_false(jogo.is_flag_mode)
 	assert_false(jogo.btn_restart.visible)
 	assert_eq(RulesScript.count_flagged(jogo.grid_data), 0)
+
+
+## O que se vê acompanha a regra: tecla afundada é casa aberta, e só ela.
+func test_a_tecla_afunda_so_nas_casas_abertas_e_a_bandeira_finca() -> void:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	_minas_em(jogo.grid_data, [[0, 0]])
+	jogo.first_click = false
+	jogo._choose_mode(true)
+	jogo._on_cell_clicked(0, 0)
+	assert_true(jogo.flags_3d.has(Vector2i(0, 0)), "a bandeira esta na casa")
+	jogo._choose_mode(false)
+	jogo._on_cell_clicked(0, 1)
+	assert_true(jogo.tray.is_open(0, 1), "a casa tocada afundou")
+	assert_false(jogo.tray.is_open(0, 0), "a marcada continua alta")
+	assert_false(jogo.tray.is_open(8, 8), "e a que ninguem tocou tambem")
+	jogo.restart_game()
+	assert_false(jogo.tray.is_open(0, 1), "campo novo, tecla de volta ao alto")
+	assert_true(jogo.flags_3d.is_empty(), "sem bandeira da partida anterior")

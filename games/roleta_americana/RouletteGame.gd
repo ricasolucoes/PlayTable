@@ -4,6 +4,7 @@ const UI := preload("res://core/telas/CasinoUI.gd")
 const Table := preload("res://games/roleta_americana/RouletteTable.gd")
 const Wheel := preload("res://games/roleta_americana/RouletteWheel.gd")
 const Chip := preload("res://games/roleta_americana/Chip.gd")
+const Flight := preload("res://shared/casino/ChipFlight.gd")
 const MENU := "res://core/telas/MenuCassino.tscn"
 
 enum Phase { SYNC, OPEN, FLIGHT, CLOSED, RESULT }
@@ -12,6 +13,10 @@ const FLIGHT := 10000
 const CUTOFF := LAUNCH + FLIGHT * 7 / 10
 const LAND := LAUNCH + FLIGHT
 const CYCLE := LAND + 4000
+## A banca recolhe depois que se lê a casa, e o retorno volta em seguida.
+const COLLECT := LAND + 900
+const MARGIN := 12.0
+const MAX_FLIGHTS := 12
 var phase := Phase.OPEN
 var _origin := 0
 var _round := -1
@@ -40,7 +45,16 @@ var _deadline: ProgressBar
 var _chips: HBoxContainer
 var _actions: GridContainer
 var _strip: ScrollContainer
-var _recent: HBoxContainer
+var _recent: BoxContainer
+var _room: TableRoom
+var _flight: Flight
+var _collected := false
+var _cleared_ms := -1000
+var _known_balance := "—"
+var _history: Button
+var _title: Label
+var _wide := false
+var _total_area := Rect2()
 var _header: HBoxContainer
 var _rooms: Button
 var _repeat: Button
@@ -60,35 +74,23 @@ func _ready() -> void:
 	table = Table.new()
 	wheel = Wheel.new()
 	_balance = UIKit.botao("")
-	_total = UIKit.rotulo("", 30, UIKit.OURO)
-	_message = UIKit.paragrafo("", 27, Color.WHITE)
+	_total = UIKit.rotulo("", 28, TableStyle.GOLD)
+	_message = UIKit.paragrafo("", 26, TableStyle.CREAM)
 	_chips = UIKit.hbox(8)
 	_actions = GridContainer.new()
 	_strip = UIKit.rolagem(false, true)
-	_recent = UIKit.hbox(8)
-	_header = UIKit.hbox(10)
+	_recent = BoxContainer.new()
+	_recent.add_theme_constant_override("separation", 6)
+	_header = UIKit.hbox(6)
 	if OS.has_feature("mobile"):
 		_orientation = DisplayServer.screen_get_orientation()
 		DisplayServer.screen_set_orientation(DisplayServer.SCREEN_SENSOR)
-	var bg := ColorRect.new()
-	bg.color = Color("#043822")
-	add_child(bg)
-	bg.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	_balance.name = "Balance"
-	_balance.add_theme_color_override("font_color", Color("#f7d36b"))
-	_balance.tooltip_text = tr("CASINO_COINS_HINT")
-	UI.connect_action(_balance, _open.bind("transactions"))
-	_header.add_child(_balance)
-	var title := UIKit.rotulo(tr("GAME_ROULETTE"), 26)
-	title.name = "Title"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_header.add_child(UIKit.expandir(title))
-	_header.add_child(_button("Help", "?", _open.bind("rules"), "ROULETTE_RULES"))
-	_header.add_child(_button("Settings", "⚙", _open.bind("settings"), "CASINO_SETTINGS_LABEL"))
-	_header.add_child(_button("Back", "×", _leave, "CASINO_EXIT"))
+	_room = TableRoom.new()
+	add_child(_room)
+	_build_header()
 	add_child(_header)
 	wheel.name = "Wheel"
+	wheel.tilt = 0.86
 	add_child(wheel)
 	table.name = "Table"
 	table.bet_selected.connect(place)
@@ -101,32 +103,45 @@ func _ready() -> void:
 	_drag.canceled.connect(table.preview.bind(""))
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_message.max_lines_visible = 3
+	_message.max_lines_visible = 2
+	_message.add_theme_constant_override("line_spacing", -6)
+	var plate := TableStyle.plate()
+	plate.content_margin_left = 14
+	plate.content_margin_right = 14
+	plate.content_margin_top = 2
+	plate.content_margin_bottom = 6
+	_message.add_theme_stylebox_override("normal", plate)
+	var tag := plate.duplicate() as StyleBoxFlat
+	tag.content_margin_top = 2
+	tag.content_margin_bottom = 2
+	_total.add_theme_stylebox_override("normal", tag)
+	_total.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_message.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_message)
-	_deadline = UIKit.barra(CUTOFF, CUTOFF, Color("#98e4bd"), 8)
+	_deadline = UIKit.barra(CUTOFF, CUTOFF, TableStyle.GOLD, 6)
 	add_child(_deadline)
 	add_child(_total)
 	add_child(_recent)
 	add_child(_strip)
 	_strip.follow_focus = true
+	_strip.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_strip.add_child(_chips)
 	for amount: int in Table.CHIP_COLORS:
 		var chip := Chip.new(amount)
 		UI.connect_action(chip, _choose.bind(amount))
 		_drag.bind_source(chip, amount, _strip)
 		_chips.add_child(chip)
-	_actions.add_theme_constant_override("h_separation", 10)
-	_actions.add_theme_constant_override("v_separation", 10)
+	_actions.columns = 4
+	_actions.add_theme_constant_override("h_separation", 8)
 	add_child(_actions)
 	_undo = _action("Undo", "BTN_UNDO", undo)
 	_clear = _action("Clear", "ROULETTE_CLEAR", clear)
-	_repeat = _action("Repeat", "ROULETTE_REPEAT", repeat)
+	_repeat = _action("Repeat", "ROULETTE_REPEAT", _repeat_pressed)
 	_positions = _action("Bets", "ROULETTE_BETS", _open.bind("bets"))
-	_action("History", "ROULETTE_HISTORY", _open.bind("rounds"))
 	_rooms = _action("Tables", "ROULETTE_ROOMS", _open.bind("tables"))
-	_rooms.add_theme_font_size_override("font_size", 25)
+	_flight = Flight.new()
+	add_child(_flight)
 	var past := WalletService.recent("roleta_americana")
 	if not past.is_empty():
 		_last = past.front()
@@ -158,16 +173,63 @@ func _exit_tree() -> void:
 
 
 func _button(id: String, label: String, action: Callable, key: String = "") -> Button:
-	var button := UIKit.chip(label, Color("#81D0AC"))
+	var button := UIKit.botao(label)
 	button.name = id
+	TableStyle.style_button(button)
 	button.accessibility_name = label if key.is_empty() else tr(key)
 	button.tooltip_text = button.accessibility_name
-	if not key.is_empty():
-		button.add_theme_font_size_override("font_size", 38)
+	button.add_theme_font_size_override("font_size", 26 if key.is_empty() else 36)
 	UI.connect_action(button, func() -> void:
 		if not button.disabled and not has_node("CasinoPanel"):
 			action.call())
 	return button
+
+
+## O mesmo cabeçalho de uma linha das outras mesas do cassino.
+func _build_header() -> void:
+	_header.add_child(_button("Back", "‹", _leave, "CASINO_BACK"))
+	_title = UIKit.paragrafo(tr("GAME_ROULETTE"), 32, UIKit.OURO)
+	_title.name = "Title"
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_header.add_child(_title)
+	TableStyle.style_button(_balance)
+	_balance.name = "Balance"
+	_balance.add_theme_font_size_override("font_size", 27)
+	for state in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
+		_balance.add_theme_color_override(state, UIKit.OURO)
+	_balance.tooltip_text = tr("CASINO_COINS_HINT")
+	UI.connect_action(_balance, _open.bind("transactions"))
+	_header.add_child(_balance)
+	_history = _button("History", "", _open.bind("rounds"), "ROULETTE_HISTORY")
+	_history.add_theme_font_size_override("font_size", 27)
+	_history.draw.connect(_draw_clock)
+	_header.add_child(_history)
+	_header.add_child(_button("Help", "?", _open.bind("rules"), "ROULETTE_RULES"))
+	var gear := _button("Settings", "", _open.bind("settings"), "CASINO_SETTINGS_LABEL")
+	gear.draw.connect(_draw_gear.bind(gear))
+	_header.add_child(gear)
+
+
+func _draw_clock() -> void:
+	if not _history.text.is_empty():
+		return
+	var ink := _history.get_theme_color("font_color")
+	var c := _history.size * 0.5
+	_history.draw_arc(c, 19, -PI, PI * 0.76, 40, ink, 3.5, true)
+	_history.draw_polyline(PackedVector2Array([c + Vector2(0, -11), c, c + Vector2(9, 5)]), ink, 3.5, true)
+	# A seta para trás distingue o histórico de um relógio.
+	var tip := c + Vector2(-19, 0)
+	_history.draw_colored_polygon(PackedVector2Array([tip + Vector2(-9, -2), tip + Vector2(9, -2), tip + Vector2(0, 9)]), ink)
+
+
+func _draw_gear(gear: Button) -> void:
+	var ink := gear.get_theme_color("font_color")
+	var c := gear.size * 0.5
+	for i in 8:
+		var tooth := Vector2.from_angle(i * TAU / 8.0)
+		gear.draw_line(c + tooth * 12, c + tooth * 21, ink, 8.0, true)
+	gear.draw_circle(c, 12, ink, false, 7.0, true)
 
 
 func _action(id: String, key: String, action: Callable) -> Button:
@@ -184,83 +246,122 @@ func _position(c: Control, x: float, y: float, w: float, h: float) -> void:
 
 func _layout() -> void:
 	var safe := JogosSafeArea.insets(get_viewport())
-	var w := minf(2460, size.x - safe.x - safe.z - 32)
-	var h := size.y - safe.y - safe.w - 32
+	var w := minf(1800, size.x - safe.x - safe.z - MARGIN * 2)
+	var h := size.y - safe.y - safe.w - MARGIN * 2
 	var x := safe.x + (size.x - safe.x - safe.z - w) / 2
-	var y := safe.y + 16
-	var wide := w > h and (w >= 1120 or h < 746)
-	# O mínimo de um Label com quebra automática depende da largura anterior
-	# e, no primeiro frame, chega a uma linha por letra.
-	var title := _header.get_node("Title") as Label
-	title.text = tr("GAME_ROULETTE").replace(" ", "\n") if w < 810 else tr("GAME_ROULETTE")
-	var header_height := UIKit.TOQUE_MIN
-	_position(_header, x, y, w, header_height)
-	y += header_height + 12
-	h -= header_height + 12
-	var side := clampf(w * 0.145, 182, 304) if wide else 0.0
-	var rail := clampf(w * 0.217, 252, 532) if wide else 0.0
-	var game_width := w - side - rail - (40.0 if wide else 0.0)
+	var y := safe.y + MARGIN
+	_wide = w > h and (w >= 1120 or h < 746)
+	_history.text = tr("ROULETTE_HISTORY") if _wide else ""
+	_show_balance()
+	_position(_header, x, y, w, UIKit.TOQUE_MIN)
+	var bar := _header.get_combined_minimum_size().x
+	_title.add_theme_font_size_override("font_size", 32 if w - bar > 330 or w < 640 else 30)
+	y += UIKit.TOQUE_MIN + 8
+	h -= UIKit.TOQUE_MIN + 8
+	var rail := clampf(w * 0.36, 300, 640) if _wide else 0.0
+	var game_width := w - rail - (20.0 if _wide else 0.0)
+	var game_x := x + w - game_width
 	var count := _chips.get_child_count()
-	var chip_size := clampf(floorf((game_width - 8 * (count - 1)) / count), 92, 152)
-	var strip_h := chip_size + 20
+	var chip_size := clampf(floorf((game_width - 8 * (count - 1)) / count), 92, 132)
+	var strip_h := chip_size + 8
 	for chip in _chips.get_children():
 		chip.custom_minimum_size = Vector2.ONE * chip_size
 	_chips.alignment = BoxContainer.ALIGNMENT_CENTER
 	_chips.size_flags_horizontal = SIZE_EXPAND_FILL
-	_actions.columns = 1 if wide else 3
-	var action_h := minf(h, maxf(_actions.get_combined_minimum_size().y, h * 0.72 if wide else 196.0))
-	var footer := strip_h + 64 + (0.0 if wide else action_h + 12)
-	var felt_h := maxf(140, minf(game_width * 0.49, h - footer - (0.0 if wide else 194.0)))
-	var space := rail
-	var recent_pos: Vector2
-	if wide:
-		_position(_actions, x + w - side, y + (h - action_h) / 2, side, action_h)
-		var wheel_size := minf(rail, h - 226)
-		var top := y + (h - wheel_size - 226) / 2
-		_position(wheel, x + (rail - wheel_size) / 2, top, wheel_size, wheel_size)
-		_position(_message, x, top + wheel_size + 6, rail, 150)
-		recent_pos = Vector2(x, top + wheel_size + 160)
-		x += rail + 20
-		y += (h - footer - felt_h) / 2
+	# De baixo para cima: botões, fichas, total e pano. A roda fica com o resto.
+	var bottom := y + h
+	_position(_actions, game_x, bottom - UIKit.TOQUE_MIN, game_width, UIKit.TOQUE_MIN)
+	bottom -= UIKit.TOQUE_MIN + 8 + strip_h
+	_position(_strip, game_x, bottom, game_width, strip_h)
+	# O total fica numa placa sobre o couro da mesa, como nas outras mesas.
+	bottom -= 54
+	_total_area = Rect2(game_x, bottom, game_width, 46)
+	bottom -= 26
+	var free := bottom - y
+	var felt_h: float
+	var beside := false
+	if _wide:
+		felt_h = clampf(game_width * 0.52, 140, free - 8)
 	else:
-		_position(_actions, x, y + h - action_h, w, action_h)
-		var wheel_h := h - footer - felt_h - 12
-		var wheel_size := minf(wheel_h, game_width * 0.56)
-		_position(wheel, x, y + (wheel_h - wheel_size) / 2, wheel_size, wheel_size)
-		var right := x + wheel_size + 8
-		space = game_width - wheel_size - 8
-		var shift := 32.0 if _recent.get_child_count() else 0.0
-		_position(_message, right, y + wheel_h / 2 - 60 - shift, space, 120)
-		recent_pos = Vector2(right, y + wheel_h / 2 + 30)
-		y += wheel_h + 12
+		felt_h = clampf(free * 0.40, game_width * 0.44, game_width * 0.56)
+		if free - felt_h < 380:
+			beside = true
+			felt_h = clampf(free - 250, 140, game_width * 0.44)
+	var felt_w := minf(game_width, felt_h * 2.9)
+	var felt_y := bottom - felt_h if not _wide else y + (free - felt_h) * 0.7
+	_position(table, game_x + (game_width - felt_w) / 2, felt_y, felt_w, felt_h)
+	if _wide:
+		_total_area.position.y = minf(_total_area.position.y, felt_y + felt_h + 26)
+	_fit_total()
+	_place_wheel(Rect2(x, y, rail if _wide else game_width, h if _wide else felt_y - y - 8), beside)
+	_position(_deadline, _message.position.x + 16, _message.position.y + _message.size.y - 11, _message.size.x - 32, 6)
+	var room_top := y - 2
+	var room_end := size.y if _wide else _strip.position.y - 2
+	_room.room_share = 0.30 if _wide else (0.20 if beside else 0.24)
+	_room.arrange(Rect2(0, room_top, size.x, maxf(0, room_end - room_top)))
+	_flight.radius = table.chip_radius()
+
+
+## Roda, placa de estado e últimas casas. As casas vão numa coluna ao lado da
+## roda, ou numa linha sob a placa quando falta altura.
+func _place_wheel(area: Rect2, beside: bool) -> void:
+	var plate_h := 80.0
+	var count := _recent.get_child_count()
+	var box := area
+	if beside:
+		box.size.x = minf(area.size.x * 0.5, area.size.y * 1.1)
+		var left := box.end.x + 12
+		var span := area.end.x - left
+		var top := area.get_center().y - (plate_h + 60) / 2
+		_position(_message, left, top, span, plate_h)
+		_show_recent(false, Rect2(left, top + plate_h + 8, span, 52))
+	elif _wide:
+		_position(_message, area.position.x, area.end.y - 52 - 8 - plate_h, area.size.x, plate_h)
+		_show_recent(false, Rect2(area.position.x, area.end.y - 52, area.size.x, 52))
+		box.size.y -= 52 + 16 + plate_h
+	else:
+		_position(_message, area.position.x, area.end.y - plate_h, area.size.x, plate_h)
+		box.size.y -= plate_h + 8
+		_show_recent(true, Rect2(area.end.x - 58, box.position.y + 4, 58, box.size.y - 8))
+	# A largura e a altura da roda deitada guardam a mesma proporção sempre.
+	var extent := Vector2(1.0, 0.95)
+	extent *= minf(box.size.x / extent.x, box.size.y / extent.y)
+	var left_edge := box.get_center().x - extent.x / 2
+	if count and not beside and not _wide:
+		# Só sai do centro quando a coluna das últimas casas encostaria nela.
+		extent *= minf(1.0, (box.size.x - 64) / extent.x)
+		left_edge = minf(box.get_center().x - extent.x / 2, box.end.x - 64 - extent.x)
+	_position(wheel, left_edge, box.get_center().y - extent.y / 2, extent.x, extent.y)
+
+
+func _show_recent(vertical: bool, area: Rect2) -> void:
+	_recent.vertical = vertical
+	_recent.alignment = BoxContainer.ALIGNMENT_BEGIN if vertical else BoxContainer.ALIGNMENT_CENTER
+	var pitch := 52.0 if vertical else 62.0
 	for i in _recent.get_child_count():
-		_recent.get_child(i).visible = (i + 1) * 65 <= space
+		_recent.get_child(i).visible = (i + 1) * pitch <= (area.size.y if vertical else area.size.x)
 	_recent.update_minimum_size()
-	_position(_recent, recent_pos.x, recent_pos.y, space, 64)
-	_position(_deadline, _message.position.x + space * 0.1, _message.position.y + _message.size.y - 9, space * 0.8, 8)
-	var felt_w := minf(game_width, felt_h * 2.85)
-	_position(table, x + (game_width - felt_w) / 2, y, felt_w, felt_h)
-	_total.add_theme_font_size_override("font_size", 23 if game_width < 580 else 30)
-	_position(_total, x, y + felt_h + 10, game_width, 44)
-	_position(_strip, x, y + felt_h + 64, game_width, strip_h)
+	_position(_recent, area.position.x, area.position.y, area.size.x, area.size.y)
 
 
 func _recent_results(past: Array) -> void:
 	for child in _recent.get_children():
 		_recent.remove_child(child)
 		child.queue_free()
-	_recent.alignment = BoxContainer.ALIGNMENT_CENTER
 	for result in past.slice(0, 8):
 		var item := UIKit.rotulo(result.pocket, 27)
-		item.custom_minimum_size = Vector2(56, 54)
+		item.custom_minimum_size = Vector2(56, 46)
+		item.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		item.size_flags_vertical = SIZE_SHRINK_CENTER
+		# A última casa é a de borda clara; as anteriores recuam.
+		var latest := _recent.get_child_count() == 0
 		item.accessibility_name = "%s · %s" % [result.pocket, tr("ROULETTE_" + result.color.to_upper())]
 		item.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var bg := StyleBoxFlat.new()
 		bg.bg_color = Wheel.color_of(result.pocket)
-		bg.set_corner_radius_all(12)
-		bg.border_color = Color("#cfddcf")
-		bg.set_border_width_all(1)
+		bg.set_corner_radius_all(8)
+		bg.border_color = TableStyle.CREAM if latest else TableStyle.BRASS
+		bg.set_border_width_all(3 if latest else 1)
 		item.add_theme_stylebox_override("normal", bg)
 		_recent.add_child(item)
 
@@ -292,7 +393,7 @@ func _drop_chip(amount: int, point: Vector2) -> void:
 	if id.is_empty() or _busy() or has_node("CasinoPanel") or total + amount > WalletService.balance():
 		return
 	_selected = amount
-	place(id)
+	place(id, false)
 
 
 func _move_bet(from: String, to: String) -> void:
@@ -306,7 +407,59 @@ func _move_bet(from: String, to: String) -> void:
 	_changed_bets()
 
 
-func place(id: String) -> void:
+## De onde a ficha sai e para onde volta, em coordenadas globais.
+func _chip_point(amount: int) -> Vector2:
+	var strip := _strip.get_global_rect()
+	var center := strip.get_center()
+	for chip: Control in _chips.get_children():
+		if chip.value <= amount:
+			center.x = chip.get_global_rect().get_center().x
+	return Vector2(clampf(center.x, strip.position.x + 40, strip.end.x - 40), center.y)
+
+
+func _bet_point(id: String) -> Vector2:
+	return table.get_global_transform() * table._chip_center(id)
+
+
+func _throw_in(id: String, amount: int, delay := 0.0) -> void:
+	if not _motion:
+		return
+	table.hold(id, amount)
+	_flight.send(amount * 100, _chip_point(amount), _bet_point(id), delay, table.release.bind(id, amount))
+
+
+func _take_back(id: String, amount: int, delay := 0.0) -> void:
+	if _motion:
+		_flight.send(amount * 100, _bet_point(id), _chip_point(amount), delay)
+
+
+## Perdas seguem para a banca. O retorno sai da banca e volta para a pilha.
+func _collect() -> void:
+	_collected = true
+	if not _motion or _pocket.is_empty() or _receipt.is_empty():
+		return
+	# A banca fica do outro lado da mesa, ao lado da roda.
+	var house := get_global_transform() * Vector2(minf(wheel.position.x + wheel.size.x + 30, size.x - 40), _room.table_top())
+	var options := WalletService.bet_options()
+	var sent := 0
+	for id: String in bets:
+		if sent >= MAX_FLIGHTS:
+			table.settle(id)
+			continue
+		var delay := sent * 0.05
+		if Table.covers(id, _pocket):
+			var back: int = bets[id] * int(options[id])
+			_flight.send((back - bets[id]) * 100, house, _bet_point(id), delay, table.settle.bind(id))
+			_flight.send(back * 100, _bet_point(id), _chip_point(back), delay + Flight.TIME)
+		else:
+			table.settle(id)
+			_flight.send(bets[id] * 100, _bet_point(id), house, delay)
+		sent += 1
+
+
+## `thrown` diz que a ficha ainda precisa ir da pilha ao pano. Quem arrastou já
+## a levou.
+func place(id: String, thrown := true) -> void:
 	if _busy() or not WalletService.can_play() or not WalletService.bet_options().has(id):
 		return
 	if total + _selected > WalletService.balance():
@@ -317,6 +470,8 @@ func place(id: String) -> void:
 	bets[id] = bets.get(id, 0) + _selected
 	total += _selected
 	WalletService.play_effect("chip_drop")
+	if thrown:
+		_throw_in(id, _selected)
 	_changed_bets()
 
 
@@ -338,6 +493,7 @@ func undo() -> void:
 		bets[last.from] = amount
 	else:
 		total -= amount
+		_take_back(last.id, amount)
 	bets[last.id] -= amount
 	if bets[last.id] == 0:
 		bets.erase(last.id)
@@ -346,10 +502,20 @@ func undo() -> void:
 
 func clear() -> void:
 	if not _busy():
+		for id: String in bets.keys().slice(0, MAX_FLIGHTS):
+			_take_back(id, bets[id])
+		_cleared_ms = Time.get_ticks_msec()
 		bets.clear()
 		_placements.clear()
 		total = 0
 		_changed_bets()
+
+
+## Repetir ocupa o lugar de Limpar. Um segundo toque no mesmo ponto não pode
+## recolocar as fichas que a pessoa acabou de tirar.
+func _repeat_pressed() -> void:
+	if Time.get_ticks_msec() - _cleared_ms >= 400:
+		repeat()
 
 
 func repeat() -> void:
@@ -359,6 +525,8 @@ func repeat() -> void:
 		_placements.append({"id": id, "amount": _last.bets[id], "repeat": true})
 	bets = _last.bets.duplicate()
 	total = _last.stake
+	for id: String in bets.keys().slice(0, MAX_FLIGHTS):
+		_throw_in(id, bets[id])
 	_changed_bets()
 
 
@@ -379,8 +547,8 @@ func _refresh() -> void:
 	if not busy and remaining < _selected:
 		_selected = WalletService.MIN_CHIP
 	if not roulette_result_pending():
-		_balance.text = "PT  " + WalletService.format_balance()
-		_balance.accessibility_name = tr("CASINO_HISTORY") % WalletService.format_balance()
+		_known_balance = WalletService.format_balance()
+	_show_balance()
 	table.set_state(bets, _pocket if phase == Phase.RESULT else "", busy)
 	for chip in _chips.get_children():
 		chip.update_state(_selected, 0 if busy else remaining)
@@ -388,6 +556,8 @@ func _refresh() -> void:
 	_repeat.disabled = busy or total > 0 or _last.is_empty() or _last.stake > balance
 	_undo.disabled = busy or total == 0
 	_clear.disabled = _undo.disabled
+	_clear.visible = total > 0
+	_repeat.visible = total == 0
 	_positions.disabled = busy or remaining < WalletService.MIN_CHIP
 	_rooms.text = (tr("ROULETTE_ROOM") % [_room_id, _seats]) if _network else tr("ROULETTE_LOCAL")
 	_rooms.accessibility_name = tr("ROULETTE_ROOMS") + " · " + _rooms.text
@@ -395,18 +565,32 @@ func _refresh() -> void:
 	_caption(maxi(0, Time.get_ticks_msec() - _origin))
 
 
+func _show_balance() -> void:
+	_balance.text = ("PT  %s" if _wide else "%s\nPT") % _known_balance
+	_balance.accessibility_name = tr("CASINO_HISTORY") % _known_balance
+
+
 func roulette_result_pending() -> bool:
 	return phase == Phase.CLOSED or (_network != null and phase != Phase.RESULT and _pocket != "")
+
+
+func _fit_total() -> void:
+	if _total_area.size.x < 1.0:
+		return
+	var span := minf(_total.get_combined_minimum_size().x, _total_area.size.x)
+	_position(_total, _total_area.get_center().x - span / 2, _total_area.position.y, span, _total_area.size.y)
 
 
 func _update_total() -> void:
 	if _notice_until > Time.get_ticks_msec():
 		_total.text = tr("ROULETTE_FUNDS")
+		_fit_total()
 		return
 	_notice_until = 0
 	_total.text = tr("ROULETTE_TOTAL_AND_CHIP") % [WalletService.format_coins(total), tr("ROULETTE_CHIP") % WalletService.format_coins(_selected)]
 	if _network and _network.pending:
 		_total.text += " · " + tr("ROULETTE_SENDING")
+	_fit_total()
 
 
 func _caption(ms: int) -> void:
@@ -426,7 +610,7 @@ func _caption(ms: int) -> void:
 				label = tr("ROULETTE_LAUNCH") % ceili((LAUNCH - ms) / 1000.0)
 			else:
 				label = tr("ROULETTE_FLYING")
-			label += "\n" + tr("ROULETTE_CLOSING") % maxi(0, ceili((CUTOFF - ms) / 1000.0))
+			label += "  ·  " + tr("ROULETTE_CLOSING") % maxi(0, ceili((CUTOFF - ms) / 1000.0))
 		Phase.CLOSED:
 			label = tr("ROULETTE_CLOSED")
 		Phase.RESULT:
@@ -435,11 +619,16 @@ func _caption(ms: int) -> void:
 			else:
 				label = _pocket + " · " + tr("ROULETTE_" + Wheel.color_key(_pocket).to_upper())
 				if not _receipt.is_empty():
-					label += "\n" + tr("ROULETTE_RETURN") % WalletService.format_coins(_receipt.payout)
+					# O líquido acompanha o retorno: só ele diz se a rodada pagou.
+					label = UI.round_result(_receipt)
 	if _message.text != label:
 		_message.text = label
 		_deadline.accessibility_name = label
-		_message.add_theme_color_override("font_color", UIKit.OURO if phase in [Phase.CLOSED, Phase.RESULT] else Color.WHITE)
+		_message.add_theme_color_override("font_color", TableStyle.GOLD if _paid() else TableStyle.CREAM)
+
+
+func _paid() -> bool:
+	return phase == Phase.RESULT and not _receipt.is_empty() and _receipt.payout > _receipt.stake
 
 
 func _process(_delta: float) -> void:
@@ -488,7 +677,9 @@ func _tick(ms: int) -> void:
 		phase = Phase.FLIGHT
 		WalletService.play_effect("chip_drop")
 	_caption(ms)
-	if ms - _last_frame >= 33 or ms < _last_frame or _last_frame == -1 or (phase == Phase.RESULT and wheel._pocket.is_empty()):
+	if phase == Phase.RESULT and ms >= COLLECT and not _collected:
+		_collect()
+	if ms - _last_frame >= 15 or ms < _last_frame or _last_frame == -1 or (phase == Phase.RESULT and wheel._pocket.is_empty()):
 		wheel.render_time(ms, _pocket, _motion)
 		_last_frame = ms
 
@@ -502,6 +693,10 @@ func _reset_round() -> void:
 	_pocket = ""
 	_receipt = {}
 	phase = Phase.OPEN
+	_collected = false
+	_cleared_ms = -1000
+	_flight.clear()
+	table._airborne.clear()
 	_last_frame = -1
 	_refresh()
 

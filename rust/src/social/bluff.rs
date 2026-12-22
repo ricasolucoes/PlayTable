@@ -1,5 +1,6 @@
 //! A mesma partida alimenta a mesa online e o treino com adversários locais.
 //! A única saída pública de dados é a visão individual de um assento.
+use super::{Crew, Match};
 use serde_json::{Value, json};
 
 pub const CAPACITY: usize = 6;
@@ -120,14 +121,6 @@ impl Game {
         self.act(self.turn, &format!("bid/{quantity}/{face}"))
     }
 
-    pub fn local(&mut self, action: &str) -> bool {
-        match action {
-            "next" if self.revealed() => self.advance(),
-            "bot" if !self.revealed() && self.turn != 0 => self.advance(),
-            _ => self.act(0, action),
-        }
-    }
-
     pub fn view(&self, seat: usize) -> Value {
         let hands: Vec<_> = self
             .hands
@@ -149,6 +142,52 @@ impl Game {
             "me": seat, "turn": self.turn, "round": self.round, "hands": hands,
             "bid": self.bid, "result": self.result, "over": self.over(), "winner": winner
         })
+    }
+}
+
+/// A partida fora do servidor das mesas: contra a máquina ou numa sala. Aqui os
+/// lugares não giram; `me` diz qual deles é o de quem lê.
+pub(super) struct Local {
+    game: Game,
+    crew: Crew,
+}
+
+impl Local {
+    pub(super) fn new(crew: Crew) -> Self {
+        Self {
+            game: Game::new(crew.len()),
+            crew,
+        }
+    }
+}
+
+impl Match for Local {
+    fn act(&mut self, seat: usize, action: &str) -> bool {
+        if seat >= self.crew.len() || self.crew.bot(seat) {
+            return false;
+        }
+        match action {
+            "next" if self.game.revealed() => self.game.advance(),
+            // Quem tem a máquina na vez pede que ela jogue, no ritmo da tela.
+            "bot" if !self.game.revealed() && self.crew.bot(self.game.turn()) => {
+                self.game.advance()
+            }
+            _ => self.game.act(seat, action),
+        }
+    }
+
+    fn vacate(&mut self, seat: usize) {
+        self.crew.leave(seat);
+    }
+
+    fn view(&self, me: usize) -> Value {
+        let mut view = self.game.view(me);
+        let seats = 0..self.crew.len();
+        view["names"] = seats.clone().map(|s| self.crew.name(s, me)).collect();
+        view["bots"] = seats.map(|s| self.crew.bot(s)).collect();
+        let won = view["winner"] == me;
+        super::verdict(&mut view, self.game.over(), won, false);
+        view
     }
 }
 

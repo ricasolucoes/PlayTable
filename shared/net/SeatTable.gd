@@ -9,25 +9,23 @@ extends RefCounted
 ## "quem produz a jogada desta cadeira -- a pessoa deste aparelho, o outro
 ## aparelho, a maquina, ou a pessoa ao lado que pega o telefone?".
 ##
-## Convencao, valida para todos os jogos de mesa de N assentos:
+## Convenção, válida para todos os jogos de mesa de N assentos:
 ##
-##   - indice 0 e sempre a cadeira de baixo da mesa: em rede, e quem ABRIU a
-##     sala (`NetworkManager.local_seat == 1`); fora da rede, e a pessoa
-##     deste aparelho;
-##   - em rede, indice 1 e quem ENTROU na sala (`local_seat == 2`). Nos dois
-##     aparelhos a mesa e a MESMA: no aparelho do convidado o indice 0 e
-##     REMOTE e o 1 e LOCAL;
-##   - o que sobra e maquina (`AI`) ou, fora da rede e sem maquina, a pessoa
-##     ao lado (`PASS`, passa-e-joga).
+##   - fora da rede, o índice 0 é a pessoa deste aparelho, e o resto é máquina
+##     (`AI`) ou a pessoa ao lado (`PASS`, passa-e-joga);
+##   - em rede, os primeiros índices são as pessoas da sala, na ordem dos
+##     lugares: o índice `i` é o lugar `i + 1` do `NetworkManager`. A mesa é a
+##     MESMA em todos os aparelhos; muda só qual índice é `LOCAL`;
+##   - o que sobra é máquina, e a cadeira de quem sai também passa a ser.
 ##
-## A rede e de dois aparelhos (`NetworkManager`). Os assentos de maquina numa
-## mesa em rede sao calculados SO no aparelho que abriu a sala e viajam como
-## jogada (`MatchSync`); o convidado os aplica sem pensar. E o que
-## `ai_runs_here()` e `expects_from_network()` respondem.
+## A máquina é calculada SÓ no aparelho do anfitrião e viaja como jogada
+## (`MatchSync`); os outros a aplicam sem pensar. É o que `ai_runs_here()` e
+## `expects_from_network()` respondem. Se o anfitrião sair, `seat_left()` passa
+## essa tarefa para o próximo.
 
 enum Kind {
 	LOCAL,   ## A pessoa deste aparelho.
-	REMOTE,  ## A pessoa do outro aparelho.
+	REMOTE,  ## Uma pessoa em outro aparelho.
 	AI,      ## A maquina.
 	PASS,    ## Outra pessoa neste aparelho (passa-e-joga).
 }
@@ -36,31 +34,48 @@ var count: int = 2
 var kinds: Array[int] = []
 
 
+## A cadeira do anfitrião da sala.
+var host: int = 0
+
+
 ## Monta a mesa para `seats` cadeiras.
 ##
-## `net_active` e `net_seat` sao `BaseGame.net_active()` e `BaseGame.net_seat()`;
-## `vs_ai` so importa fora da rede: falso poe pessoas ao lado nas cadeiras
-## restantes em vez da maquina.
-static func build(seats: int, net_active: bool, net_seat: int, vs_ai: bool = true) -> SeatTable:
+## `net_active` e `net_seat` são `BaseGame.net_active()` e `BaseGame.net_seat()`;
+## `people` é quantas pessoas começaram a partida. `vs_ai` só importa fora da
+## rede: falso põe pessoas ao lado nas cadeiras restantes em vez da máquina.
+static func build(seats: int, net_active: bool, net_seat: int, vs_ai: bool = true, people: int = 2) -> SeatTable:
 	var mesa := SeatTable.new()
 	mesa.count = maxi(seats, 1)
 	mesa.kinds.resize(mesa.count)
 	for i in mesa.count:
-		mesa.kinds[i] = Kind.AI if vs_ai else Kind.PASS
-	if net_active and mesa.count >= 2:
-		mesa.kinds[0] = Kind.LOCAL if net_seat == 1 else Kind.REMOTE
-		mesa.kinds[1] = Kind.REMOTE if net_seat == 1 else Kind.LOCAL
-		# Em rede o que sobra e sempre maquina: nao ha terceira pessoa na mesa.
-		for i in range(2, mesa.count):
-			mesa.kinds[i] = Kind.AI
-	else:
-		mesa.kinds[0] = Kind.LOCAL
+		if net_active and mesa.count >= 2:
+			# Em rede o que sobra é sempre máquina.
+			mesa.kinds[i] = Kind.LOCAL if i == net_seat - 1 else (Kind.REMOTE if i < people else Kind.AI)
+		elif i == 0:
+			mesa.kinds[i] = Kind.LOCAL
+		else:
+			mesa.kinds[i] = Kind.AI if vs_ai else Kind.PASS
 	return mesa
 
 
-## Atalho para quem ja tem o jogo em maos: le a rede do proprio `BaseGame`.
+## Atalho para quem já tem o jogo em mãos: lê a rede do próprio `BaseGame`,
+## inclusive quem já saiu antes de uma rodada nova.
 static func for_game(game: BaseGame, seats: int, vs_ai: bool = true) -> SeatTable:
-	return build(seats, game.net_active(), game.net_seat(), vs_ai)
+	var mesa := build(seats, game.net_active(), game.net_seat(), vs_ai, game.net_seats())
+	if game.net_active():
+		mesa.host = NetworkManager.host_seat - 1
+		for i in mini(mesa.count, game.net_seats()):
+			if not NetworkManager.has_human(i + 1):
+				mesa.kinds[i] = Kind.AI
+	return mesa
+
+
+## A pessoa da cadeira `i` saiu: a máquina assume. Chame de
+## `_on_net_player_left(seat)` com `seat - 1`.
+func seat_left(i: int) -> void:
+	if is_remote(i):
+		kinds[i] = Kind.AI
+	host = NetworkManager.host_seat - 1
 
 
 func kind_of(i: int) -> int:
@@ -100,14 +115,14 @@ func remote_index() -> int:
 	return kinds.find(Kind.REMOTE)
 
 
-## Ha outro aparelho na mesa?
+## Há outra pessoa em rede na mesa?
 func online() -> bool:
 	return remote_index() != -1
 
 
 ## Em rede, quem abriu a sala manda: e o unico que calcula a maquina e sorteia.
 func is_host() -> bool:
-	return online() and local_index() == 0
+	return online() and local_index() == host
 
 
 ## Este aparelho pensa pela maquina desta cadeira? Fora da rede, sempre; em
@@ -122,9 +137,15 @@ func acts_here(i: int) -> bool:
 	return is_local(i) or is_pass(i) or ai_runs_here(i)
 
 
-## A jogada desta cadeira chega pela rede, vinda do outro aparelho.
+## A jogada desta cadeira chega pela rede.
 func expects_from_network(i: int) -> bool:
 	return online() and not acts_here(i)
+
+
+## A mensagem do lugar `sender` pode jogar por esta cadeira? Cada um joga pela
+## própria, e o anfitrião também pelas da máquina.
+func may_act(sender: int, i: int) -> bool:
+	return sender == i + 1 if is_remote(i) else is_ai(i) and sender == host + 1
 
 
 ## Ha mais de uma pessoa neste aparelho (passa-e-joga)?
@@ -166,7 +187,7 @@ func opponents_of(i: int) -> Array[int]:
 
 
 ## Chave de traducao do nome curto da cadeira, para HUD e placar. `NET_YOU` e a
-## pessoa daqui; o outro aparelho usa o nome dele (`BaseGame.net_opponent_name`),
+## pessoa daqui; quem está em rede usa o próprio nome (`BaseGame.net_name`),
 ## por isso devolve vazio; a maquina e a pessoa ao lado usam chaves genericas
 ## que ja existem no CSV.
 func label_key(i: int) -> String:
@@ -181,14 +202,14 @@ func label_key(i: int) -> String:
 			return "SEAT_AI_N"
 
 
-## Descricao da cadeira ja traduzida: "Voce", o nome do outro aparelho,
+## Descricao da cadeira ja traduzida: "Voce", o nome de quem está em rede,
 ## "Jogador 3", "IA 2". `numero` e o que aparece no rotulo generico.
 func display_name(i: int, game: BaseGame) -> String:
 	match kind_of(i):
 		Kind.LOCAL:
 			return game.tr("NET_YOU")
 		Kind.REMOTE:
-			return game.net_opponent_name()
+			return game.net_name(i + 1)
 		Kind.PASS:
 			return game.tr("SEAT_PLAYER_N") % (i + 1)
 		_:

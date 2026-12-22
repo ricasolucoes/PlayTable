@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3 uid="uid://reversigameuid"]
+[gd_scene load_steps=5 format=3 uid="uid://reversigameuid"]
 
 [ext_resource type="Script" path="res://games/reversi/ReversiGame.gd" id="1_script"]
 [ext_resource type="PackedScene" uid="uid://tabletopenv3duid" path="res://shared/3d/TabletopEnvironment3D.tscn" id="2_env"]
 [ext_resource type="PackedScene" uid="uid://board3duid" path="res://shared/3d/Board3D.tscn" id="3_board"]
+[ext_resource type="Script" path="res://shared/table/TableSeat.gd" id="4_seat"]
 
 [node name="ReversiGame" type="Control"]
 layout_mode = 3
@@ -28,36 +29,41 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="VBoxContainer" type="VBoxContainer" parent="UI"]
-metadata/mobile_hud_band = "content"
-metadata/mobile_hud_margin = 12.0
-layout_mode = 1
-anchors_preset = 10
-anchor_right = 1.0
-offset_left = 24.0
-offset_right = -24.0
-offset_bottom = 180.0
-grow_horizontal = 2
-theme_override_constants/separation = 10
+[node name="Rival" type="Control" parent="UI"]
+layout_mode = 3
+anchors_preset = 0
+script = ExtResource("4_seat")
 
-[node name="LevelLabel" type="Label" parent="UI/VBoxContainer"]
-layout_mode = 2
-theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
-text = ""
-horizontal_alignment = 1
+[node name="Estado" type="VBoxContainer" parent="UI"]
+layout_mode = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
 
-[node name="StatusLabel" type="Label" parent="UI/VBoxContainer"]
-layout_mode = 2
-theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
-text = "REVERSI_YOUR_TURN"
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="BtnRestart" type="Button" parent="UI/VBoxContainer"]
-visible = false
-custom_minimum_size = Vector2(180.0, 88.0)
+[node name="Placa" type="PanelContainer" parent="UI/Estado"]
 layout_mode = 2
 size_flags_horizontal = 4
-text = "BTN_RESTART_ICON"
+mouse_filter = 2
 
-[connection signal="pressed" from="UI/VBoxContainer/BtnRestart" to="." method="_on_btn_restart_pressed"]
+[node name="Linhas" type="VBoxContainer" parent="UI/Estado/Placa"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="LevelLabel" type="Label" parent="UI/Estado/Placa/Linhas"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+horizontal_alignment = 1
+
+[node name="StatusLabel" type="Label" parent="UI/Estado/Placa/Linhas"]
+layout_mode = 2
+text = "REVERSI_YOUR_TURN"
+horizontal_alignment = 1
+
+[node name="BtnRestart" type="Button" parent="UI/Estado"]
+visible = false
+custom_minimum_size = Vector2(360, 88)
+layout_mode = 2
+size_flags_horizontal = 4
+text = "BTN_RESTART"
+
+[connection signal="pressed" from="UI/Estado/BtnRestart" to="." method="_on_btn_restart_pressed"]

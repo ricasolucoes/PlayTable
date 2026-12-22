@@ -11,13 +11,13 @@ Bem-vindo ao repositório do **PlayTable** — um aplicativo unificado, gratuito
 3. **Internacionalização Nativa (i18n):** Suporte nativo a múltiplos idiomas (Português, Inglês, Espanhol) com troca dinâmica em tempo de execução.
 4. **Sem Anúncios (Zero Ads):** Zero propagandas, sem banners, sem intersticiais e sem SDKs de rastreamento.
 5. **Sem cadastro obrigatório.** Preferências e estatísticas dos clássicos ficam no aparelho. No teste interno das mesas compartilhadas, o servidor mantém a carteira e a atividade dos perfis provisionados.
-6. **Sem Compras no App (Zero IAP)** — Todos os 23 jogos liberados nativamente, sem paywalls ou microtransações.
+6. **Sem Compras no App (Zero IAP)** — Todos os 35 jogos fora do Cassino liberados desde o início, sem paywalls ou microtransações.
 
 ---
 
 ## Cassino
 
-Os 23 jogos clássicos concedem moedas PlayTable nas builds com a extensão nativa. A categoria é liberada com 10 moedas e exige o aceite do aviso. Ela reúne Roleta Americana, Keno, Baccarat, Caça-níqueis, Roda da Fortuna e Dragon Tiger. Para testar no editor, execute `scripts/build_casino.sh` e abra o projeto com Godot 4.7.2.
+Os 35 jogos de Tabuleiro, Cartas e Festa concedem moedas PlayTable nas builds com a extensão nativa. A categoria é liberada com 10 moedas e exige o aceite do aviso. Ela reúne Roleta Americana, Keno, Baccarat, Caça-níqueis, Roda da Fortuna, Dragon Tiger e Video Poker, que usa as fichas da própria mesa. Para testar no editor, execute `scripts/build_casino.sh` e abra o projeto com Godot 4.7.2.
 
 Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de até seis pessoas quando o serviço está configurado. A preparação dos pacotes, os testes e os requisitos de distribuição estão descritos no [guia do Cassino](docs/server/cassino.md).
 
@@ -44,7 +44,7 @@ Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de 
 | **Torres de Hanói** | Baixa | 3 a 8 discos 3D, física em arco, solver automático, undo e gamificação | [`games/hanoi/`](games/hanoi/) |
 | **Jogo de Nim** | Baixa | 3 a 5 pilhas de gemas 3D, IA Teorema de Bouton, Normal e Misère | [`games/nim/`](games/nim/) |
 
-### 🃏 Jogos de Cartas (6 Jogos)
+### 🃏 Jogos de Cartas (13 Jogos)
 | Jogo | Complexidade | Destaques | Localização |
 | :--- | :--- | :--- | :--- |
 | **Paciência Klondike** | Média | 7 colunas no tableau, 4 fundações, monte/descarte e auto-mover | [`games/paciencia/`](games/paciencia/) |
@@ -52,7 +52,21 @@ Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de 
 | **Jogo da Memória** | Baixa | Cartas com emojis, animação 3D de flip e contador de jogadas | [`games/memoria/`](games/memoria/) |
 | **21 (Blackjack)** | Baixa | Dealer com parada no 17, fichas/apostas e botão Dobrar | [`games/blackjack/`](games/blackjack/) |
 | **Cartas das Cores (Uno)** | Média | 4 cores, cartas de ação (Pular, Inverter, +2, +4, Curinga) e IA | [`games/unolike/`](games/unolike/) |
-| **Poker** | Alta | Texas Hold’em contra quatro adversários virtuais e Video Poker com cinco cartas, troca e tabela de pagamentos | [`games/poker/`](games/poker/) |
+| **Poker** | Alta | Texas Hold’em contra quatro adversários virtuais, com blinds, all-in e potes paralelos | [`games/poker/`](games/poker/) |
+| **Truco Paulista e Truco Mineiro** | Média | Duplas contra a IA, vira ou manilhas fixas, truco e aumentos | [`games/truco_paulista/`](games/truco_paulista/), [`games/truco_mineiro/`](games/truco_mineiro/) |
+| **Fodinha** | Média | Palpite de vazas, contagem de erros | [`games/fodinha/`](games/fodinha/) |
+| **Buraco** | Alta | Duplas, canastras limpas e sujas, morto | [`games/buraco/`](games/buraco/) |
+| **Cacheta e Pife** | Média | Trincas e sequências, com ou sem curinga | [`games/cacheta/`](games/cacheta/), [`games/pife/`](games/pife/) |
+| **Sete e Meio** | Baixa | Contra a banca, figuras valem meio | [`games/sete_e_meio/`](games/sete_e_meio/) |
+
+### Jogos de Festa (5 Jogos)
+| Jogo | Complexidade | Destaques | Localização |
+| :--- | :--- | :--- | :--- |
+| **Dados do Blefe** | Média | Cinco dados por pessoa, aumentar ou duvidar; até seis pessoas pelo serviço de mesas | [`games/dados_blefe/`](games/dados_blefe/) |
+| **Batalha de Dados** | Baixa | Seis rodadas de dois dados | [`games/batalha_dados/`](games/batalha_dados/) |
+| **Purrinha** | Baixa | Palitos escondidos e palpite do total | [`games/purrinha/`](games/purrinha/) |
+| **Onde está o Ás?** | Baixa | Cinco rodadas de atenção, cada vez mais rápidas | [`games/onde_esta_as/`](games/onde_esta_as/) |
+| **Stop** | Baixa | De duas a seis pessoas no mesmo aparelho | [`games/stop/`](games/stop/) |
 
 ---
 
@@ -75,7 +89,7 @@ Execute `scripts/build_casino.sh` antes de abrir o editor para usar o [motor de 
 ├── shared/                # Componentes visuais e lógica reaproveitável
 │   ├── pecas/             # Componentes de peões e peças
 │   └── theme/             # Tema global (MainTheme.tres)
-├── games/                 # Módulos dos 23 jogos isolados (Regras, IAs, Lógicas únicas)
+├── games/                 # Módulos dos jogos isolados (Regras, IAs, Lógicas únicas)
 └── tests/                 # Suíte GUT rodando contra o GDScript de produção
     ├── gdscript/unit/     # Um arquivo por jogo, mais núcleo e i18n
     └── gdscript/integration/  # O catálogo instancia as 23 cenas de verdade

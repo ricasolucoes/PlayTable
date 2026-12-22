@@ -1,50 +1,28 @@
-//! Jogos sem fichas. Cada turno publica só as informações que a tela pode mostrar.
-use super::{random, shuffle};
+//! Jogos sem fichas. Cada pessoa recebe só o que a tela dela pode mostrar.
+use super::{Crew, Match, random, shuffle, verdict};
 use serde_json::{Value, json};
 
 mod stop;
 #[cfg(test)]
 mod tests;
 
-pub struct Party(Game);
-
-enum Game {
-    Ace(Ace),
-    Sticks(Sticks),
-    Duel(Duel),
-    Stop(stop::Stop),
+pub(super) fn table(game: &str, crew: Crew) -> Box<dyn Match> {
+    match game {
+        "onde_esta_as" => Box::new(Ace::round(1, 0, 0)),
+        "purrinha" => Box::new(Sticks::new(crew)),
+        "batalha_dados" => Box::new(Duel::new(crew)),
+        _ => unreachable!("jogo fora do catálogo"),
+    }
 }
 
-impl Party {
-    pub fn new(game: &str) -> Self {
-        Self(match game {
-            "onde_esta_as" => Game::Ace(Ace::round(1, 0, 0)),
-            "purrinha" => Game::Sticks(Sticks::default()),
-            "batalha_dados" => Game::Duel(Duel::new()),
-            "stop" => Game::Stop(stop::Stop::default()),
-            _ => unreachable!("jogo fora do catálogo"),
-        })
-    }
+pub(super) fn stop(people: Option<Vec<String>>) -> Box<dyn Match> {
+    Box::new(people.map_or_else(stop::Stop::default, stop::Stop::apart))
+}
 
-    pub fn view(&self) -> Value {
-        match &self.0 {
-            Game::Ace(g) => g.view(),
-            Game::Sticks(g) => g.view(),
-            Game::Duel(g) => g.view(),
-            Game::Stop(g) => g.view(),
-        }
-    }
-
-    pub fn act(&mut self, action: &str) -> bool {
-        let (verb, arg) = action.split_once('/').unwrap_or((action, ""));
-        let n = arg.parse::<usize>().unwrap_or(usize::MAX);
-        match &mut self.0 {
-            Game::Ace(g) => g.act(verb, n),
-            Game::Sticks(g) => g.act(verb, n),
-            Game::Duel(g) => g.act(verb, n),
-            Game::Stop(g) => g.act(verb, arg, n),
-        }
-    }
+/// `verbo/número`. Sem número válido devolve um valor que nenhuma regra aceita.
+fn split(action: &str) -> (&str, usize) {
+    let (verb, arg) = action.split_once('/').unwrap_or((action, ""));
+    (verb, arg.parse().unwrap_or(usize::MAX))
 }
 
 struct Ace {
@@ -85,15 +63,25 @@ impl Ace {
         order
     }
 
-    fn view(&self) -> Value {
-        json!({
-            "round":self.round, "hits":self.hits, "streak":self.streak,
+}
+
+impl Match for Ace {
+    fn view(&self, me: usize) -> Value {
+        let over = self.round == 5 && self.pick.is_some();
+        let mut view = json!({
+            "names": Crew::solo(1).names(me), "round":self.round, "hits":self.hits, "streak":self.streak,
             "start":self.start, "swaps":self.swaps, "pick":self.pick,
-            "order":self.pick.map(|_| self.order()), "finished": self.round == 5 && self.pick.is_some(),
-        })
+            "order":self.pick.map(|_| self.order()), "finished": over,
+        });
+        // Três acertos em cinco é mais do que a sorte entrega.
+        verdict(&mut view, over, self.hits >= 3, false);
+        view
     }
 
-    fn act(&mut self, verb: &str, n: usize) -> bool {
+    fn vacate(&mut self, _seat: usize) {}
+
+    fn act(&mut self, _seat: usize, action: &str) -> bool {
+        let (verb, n) = split(action);
         match verb {
             "choose" if self.pick.is_none() && n < 3 => {
                 self.pick = Some(n);
@@ -113,25 +101,27 @@ impl Ace {
     }
 }
 
+/// Purrinha. Todos escondem ao mesmo tempo e depois falam um de cada vez.
 struct Sticks {
+    crew: Crew,
     round: usize,
-    left: [usize; 3],
-    hidden: [Option<usize>; 3],
-    guesses: [Option<usize>; 3],
-}
-
-impl Default for Sticks {
-    fn default() -> Self {
-        Self {
-            round: 1,
-            left: [3; 3],
-            hidden: [None; 3],
-            guesses: [None; 3],
-        }
-    }
+    left: Vec<usize>,
+    hidden: Vec<Option<usize>>,
+    guesses: Vec<Option<usize>>,
 }
 
 impl Sticks {
+    fn new(crew: Crew) -> Self {
+        let seats = crew.len();
+        Self {
+            crew,
+            round: 1,
+            left: vec![3; seats],
+            hidden: vec![None; seats],
+            guesses: vec![None; seats],
+        }
+    }
+
     fn total(&self) -> usize {
         self.hidden.iter().flatten().sum()
     }
@@ -140,81 +130,144 @@ impl Sticks {
         self.guesses.iter().all(Option::is_some)
     }
 
-    fn view(&self) -> Value {
-        let revealed = self.revealed();
-        json!({
-            "round":self.round, "left":self.left, "own":self.hidden[0], "guesses":self.guesses,
-            "first":(self.round - 1) % 3, "revealed":revealed, "finished":self.left.contains(&0),
-            "hidden":revealed.then_some(self.hidden), "total":revealed.then(|| self.total()),
-            "winner":revealed.then(|| self.guesses.iter().position(|n| *n == Some(self.total()))),
-        })
+    fn over(&self) -> bool {
+        self.left.contains(&0)
     }
 
-    fn act(&mut self, verb: &str, n: usize) -> bool {
-        let max = self.left.iter().sum::<usize>();
-        match verb {
-            "hide" if self.hidden[0].is_none() && n <= self.left[0] => {
-                self.hidden = [
-                    Some(n),
-                    Some(random(self.left[1] + 1)),
-                    Some(random(self.left[2] + 1)),
-                ];
-            }
-            "guess"
-                if self.hidden[0].is_some()
-                    && self.guesses[0].is_none()
-                    && n <= max
-                    && !self.guesses.contains(&Some(n)) =>
-            {
-                self.guesses[0] = Some(n);
-            }
-            "next" if self.revealed() && !self.left.contains(&0) => {
-                self.round += 1;
-                self.hidden = [None; 3];
-                self.guesses = [None; 3];
-                return true;
-            }
-            _ => return false,
+    fn winner(&self) -> Option<usize> {
+        self.guesses
+            .iter()
+            .position(|n| *n == Some(self.total()))
+            .filter(|_| self.revealed())
+    }
+
+    fn first(&self) -> usize {
+        (self.round - 1) % self.crew.len()
+    }
+
+    /// Quem fala agora. Nulo enquanto alguém ainda esconde e depois da revelação.
+    fn turn(&self) -> Option<usize> {
+        let seats = self.crew.len();
+        (0..seats)
+            .map(|step| (self.first() + step) % seats)
+            .find(|&i| self.guesses[i].is_none())
+            .filter(|_| self.hidden.iter().all(Option::is_some))
+    }
+
+    /// A máquina esconde só depois das pessoas, e fala conhecendo apenas o
+    /// próprio punho.
+    fn bots(&mut self) {
+        let seats = self.crew.len();
+        if (0..seats).any(|i| !self.crew.bot(i) && self.hidden[i].is_none()) {
+            return;
         }
-        // A ordem de fala muda a cada rodada. O bot vê apenas o próprio punho.
-        for step in 0..3 {
-            let i = (self.round - 1 + step) % 3;
-            if self.guesses[i].is_some() {
-                continue;
+        for i in 0..seats {
+            if self.hidden[i].is_none() {
+                self.hidden[i] = Some(random(self.left[i] + 1));
             }
-            if i == 0 {
-                return true;
+        }
+        let max = self.left.iter().sum::<usize>();
+        while let Some(i) = self.turn() {
+            if !self.crew.bot(i) {
+                return;
             }
             let own = self.hidden[i].unwrap();
             let mut options: Vec<_> = (own..=own + max - self.left[i])
                 .filter(|v| !self.guesses.contains(&Some(*v)))
                 .collect();
             shuffle(&mut options);
-            self.guesses[i] = options.first().copied();
+            self.guess(i, options.first().copied().unwrap_or(own));
         }
-        if let Some(i) = self.guesses.iter().position(|n| *n == Some(self.total())) {
+    }
+
+    fn guess(&mut self, seat: usize, n: usize) {
+        self.guesses[seat] = Some(n);
+        if let Some(i) = self.winner() {
             self.left[i] -= 1;
         }
-        true
     }
 }
 
-/// Seis faces para seis rodadas. Os rivais escolhem antes de aceitar a
-/// entrada humana. A maior face que ninguém repetiu pontua sozinha.
+impl Match for Sticks {
+    fn view(&self, me: usize) -> Value {
+        let revealed = self.revealed();
+        let from = |seat: usize| self.crew.from(seat, me);
+        let around = |all: &[Option<usize>]| -> Vec<Option<usize>> {
+            self.crew.around(me).map(|i| all[i]).collect()
+        };
+        let left: Vec<_> = self.crew.around(me).map(|i| self.left[i]).collect();
+        let ready: Vec<_> = self
+            .crew
+            .around(me)
+            .map(|i| self.hidden[i].is_some())
+            .collect();
+        let mut view = json!({
+            "names": self.crew.names(me), "round": self.round, "left": left,
+            "own": self.hidden[me], "ready": ready, "guesses": around(&self.guesses),
+            "first": from(self.first()), "turn": self.turn().map(from),
+            "revealed": revealed, "finished": self.over(),
+            "hidden": revealed.then(|| around(&self.hidden)),
+            "total": revealed.then(|| self.total()),
+            "winner": revealed.then(|| self.winner().map(from)),
+        });
+        verdict(&mut view, self.over(), self.left[me] == 0, false);
+        view
+    }
+
+    fn act(&mut self, seat: usize, action: &str) -> bool {
+        let (verb, n) = split(action);
+        if seat >= self.crew.len() || self.crew.bot(seat) {
+            return false;
+        }
+        let max = self.left.iter().sum::<usize>();
+        match verb {
+            "hide" if self.hidden[seat].is_none() && n <= self.left[seat] => {
+                self.hidden[seat] = Some(n);
+            }
+            "guess"
+                if self.turn() == Some(seat) && n <= max && !self.guesses.contains(&Some(n)) =>
+            {
+                self.guess(seat, n);
+            }
+            "next" if self.revealed() && !self.over() => {
+                self.round += 1;
+                self.hidden.fill(None);
+                self.guesses.fill(None);
+                return true;
+            }
+            _ => return false,
+        }
+        self.bots();
+        true
+    }
+
+    fn vacate(&mut self, seat: usize) {
+        self.crew.leave(seat);
+        if !self.revealed() {
+            self.bots();
+        }
+    }
+}
+
+/// Seis faces para seis rodadas. Todos escolhem ao mesmo tempo, e as escolhas
+/// só aparecem juntas. A maior face que ninguém repetiu pontua sozinha.
 struct Duel {
-    available: [Vec<usize>; 3],
-    score: [usize; 3],
+    crew: Crew,
+    available: Vec<Vec<usize>>,
+    score: Vec<usize>,
     dice: [usize; 2],
-    picks: [usize; 3],
+    picks: Vec<Option<usize>>,
 }
 
 impl Duel {
-    fn new() -> Self {
+    fn new(crew: Crew) -> Self {
+        let seats = crew.len();
         let mut duel = Self {
-            available: std::array::from_fn(|_| (1..=6).collect()),
-            score: [0; 3],
+            crew,
+            available: vec![(1..=6).collect(); seats],
+            score: vec![0; seats],
             dice: [0; 2],
-            picks: [0; 3],
+            picks: vec![None; seats],
         };
         duel.roll();
         duel
@@ -222,49 +275,97 @@ impl Duel {
 
     fn roll(&mut self) {
         self.dice = [random(6) + 1, random(6) + 1];
-        self.picks[0] = 0;
-        for i in 1..=2 {
-            let hand = &self.available[i];
-            // Um oponente tende a guardar os números maiores, o outro arrisca.
-            let index = if i == 1 && random(3) != 0 {
-                (self.dice.iter().sum::<usize>() - 2) * (hand.len() - 1) / 10
-            } else {
-                random(hand.len())
-            };
-            self.picks[i] = hand[index];
+        self.picks.fill(None);
+        // A máquina escolhe antes de qualquer pessoa.
+        for i in 0..self.crew.len() {
+            if self.crew.bot(i) {
+                self.bot_pick(i);
+            }
         }
     }
 
+    fn bot_pick(&mut self, i: usize) {
+        let hand = &self.available[i];
+        // Um oponente tende a guardar os números maiores, o outro arrisca.
+        let index = if i % 2 == 1 && random(3) != 0 {
+            (self.dice.iter().sum::<usize>() - 2) * (hand.len() - 1) / 10
+        } else {
+            random(hand.len())
+        };
+        self.picks[i] = Some(hand[index]);
+    }
+
+    fn revealed(&self) -> bool {
+        self.picks.iter().all(Option::is_some)
+    }
+
+    fn over(&self) -> bool {
+        self.available[0].is_empty()
+    }
+
     fn winner(&self) -> Option<usize> {
-        (0..3)
+        (0..self.picks.len())
             .filter(|&i| self.picks.iter().filter(|&&v| v == self.picks[i]).count() == 1)
             .max_by_key(|&i| self.picks[i])
     }
 
-    fn view(&self) -> Value {
-        let revealed = self.picks[0] > 0;
-        json!({
+    fn settle(&mut self) {
+        if !self.revealed() {
+            return;
+        }
+        for (hand, face) in self.available.iter_mut().zip(&self.picks) {
+            hand.retain(|v| Some(*v) != *face);
+        }
+        if let Some(i) = self.winner() {
+            self.score[i] += self.dice.iter().sum::<usize>();
+        }
+    }
+}
+
+impl Match for Duel {
+    fn view(&self, me: usize) -> Value {
+        let revealed = self.revealed();
+        let around = || self.crew.around(me);
+        let ready: Vec<_> = around().map(|i| self.picks[i].is_some()).collect();
+        let mut view = json!({
+            "names": self.crew.names(me),
             "round":7 - self.available[0].len() - usize::from(revealed),
-            "dice":self.dice, "points": self.dice.iter().sum::<usize>(), "score":self.score,
-            "picks":revealed.then_some(self.picks), "winner":revealed.then(|| self.winner()),
-            "available":self.available, "finished":self.available[0].is_empty(),
-        })
+            "dice":self.dice, "points": self.dice.iter().sum::<usize>(),
+            "score": around().map(|i| self.score[i]).collect::<Vec<_>>(),
+            "pick": self.picks[me], "ready": ready,
+            "picks": revealed.then(|| around().map(|i| self.picks[i]).collect::<Vec<_>>()),
+            "winner": revealed.then(|| self.winner().map(|i| self.crew.from(i, me))),
+            "available": around().map(|i| &self.available[i]).collect::<Vec<_>>(),
+            "finished":self.over(),
+        });
+        let best = *self.score.iter().max().unwrap();
+        let won = self.score[me] == best;
+        let tied = self.score.iter().filter(|&&s| s == best).count() > 1;
+        verdict(&mut view, self.over(), won, won && tied);
+        view
     }
 
-    fn act(&mut self, verb: &str, n: usize) -> bool {
+    fn act(&mut self, seat: usize, action: &str) -> bool {
+        let (verb, n) = split(action);
+        if seat >= self.crew.len() || self.crew.bot(seat) {
+            return false;
+        }
         match verb {
-            "choose" if self.picks[0] == 0 && self.available[0].contains(&n) => {
-                self.picks[0] = n;
-                for (hand, face) in self.available.iter_mut().zip(self.picks) {
-                    hand.retain(|v| *v != face);
-                }
-                if let Some(i) = self.winner() {
-                    self.score[i] += self.dice.iter().sum::<usize>();
-                }
+            "choose" if self.picks[seat].is_none() && self.available[seat].contains(&n) => {
+                self.picks[seat] = Some(n);
+                self.settle();
             }
-            "next" if self.picks[0] > 0 && !self.available[0].is_empty() => self.roll(),
+            "next" if self.revealed() && !self.over() => self.roll(),
             _ => return false,
         }
         true
+    }
+
+    fn vacate(&mut self, seat: usize) {
+        self.crew.leave(seat);
+        if self.picks[seat].is_none() {
+            self.bot_pick(seat);
+            self.settle();
+        }
     }
 }

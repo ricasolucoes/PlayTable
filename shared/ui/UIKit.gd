@@ -27,20 +27,20 @@ const TOQUE_MIN := 88.0
 const SPACE_UNIT := 8.0
 const RADIUS_CARD := 18
 const RADIUS_BUTTON := 16
-const COLOR_SURFACE := Color(0.055, 0.09, 0.16, 0.96)
-const COLOR_SURFACE_RAISED := Color(0.10, 0.15, 0.24, 0.98)
-const COLOR_SURFACE_MUTED := Color(0.14, 0.20, 0.30, 0.96)
-const COLOR_ACCENT := Color(0.34, 0.72, 0.98)
-const COLOR_ACCENT_WARM := Color(0.98, 0.74, 0.30)
-const COLOR_TEXT := Color(0.94, 0.97, 1.0)
-const COLOR_MUTED := Color(0.66, 0.74, 0.84)
+const COLOR_SURFACE := Color(0.071, 0.051, 0.063, 0.96)
+const COLOR_SURFACE_RAISED := Color(0.125, 0.082, 0.098, 0.98)
+const COLOR_SURFACE_MUTED := Color(0.208, 0.145, 0.153, 0.96)
+const COLOR_ACCENT := Color(0.86, 0.66, 0.40)
+const COLOR_ACCENT_WARM := Color(0.98, 0.78, 0.40)
+const COLOR_TEXT := Color(1.0, 0.965, 0.859)
+const COLOR_MUTED := Color(0.80, 0.74, 0.66)
 const COLOR_SUCCESS := Color(0.34, 0.82, 0.58)
-const COLOR_BORDER := Color(0.32, 0.50, 0.68, 0.72)
+const COLOR_BORDER := Color(0.647, 0.475, 0.275, 0.72)
 
 ## Nomes antigos continuam apontando para os tokens novos para nao quebrar
 ## telas legadas que ainda importam estas constantes.
 const OURO := COLOR_ACCENT_WARM
-const OURO_FRACO := Color(0.68, 0.78, 0.90)
+const OURO_FRACO := Color(0.86, 0.74, 0.55)
 const TEXTO := COLOR_TEXT
 const TEXTO_FRACO := COLOR_MUTED
 const FUNDO_CARTAO := COLOR_SURFACE_RAISED
@@ -147,6 +147,7 @@ static func barra(valor: int, total: int, cor: Color = OURO, altura: float = 14.
 static func botao(texto: String, tamanho: int = FONTE_CORPO) -> Button:
 	var b: Button = TAP_BUTTON.new()
 	b.text = texto
+	b.accessibility_name = texto
 	b.custom_minimum_size = Vector2(TOQUE_MIN, TOQUE_MIN)
 	b.add_theme_font_size_override("font_size", tamanho)
 	rolavel(b)
@@ -176,6 +177,8 @@ static func chip(texto: String, cor: Color = COLOR_ACCENT) -> Button:
 static func icone(simbolo: String, dica: String = "") -> Button:
 	var b := botao(simbolo, FONTE_SECAO)
 	b.tooltip_text = dica
+	if dica:
+		b.accessibility_name = dica
 	b.custom_minimum_size = Vector2(TOQUE_MIN, TOQUE_MIN)
 	return b
 

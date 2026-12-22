@@ -68,17 +68,11 @@ func _montar() -> void:
 	# O cartao engole o toque para o veu nao o ler como "tocou fora".
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.08, 0.12, 0.96)
-	style.border_color = Color(0.98, 0.82, 0.34, 0.9)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(22)
+	var style := TableStyle.plate(TableStyle.NIGHT, TableStyle.GOLD, 22)
 	style.content_margin_left = 26
 	style.content_margin_right = 26
 	style.content_margin_top = 22
 	style.content_margin_bottom = 22
-	style.shadow_color = Color(0, 0, 0, 0.5)
-	style.shadow_size = 16
 	_card.add_theme_stylebox_override("panel", style)
 	_veu.add_child(_card)
 
@@ -107,12 +101,14 @@ func _montar() -> void:
 	_btn_menu = UIKit.botao(tr("BTN_MENU"), UIKit.FONTE_CORPO)
 	_btn_menu.name = "BtnMenu"
 	_btn_menu.custom_minimum_size = Vector2(150, UIKit.TOQUE_MIN)
+	TableStyle.style_button(_btn_menu)
 	UIKit.conectar_toque(_btn_menu, func() -> void: menu_pressed.emit())
 	fila.add_child(_btn_menu)
 
 	_btn_primario = UIKit.botao("", UIKit.FONTE_SECAO)
 	_btn_primario.name = "BtnPrimario"
 	_btn_primario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	TableStyle.style_button(_btn_primario, true)
 	UIKit.conectar_toque(_btn_primario, func() -> void: primary_pressed.emit())
 	fila.add_child(_btn_primario)
 
@@ -162,7 +158,7 @@ func _preencher(won: bool, draw: bool, level: int, delta: int, message: String, 
 	_primario_e_proximo = won and delta > 0 and not dupla
 	_btn_primario.text = tr("BTN_NEXT_LEVEL") if _primario_e_proximo else tr("BTN_RESTART")
 
-	if dupla:
+	if dupla or level < 1:
 		_degrau.text = ""
 		_degrau.visible = false
 	elif DifficultyManager != null:
@@ -175,7 +171,22 @@ func _preencher(won: bool, draw: bool, level: int, delta: int, message: String, 
 		_degrau.visible = false
 
 
+## Em retrato o cartao fica no rodape: no meio ele cobria a posicao final, que e
+## o que a pessoa quer olhar. Deitado nao ha altura para isso, e ele centraliza.
+func _posicionar() -> void:
+	var tela := get_viewport().get_visible_rect().size
+	var em_pe := tela.y > tela.x
+	var ancora := 1.0 if em_pe else 0.5
+	var folga := -(24.0 + JogosSafeArea.insets(get_viewport()).w) if em_pe else 0.0
+	_card.anchor_top = ancora
+	_card.anchor_bottom = ancora
+	_card.offset_top = folga
+	_card.offset_bottom = folga
+	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN if em_pe else Control.GROW_DIRECTION_BOTH
+
+
 func _revelar() -> void:
+	_posicionar()
 	_mostrando = true
 	visible = true
 	_veu.visible = true

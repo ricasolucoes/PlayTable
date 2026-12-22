@@ -1,21 +1,43 @@
 class_name ConnectFourLayout
 extends RefCounted
 
-## Medidas do desenho do tabuleiro do Quatro em Linha.
+## Medidas do painel do Quatro em Linha, na unidade do desenho: a casa tem 88 e
+## a origem é o canto da grade. O painel inteiro é escalado para a tela.
 ##
-## BoardBack, BoardFront e ConnectFourGame declaravam cada um a sua cópia de
-## CELL_SIZE e do raio do furo — este último sob dois nomes, HOLE_RADIUS nos
-## dois desenhos e PIECE_RADIUS no jogo, com o mesmo 34.0. Nada garantia que as
-## três concordassem.
-##
-## As dimensões do tabuleiro em casas ficam em ConnectFourRules: são regra, não
-## desenho.
+## Fundo, frente, fichas e jogo leem daqui; cada um tinha a própria cópia.
+## As dimensões em casas ficam em ConnectFourRules: são regra, não desenho.
 
-## Lado da casa, em pixels.
+const RACK_SHADER := preload("res://games/quatro_em_linha/rack.gdshader")
+
+## Lado da casa.
 const CELL_SIZE := 88.0
 
-## Raio do furo e da ficha, em pixels.
-const HOLE_RADIUS := 34.0
+## Raio do furo.
+const HOLE_RADIUS := 35.0
 
-## Folga entre a borda do tabuleiro e a primeira casa.
-const MARGIN := 14.0
+## A ficha é maior que o furo: a borda dela some atrás da frente do painel.
+const DISC_RADIUS := 39.0
+
+## Tudo que o painel ocupa, dos montantes aos pés, sem a ficha erguida.
+const RACK := Rect2(-28, -34, 672, 614)
+
+## A boca por onde a ficha entra.
+const MOUTH := -20.0
+
+## A travessa de madeira embaixo da grade.
+const RAIL := Rect2(-28, 532, 672, 34)
+
+
+static func cell_center(row: int, col: int) -> Vector2:
+	return Vector2(col + 0.5, row + 0.5) * CELL_SIZE
+
+
+static func rack_paint(front: bool, area: Rect2) -> ShaderMaterial:
+	var paint := ShaderMaterial.new()
+	paint.shader = RACK_SHADER
+	paint.set_shader_parameter("front", front)
+	paint.set_shader_parameter("area", Vector4(area.position.x, area.position.y, area.size.x, area.size.y))
+	paint.set_shader_parameter("cell", CELL_SIZE)
+	paint.set_shader_parameter("hole", HOLE_RADIUS)
+	paint.set_shader_parameter("grid", Vector2(ConnectFourRules.COLS, ConnectFourRules.ROWS))
+	return paint

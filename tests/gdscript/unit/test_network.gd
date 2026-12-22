@@ -13,6 +13,7 @@ const VelhaScene = preload("res://games/jogo_da_velha/TicTacToeGame.tscn")
 const QuatroScene = preload("res://games/quatro_em_linha/ConnectFourGame.tscn")
 const ReversiScene = preload("res://games/reversi/ReversiGame.tscn")
 const LobbyScene = preload("res://core/telas/LobbyScreen.tscn")
+const LanBeacon := preload("res://core/net/LanBeacon.gd")
 
 
 func after_each() -> void:
@@ -22,18 +23,25 @@ func after_each() -> void:
 # ------------------------------------------------------------------ protocolo
 
 func test_o_farol_vai_e_volta() -> void:
-	var texto := NetworkManager.build_beacon("Rico", "jogo_da_velha")
-	var info := NetworkManager.parse_beacon(texto)
-	assert_eq(info.get("name", ""), "Rico", "o nome volta")
-	assert_eq(info.get("game_id", ""), "jogo_da_velha", "o jogo volta")
+	var texto := LanBeacon.build("Rico", "jogo_da_velha", 47480, 1, 2)
+	var info := LanBeacon.parse(texto)
+	assert_eq(info, {"game_id": "jogo_da_velha", "name": "Rico", "port": 47480, "players": 1, "cap": 2})
 
 
 func test_o_farol_recusa_lixo_outra_versao_e_jogo_desconhecido() -> void:
-	assert_true(NetworkManager.parse_beacon("ola").is_empty(), "texto qualquer nao e sala")
-	assert_true(NetworkManager.parse_beacon("PLAYTABLE!|999|jogo_da_velha|x").is_empty(), "outra versao do protocolo")
-	assert_true(NetworkManager.parse_beacon("PLAYTABLE!|%d|xadrez_4d|x" % NetworkManager.PROTOCOL).is_empty(), "jogo que o catalogo nao tem")
-	var pipe := NetworkManager.parse_beacon(NetworkManager.build_beacon("a|b", "reversi"))
+	for lixo in ["", "ola", "PLAYTABLE!|999|jogo_da_velha|x|47474|1|2",
+			LanBeacon.build("x", "xadrez_4d", 47474, 1, 2), LanBeacon.build("x", "sudoku", 47474, 1, 2),
+			LanBeacon.build("x", "reversi", 0, 1, 2), LanBeacon.build("x", "reversi", 70000, 1, 2)]:
+		assert_true(LanBeacon.parse(lixo).is_empty(), lixo)
+	var pipe := LanBeacon.parse(LanBeacon.build("a|b", "reversi", 47474, 1, 2))
 	assert_eq(pipe.get("name", ""), "a b", "a barra do nome nao quebra o campo")
+
+
+func test_a_varredura_cobre_a_sub_rede_sem_perguntar_a_si_mesmo() -> void:
+	var vizinhos := LanBeacon.neighbours(["192.168.1.7"])
+	assert_eq(vizinhos.size(), 253)
+	assert_true(vizinhos.has("192.168.1.1") and vizinhos.has("192.168.1.254"))
+	assert_false(vizinhos.has("192.168.1.7"))
 
 
 func test_os_assentos() -> void:
@@ -51,38 +59,106 @@ func test_os_assentos() -> void:
 func test_mesa_compartilhada_nao_pode_ser_aberta_pelo_lobby_de_duplas() -> void:
 	var id := "roleta_americana"
 	assert_false(NetworkManager.host(id))
-	assert_true(NetworkManager.parse_beacon(NetworkManager.build_beacon("Mesa", id)).is_empty())
+	assert_true(LanBeacon.parse(LanBeacon.build("Mesa", id, 47474, 1, 2)).is_empty())
 	NetworkManager.connect_online(id)
 	assert_eq(NetworkManager.state, NetworkManager.State.OFFLINE)
 
 
 func test_abrir_uma_sala_de_verdade_e_fechar() -> void:
-	var ok := NetworkManager.host("reversi")
-	assert_true(ok, "o servidor ENet abre na porta %d" % NetworkManager.PORT)
-	assert_eq(NetworkManager.state, NetworkManager.State.HOSTING, "estado HOSTING")
+	assert_true(NetworkManager.host("reversi"), "a sala abre neste aparelho")
+	assert_true(await wait_until(func() -> bool: return NetworkManager.state == NetworkManager.State.HOSTING, 5.0))
 	assert_eq(NetworkManager.game_id, "reversi", "a sala e do Reversi")
-	assert_true(multiplayer.is_server(), "este aparelho e o servidor")
+	assert_true(NetworkManager.is_host(), "e o anfitriao e daqui")
+	assert_false(NetworkManager.can_start(), "sozinho nao comeca")
 	NetworkManager.leave()
 	assert_eq(NetworkManager.state, NetworkManager.State.OFFLINE, "fechou")
 
 
-func test_desconexao_espera_o_fim_do_poll_e_respeita_uma_nova_sala() -> void:
-	NetworkManager._test_activate("xadrez", 2)
-	NetworkManager._peer = OfflineMultiplayerPeer.new()
-	NetworkManager._on_peer_disconnected(1)
-	NetworkManager._on_server_disconnected()
-	assert_true(NetworkManager.is_active(), "o peer sobrevive à emissão dos sinais")
-	await wait_process_frames(2)
-	assert_false(NetworkManager.is_active())
+func test_endereco_errado_e_recusado_sem_tentar_conectar() -> void:
+	watch_signals(NetworkManager)
+	for ruim in ["", "amigo", "192.168.1", "192.168.1.5:0", "192.168.1.5:99999", "a:b:c"]:
+		assert_false(NetworkManager.join(ruim), ruim)
+		assert_eq(NetworkManager.state, NetworkManager.State.OFFLINE)
+	assert_signal_emit_count(NetworkManager, "failed", 6)
 
-	NetworkManager._test_activate("xadrez", 2)
-	NetworkManager._peer = OfflineMultiplayerPeer.new()
-	NetworkManager._on_server_disconnected()
+
+func test_nome_repetido_ganha_o_numero_do_lugar() -> void:
+	NetworkManager._test_activate("reversi", 1, 3)
+	NetworkManager.players[0]["name"] = "Jogador"
+	NetworkManager.players[1]["name"] = "Jogador"
+	NetworkManager.players[2]["name"] = "Ana"
+	assert_eq(NetworkManager.player_name_of(2), "Jogador 2")
+	assert_eq(NetworkManager.player_name_of(3), "Ana")
+
+
+func test_as_jogadas_esperam_a_mesa_ficar_livre() -> void:
 	NetworkManager._test_activate("reversi", 1)
-	NetworkManager._peer = OfflineMultiplayerPeer.new()
+	var mesa := MesaOcupada.new()
+	add_child_autofree(mesa)
+	mesa.game_id = "reversi"
+	NetworkManager.attach(mesa)
+	for i in 3:
+		NetworkManager._on_message(2, {"k": "m", "r": 1, "p": {"i": i}})
+	await wait_process_frames(3)
+	assert_eq(mesa.recebidas, [], "ocupada: nada entra")
+	mesa.ocupada = false
 	await wait_process_frames(2)
-	assert_true(NetworkManager.is_active())
-	assert_eq(NetworkManager.game_id, "reversi")
+	assert_eq(mesa.recebidas, [0, 1, 2], "livre: entram na ordem")
+	NetworkManager._on_message(2, {"k": "m", "r": 0, "p": {"i": 9}})
+	await wait_process_frames(2)
+	assert_eq(mesa.recebidas.size(), 3, "jogada de rodada velha nao entra")
+
+
+func test_dois_pedidos_de_revanche_abrem_uma_rodada_so() -> void:
+	NetworkManager._test_activate("reversi", 1, 3)
+	var mesa := MesaOcupada.new()
+	add_child_autofree(mesa)
+	mesa.ocupada = false
+	NetworkManager.attach(mesa)
+	watch_signals(NetworkManager)
+	NetworkManager._on_message(2, {"k": "again", "r": 1})
+	await wait_process_frames(2)
+	assert_eq(NetworkManager.round_number, 1, "no meio da partida o convidado nao recomeca")
+	mesa.game_over = true
+	NetworkManager._on_message(3, {"k": "again", "r": 1})
+	await wait_process_frames(2)
+	assert_eq(NetworkManager.round_number, 2, "com a partida encerrada, sim")
+	NetworkManager._on_message(2, {"k": "again", "r": 1})
+	await wait_process_frames(2)
+	assert_eq(NetworkManager.round_number, 2, "o pedido atrasado era da rodada anterior")
+	assert_signal_emit_count(NetworkManager, "restart_received", 1)
+
+
+func test_so_o_anfitriao_abre_rodada() -> void:
+	NetworkManager._test_activate("reversi", 2, 3)
+	var mesa := MesaOcupada.new()
+	add_child_autofree(mesa)
+	NetworkManager.attach(mesa)
+	mesa.ocupada = false
+	NetworkManager._on_message(3, {"k": "round", "r": 2, "s": 7})
+	await wait_process_frames(2)
+	assert_eq(NetworkManager.round_number, 1, "outro convidado nao manda")
+	mesa.ocupada = true
+	NetworkManager._on_message(1, {"k": "m", "r": 1, "p": {"i": 5}})
+	NetworkManager._on_message(1, {"k": "round", "r": 2, "s": 7})
+	NetworkManager._on_message(1, {"k": "m", "r": 2, "p": {"i": 6}})
+	await wait_process_frames(2)
+	assert_eq(NetworkManager.round_number, 1, "a mesa ainda mostra a rodada anterior")
+	mesa.ocupada = false
+	await wait_process_frames(2)
+	assert_eq(mesa.recebidas, [5, 6], "a ultima jogada de uma e a primeira da outra entram")
+	assert_eq([NetworkManager.round_number, NetworkManager.round_seed], [2, 7])
+
+
+class MesaOcupada extends BaseGame:
+	var ocupada := true
+	var recebidas: Array = []
+
+	func net_busy() -> bool:
+		return ocupada
+
+	func _on_net_move(payload: Dictionary) -> void:
+		recebidas.append(payload["i"])
 
 
 func test_os_jogos_em_rede_estao_no_catalogo() -> void:
@@ -124,8 +200,8 @@ func test_o_endereco_da_api_sai_do_ambiente_quando_ha_um() -> void:
 	var antes := OS.get_environment("PLAYTABLE_API")
 	OS.set_environment("PLAYTABLE_API", "")
 	assert_eq(NetworkManager.api_base(), NetworkManager.API_BASE, "sem variavel, o endereco de producao")
-	OS.set_environment("PLAYTABLE_API", "http://127.0.0.1:8099/api/v1")
-	assert_eq(NetworkManager.api_base(), "http://127.0.0.1:8099/api/v1", "com variavel, o servidor de teste")
+	OS.set_environment("PLAYTABLE_API", "http://127.0.0.1:8099/api/v2")
+	assert_eq(NetworkManager.api_base(), "http://127.0.0.1:8099/api/v2", "com variavel, o servidor de teste")
 	OS.set_environment("PLAYTABLE_API", antes)
 
 
@@ -133,7 +209,7 @@ func test_servidor_fora_do_ar_derruba_so_o_online() -> void:
 	# A porta 45999 nao tem ninguem ouvindo: e a recusa mais rapida que existe,
 	# e para o jogador ela vale o mesmo que DNS que nao resolve (contrato, secao 4).
 	var antes := OS.get_environment("PLAYTABLE_API")
-	OS.set_environment("PLAYTABLE_API", "http://127.0.0.1:45999/api/v1")
+	OS.set_environment("PLAYTABLE_API", "http://127.0.0.1:45999/api/v2")
 
 	NetworkManager.connect_online("jogo_da_velha")
 	assert_eq(NetworkManager.state, NetworkManager.State.JOINING, "pediu a sala")
@@ -195,14 +271,16 @@ func test_velha_a_vitoria_e_de_quem_fechou_a_linha() -> void:
 	NetworkManager.move_received.emit({"idx": 2})
 	assert_true(jogo.game_over, "acabou")
 	assert_eq(jogo.score_x, 1, "o X venceu")
-	assert_false(jogo.last_difficulty.is_empty(), "o resultado foi contado")
+	assert_true(jogo._result_reported, "o resultado foi contado")
+	assert_true(jogo.last_difficulty.is_empty(), "sem mexer na escada, que mede contra a maquina")
 
 
 func test_quando_o_outro_sai_a_partida_trava_sem_mexer_na_escada() -> void:
 	NetworkManager._test_activate("jogo_da_velha", 1)
 	var jogo = add_child_autofree(VelhaScene.instantiate())
 	var degrau: int = DifficultyManager.get_level("jogo_da_velha")
-	NetworkManager._adversario_saiu()
+	NetworkManager._on_seat_left(2, 1)
+	await wait_process_frames(2)
 	assert_true(jogo.game_over, "a partida trava")
 	assert_eq(DifficultyManager.get_level("jogo_da_velha"), degrau, "a escada nao anda")
 	assert_true(jogo.result_panel.is_showing(), "o cartao aparece")

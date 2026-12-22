@@ -25,7 +25,6 @@ var _queue: Array[Dictionary] = []
 var _showing := false
 var _animation: Tween
 var _card: PanelContainer
-var _icon: Label
 var _title: Label
 var _detail: Label
 
@@ -57,29 +56,17 @@ func _build() -> void:
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.modulate.a = 0.0
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.08, 0.12, 0.94)
-	style.border_color = Color(0.98, 0.82, 0.34, 0.9)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(18)
+	var style := TableStyle.plate(TableStyle.NIGHT, TableStyle.GOLD, 18)
 	style.content_margin_left = 18
 	style.content_margin_right = 18
 	style.content_margin_top = 12
 	style.content_margin_bottom = 12
-	style.shadow_color = Color(0, 0, 0, 0.45)
-	style.shadow_size = 10
 	_card.add_theme_stylebox_override("panel", style)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.add_child(row)
-
-	_icon = Label.new()
-	_icon.add_theme_font_size_override("font_size", 34)
-	_icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(_icon)
 
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -89,14 +76,14 @@ func _build() -> void:
 
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", UIKit.FONTE_MIUDA)
-	_title.add_theme_color_override("font_color", Color(0.99, 0.87, 0.42))
+	_title.add_theme_color_override("font_color", TableStyle.GOLD)
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_title)
 
 	_detail = Label.new()
 	_detail.add_theme_font_size_override("font_size", UIKit.FONTE_MIUDA)
-	_detail.add_theme_color_override("font_color", Color(0.84, 0.87, 0.94))
+	_detail.add_theme_color_override("font_color", TableStyle.CREAM)
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(_detail)
@@ -112,9 +99,9 @@ func _on_coins_earned(amount: int, unlocked_now: bool) -> void:
 	var earned := tr("CASINO_EARNED_ONE") if amount == 1 else tr("CASINO_EARNED") % WalletService.format_coins(amount)
 	if unlocked_now:
 		# Uma sequência de conquistas na mesma partida não pode apagar o desbloqueio.
-		_push("🎰", tr("CASINO_UNLOCKED"), earned, true)
+		_push(tr("CASINO_UNLOCKED"), earned, true)
 	else:
-		_push("🪙", earned, tr("CASINO_BALANCE") % WalletService.format_balance())
+		_push(earned, tr("CASINO_BALANCE") % WalletService.format_balance())
 
 
 func _on_xp_gained(amount: int, _source: String) -> void:
@@ -131,12 +118,12 @@ func _on_xp_gained(amount: int, _source: String) -> void:
 	var progresso := Vector2i(PlayerProfile.total_xp, 1000)
 	if PlayerProfile.has_method("xp_progress"):
 		progresso = PlayerProfile.xp_progress()
-	_push("⭐", tr("TOAST_XP") % amount, tr("TOAST_LEVEL_PROGRESS") % [
+	_push(tr("TOAST_XP") % amount, tr("TOAST_LEVEL_PROGRESS") % [
 		PlayerProfile.level, progresso.x, progresso.y])
 
 
 func _on_level_up(new_level: int) -> void:
-	_push("🎖️", tr("TOAST_LEVEL_UP") % new_level, tr("TOAST_LEVEL_UP_DESC"))
+	_push(tr("TOAST_LEVEL_UP") % new_level, tr("TOAST_LEVEL_UP_DESC"))
 
 
 ## Todas as 55 conquistas tem chave de traducao `<ID>_NAME`; a lista fixa que
@@ -144,7 +131,7 @@ func _on_level_up(new_level: int) -> void:
 func _on_achievement(id: String) -> void:
 	var chave := id + "_NAME"
 	var nome := tr(chave)
-	_push("🏆", tr("TOAST_ACHIEVEMENT"), id if nome == chave else nome)
+	_push(tr("TOAST_ACHIEVEMENT"), id if nome == chave else nome)
 
 
 func _on_quest(quest_id: String) -> void:
@@ -153,21 +140,21 @@ func _on_quest(quest_id: String) -> void:
 	var modelo := quest_id.get_slice(":", 2)
 	var chave := "QUEST_" + modelo.to_upper()
 	var nome := tr(chave)
-	_push("📋", tr("TOAST_QUEST"), quest_id if nome == chave else nome)
+	_push(tr("TOAST_QUEST"), quest_id if nome == chave else nome)
 
 
 func _on_mastery(game_id: String, novo_nivel: int) -> void:
 	var def := GameCatalog.find_by_id(game_id)
 	var nome := def.display_name() if def != null else game_id
-	_push("📈", tr("TOAST_MASTERY") % [novo_nivel, nome], "")
+	_push(tr("TOAST_MASTERY") % [novo_nivel, nome], "")
 
 
 func _on_league(league_id: String, promovido: bool) -> void:
 	var nome := tr("LEAGUE_" + league_id.to_upper())
 	if promovido:
-		_push("🏅", tr("TOAST_LEAGUE_UP") % nome, "")
+		_push(tr("TOAST_LEAGUE_UP") % nome, "")
 	else:
-		_push("🏅", tr("TOAST_LEAGUE_DOWN") % nome, "")
+		_push(tr("TOAST_LEAGUE_DOWN") % nome, "")
 
 
 func _on_reward(reward_id: String, kind: String) -> void:
@@ -177,31 +164,31 @@ func _on_reward(reward_id: String, kind: String) -> void:
 	var nome := tr(chave)
 	if nome == chave:
 		return  # recompensa sem nome visivel nao vira aviso
-	_push("🎨", tr("TOAST_ITEM"), nome)
+	_push(tr("TOAST_ITEM"), nome)
 
 
 func _on_streak_freeze(dias: int) -> void:
-	_push("❄", tr("TOAST_STREAK_FREEZE"), tr("TOAST_STREAK_FREEZE_DESC") % dias)
+	_push(tr("TOAST_STREAK_FREEZE"), tr("TOAST_STREAK_FREEZE_DESC") % dias)
 
 
 func _on_streak(days: int) -> void:
 	if days <= 1:
 		return
-	_push("🔥", tr("TOAST_STREAK") % days, tr("TOAST_STREAK_DESC"))
+	_push(tr("TOAST_STREAK") % days, tr("TOAST_STREAK_DESC"))
 
 
 func _on_toast_requested(message: String, _duration: float = 2.0) -> void:
-	_push("🔒", message, "")
+	_push(message, "")
 
 
 # --------------------------------------------------------------------- fila
 
 ## Os avisos entram numa fila em vez de se atropelarem: uma vitoria pode
 ## disparar XP, subida de nivel e conquista no mesmo quadro.
-func _push(icon: String, title: String, detail: String, priority: bool = false) -> void:
+func _push(title: String, detail: String, priority: bool = false) -> void:
 	if _queue.size() >= FILA_MAX:
 		_queue.pop_back()
-	var item := {"icon": icon, "title": title, "detail": detail}
+	var item := {"title": title, "detail": detail}
 	if priority:
 		_queue.push_front(item)
 	else:
@@ -228,7 +215,6 @@ func _drain() -> void:
 		return
 	_showing = true
 	var item: Dictionary = _queue.pop_front()
-	_icon.text = item["icon"]
 	_title.text = item["title"]
 	_detail.text = item["detail"]
 
@@ -238,7 +224,9 @@ func _drain() -> void:
 	var bar := get_parent().get_node_or_null("TopBar") as GameTopBar
 	var rest := bar.BANDA + 12.0 if bar and bar.visible else 24.0
 	var host := get_parent() as BaseGame
-	var on_result := host != null and host.game_over and host.uses_result_panel
+	# Em retrato o cartão de resultado ocupa o rodapé, e o aviso fica em cima.
+	var screen := get_viewport().get_visible_rect().size
+	var on_result := host != null and host.game_over and host.uses_result_panel and screen.x > screen.y
 	_card.anchor_top = 1.0 if on_result else 0.0
 	_card.anchor_bottom = _card.anchor_top
 	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN if on_result else Control.GROW_DIRECTION_END

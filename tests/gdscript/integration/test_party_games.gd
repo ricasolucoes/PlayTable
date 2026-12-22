@@ -141,6 +141,14 @@ func test_stop_private_input_timeout_and_category_review() -> void:
 	assert_eq(_game._entries[0].text, "")
 	assert_eq(_game.state.letter, letter)
 	_game._entries[0].text = letter + "ana"
+	# O teclado do telefone não pode cobrir o último campo.
+	_game._entries[3].grab_focus()
+	_game._reserve_keyboard(700.0)
+	await wait_process_frames(6)
+	assert_lte(_game._entries[3].get_global_rect().end.y, 1280.0 - 700.0)
+	_game._reserve_keyboard(0.0)
+	# Dois toques no mesmo ponto em menos de 300 ms contam como um só.
+	await wait_seconds(0.32)
 	await _tap("Submit")
 	assert_eq(_game.state.answers[1].points, 5)
 	await _tap("Review1")

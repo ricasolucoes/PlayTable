@@ -17,7 +17,10 @@ const CSV := "res://core/i18n/translations.csv"
 func _ids_do_catalogo() -> Array:
 	var ids: Array = []
 	for d in GameCatalog.get_board_games() + GameCatalog.get_card_games():
-		ids.append(d.scene_path.get_base_dir().get_file())
+		# Os sociais trazem as regras do motor; test_social_cards confere.
+		if not d.title.begins_with("SOCIAL_"):
+			ids.append(d.scene_path.get_base_dir().get_file())
+	ids.append("video_poker")
 	return ids
 
 
@@ -52,6 +55,7 @@ func test_todo_game_id_das_regras_existe_no_catalogo() -> void:
 	var ids := {}
 	for d in GameCatalog.get_board_games() + GameCatalog.get_card_games():
 		ids[d.scene_path.get_base_dir().get_file()] = true
+	ids["video_poker"] = true
 	for gid in RulesCatalog.all_ids():
 		assert_true(ids.has(gid), "%s das regras é um jogo do catálogo" % gid)
 

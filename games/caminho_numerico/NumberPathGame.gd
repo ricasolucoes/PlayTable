@@ -9,10 +9,13 @@ extends BaseGame
 
 const Generator := preload("res://games/caminho_numerico/NumberPathGenerator.gd")
 const Scoring := preload("res://games/caminho_numerico/NumberPathScoring.gd")
+const Table := preload("res://games/caminho_numerico/NumberPathTable.gd")
+const Craft := preload("res://games/jogo_da_velha/TicTacToeBoardVisual.gd")
 const Model := preload("res://games/caminho_numerico/NumberPathModel.gd")
 
 @onready var game_shell: GameShell = $GameShell
 @onready var num_board: NumberPathBoard = $UI/VBoxContainer/CenterContainer/NumberPathBoard
+@onready var table: Table = $Table
 @onready var status_lbl: Label = game_shell.status_label
 @onready var substatus_lbl: Label = game_shell.level_label
 @onready var btn_restart_node: Button = game_shell.btn_restart
@@ -25,6 +28,10 @@ var current_puzzle: Dictionary = {}
 var is_transitioning: bool = false
 var _feedback := ""
 
+## Alto e pé da tela que a prancha não pode usar, em pixels.
+var _bands := Vector2.ZERO
+var _salon := 0.0
+
 # Temporizador decrescente e contagem de tempo
 var time_limit: float = 0.0
 var time_elapsed: float = 0.0
@@ -33,6 +40,7 @@ var is_timer_running: bool = false
 
 
 func _ready() -> void:
+	env_3d = $TabletopEnvironment3D
 	status_label = status_lbl
 	btn_restart = btn_restart_node
 	set_process(true)
@@ -42,25 +50,114 @@ func _ready() -> void:
 		btn_hint_node.reparent(btn_restart_node.get_parent(), false)
 		btn_hint_node.pressed.connect(_on_btn_hint_pressed)
 
+		TableStyle.style_button(btn_hint_node)
+	for line: Label in [status_lbl, substatus_lbl]:
+		line.add_theme_constant_override("outline_size", 0)
+		line.item_rect_changed.connect(_arrange.call_deferred)
+
+	_setup_table()
 	if num_board:
+		num_board.table = table
 		num_board.level_completed.connect(_on_level_completed)
 		num_board.mistake_made.connect(_on_mistake_made)
 		num_board.path_updated.connect(_on_path_updated)
 
-	for band in [status_lbl, btn_restart_node.get_parent(), self]:
-		band.item_rect_changed.connect(_fit_board)
-	_fit_board()
 	_start_new_game()
 	begin_match()
 
 
-func _fit_board() -> void:
-	var top := status_lbl.get_global_rect().end.y - global_position.y
-	var bottom: float = btn_restart_node.get_parent().global_position.y - global_position.y
-	var side := maxf(0.0, minf(size.x - 16.0, bottom - top))
-	num_board.custom_minimum_size = Vector2.ONE * side
-	$UI/VBoxContainer.offset_top = top
-	$UI/VBoxContainer.offset_bottom = bottom - size.y
+func _setup_table() -> void:
+	var theme_3d := GameTheme3D.new()
+	theme_3d.room_felt = TableRoom.FELT_TEAL
+	theme_3d.key_color = Color(1.0, 0.94, 0.84)
+	theme_3d.key_energy = 1.2
+	theme_3d.key_angle_deg = Vector2(-48.0, -142.0)
+	theme_3d.fill_energy = 0.18
+	theme_3d.rim_energy = 0.35
+	theme_3d.ambient_energy = 0.55
+	theme_3d.camera_tilt = 62.0
+	env_3d.apply_theme(theme_3d)
+	env_3d.rim_light.light_specular = 0.15
+	fit_table(Table.span(3, 3), Vector3.ZERO, 80.0)
+	env_3d.world_env.environment.sky = Craft.studio_sky()
+
+
+func _layout_mobile_bands() -> void:
+	super._layout_mobile_bands()
+	_arrange()
+
+
+## Salão em cima, a prancha na largura da tela e a placa embaixo dela. Sem
+## altura para isso, a placa sobe; com a tela deitada, vira coluna à esquerda.
+func _arrange() -> void:
+	if mobile_hud_metrics == null or not is_node_ready():
+		return
+	var area := mobile_hud_metrics.content_rect
+	var foot := mobile_hud_metrics.bottom_rect
+	var plate := $GameShell/VBoxContainer as Control
+	var rail := $GameShell/ActionRail as Control
+	var tall := plate.get_combined_minimum_size().y + 14.0
+	var extent := Table.span(int(current_puzzle.get("width", 3)), int(current_puzzle.get("height", 3)))
+	var top := area.position.y
+	var bottom := foot.position.y
+	if size.x > size.y * 1.15:
+		_salon = area.size.y * 0.17
+		top += _salon * 0.5
+		bottom = foot.end.y
+		var side := (area.size.x - (bottom - top) * extent.x / extent.y) * 0.5 - 28.0
+		plate.size.x = side
+		plate.position = Vector2(area.position.x + 14.0, area.get_center().y - tall * 0.5)
+		rail.size.x = side
+		rail.position = Vector2(area.end.x - 14.0 - side, area.get_center().y - rail.size.y * 0.5)
+	else:
+		var spare := area.size.y - tall - 26.0 - area.size.x * 0.97 * extent.y / extent.x
+		if spare >= 90.0:
+			# A placa pousa acima da borda estofada da mesa.
+			var rail_gap := minf(38.0, spare * 0.2)
+			_salon = minf(spare - rail_gap, area.size.y * 0.30)
+			top += _salon * 0.9 + 6.0
+			bottom = area.end.y - tall - 12.0 - rail_gap
+			plate.position.y = bottom + 13.0
+		else:
+			_salon = tall + 16.0
+			top += tall + 14.0
+			plate.position.y = area.position.y + 13.0
+	var bands := Vector2(top, size.y - bottom)
+	# Reenquadrar mede a HUD, que volta aqui: só quando a faixa muda de fato.
+	if bands.is_equal_approx(_bands):
+		return
+	_bands = bands
+	var field := $UI/VBoxContainer as Control
+	field.offset_top = area.position.y
+	field.offset_bottom = bottom - size.y
+	num_board.custom_minimum_size = Vector2(size.x, maxf(0.0, bottom - area.position.y))
+	_schedule_refit()
+
+
+func measure_hud_bands() -> Vector2:
+	_recompute_mobile_hud_metrics()
+	return _bands if _bands != Vector2.ZERO else super.measure_hud_bands()
+
+
+func _arrange_room() -> void:
+	super._arrange_room()
+	if room != null and mobile_hud_metrics != null and size.x > size.y * 1.15:
+		# Deitada, os botões ficam do lado e a mesa desce até o fim da tela.
+		var area := mobile_hud_metrics.content_rect
+		area.end.y = size.y
+		room.arrange(area)
+	if room != null and mobile_hud_metrics != null and room._picture.size.y > 0.0:
+		room.room_share = clampf(_salon / room._picture.size.y, 0.10, 0.32)
+
+
+## O cartão de resultado espera a vitória percorrer o caminho.
+func _apresentar_resultado(message: String, player_won: bool, draw: bool, dupla := false) -> void:
+	if player_won and is_inside_tree() and not Quality3D.reduced_motion():
+		var round_id := _round_serial
+		await get_tree().create_timer(Table.VICTORY).timeout
+		if not is_inside_tree() or not _same_round(round_id):
+			return
+	super._apresentar_resultado(message, player_won, draw, dupla)
 
 
 func _exit_tree() -> void:
@@ -112,6 +209,8 @@ func _start_new_game() -> void:
 		num_board.mouse_filter = Control.MOUSE_FILTER_STOP
 		num_board.setup_puzzle(pw, ph, current_puzzle)
 		_connect_board_model_signals()
+		fit_table(Table.span(pw, ph), Vector3.ZERO, 80.0)
+		_arrange()
 
 	if game_shell:
 		game_shell.hide_restart()
@@ -247,7 +346,6 @@ func _on_btn_hint_pressed() -> void:
 			var path := num_board.model.player_path
 			if path.size() > 1:
 				num_board.return_cell = path[-2]
-				num_board.queue_redraw()
 				_feedback = tr("NUMBER_PATH_RETURN")
 				_update_header()
 

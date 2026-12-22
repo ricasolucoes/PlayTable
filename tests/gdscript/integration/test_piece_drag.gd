@@ -349,7 +349,7 @@ func test_carta_colorida_arrasta_no_descarte() -> void:
 	game._update_ui()
 	await wait_process_frames(3)
 	var from: Vector2 = game.player_cards_container.get_child(0).get_global_rect().get_center()
-	var to := vp.get_camera_3d().unproject_position(game._color_marker.global_position)
+	var to: Vector2 = game.vista.area_do_descarte().get_center()
 	Pointer.drag(vp, from, to, 1)
 	assert_eq(game.discard_pile.peek(), card)
 

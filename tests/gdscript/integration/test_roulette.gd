@@ -289,6 +289,58 @@ func test_wheel_matches_business_rules_and_every_landing() -> void:
 		assert_almost_eq(_game.wheel._ball, Wheel.ORDER.find(pocket) * Wheel.STEP, 0.0001, pocket)
 
 
+func test_fichas_recolhidas_seguem_a_tabela_de_pagamento() -> void:
+	var pockets := {36: 1, 18: 2, 12: 3, 9: 4, 7: 5, 6: 6, 3: 12, 2: 18}
+	var options := WalletService.bet_options()
+	for id: String in options:
+		var covered := Wheel.ORDER.filter(func(pocket: String) -> bool: return _game.table.covers(id, pocket))
+		assert_eq(covered.size(), pockets[int(options[id])], id)
+	assert_true(_game.table.covers("column3", "36"))
+	assert_true(_game.table.covers("dozen1", "12"))
+	assert_false(_game.table.covers("even", "00"))
+	assert_false(_game.table.covers("0-1", "00"))
+
+
+func test_bola_chega_sem_saltos_na_casa_sorteada() -> void:
+	for pocket in Wheel.ORDER:
+		_game.wheel.render_time(16990, "", true)
+		var angle: float = _game.wheel._ball
+		var radius: float = _game.wheel._radius
+		for ms in range(17000, 20010, 10):
+			_game.wheel.render_time(ms, pocket, true)
+			var moved := absf(angle_difference(angle, _game.wheel._ball))
+			if moved > 0.12 or absf(radius - _game.wheel._radius) > 0.03:
+				fail_test("%s salta em %d ms" % [pocket, ms])
+				return
+			angle = _game.wheel._ball
+			radius = _game.wheel._radius
+	pass_test("bola contínua nas 38 casas")
+
+
+func test_animacao_recolhe_fichas_sem_mexer_na_carteira() -> void:
+	WalletService.set_preference("reduced_motion", false)
+	WalletService.set_preference("animations", true)
+	_game.set_process(false)
+	_game._refresh()
+	_game.place("red")
+	_game.place("17")
+	assert_eq(_game.bets, {"red": 1, "17": 1})
+	_game._tick(17000)
+	var balance := WalletService.balance()
+	_game._tick(20000)
+	_game._tick(20950)
+	assert_true(_game._collected)
+	await wait_seconds(1.2)
+	assert_eq(_game.table._shown("red"), 0)
+	assert_eq(_game.table._shown("17"), 0)
+	assert_eq(WalletService.balance(), balance)
+	_game._tick(24000)
+	assert_eq(_game.bets, {})
+	_game.place("red")
+	await wait_seconds(0.6)
+	assert_eq(_game.table._shown("red"), 1)
+
+
 func test_rotor_and_ball_move_in_opposite_directions_until_cutoff() -> void:
 	var wheel = _game.wheel
 	wheel.render_time(8000, "", true)

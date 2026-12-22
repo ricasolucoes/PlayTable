@@ -222,3 +222,24 @@ func test_a_escada_cobre_as_duas_pontas_do_numero_de_discos() -> void:
 			"degrau %d cabe nas pontas que as regras aceitam" % nivel)
 		antes = discos
 
+
+
+func test_disco_erguido_mostra_onde_pode_pousar() -> void:
+	var jogo: Node = add_child_autofree(GameScene.instantiate())
+	Rules.execute_move(jogo.pegs, 0, 2)
+	jogo._on_peg_pressed(0)
+	assert_true(jogo._ghosts[1].visible, "pino vazio aceita o disco 2")
+	assert_false(jogo._ghosts[2].visible, "o disco 2 nao cabe sobre o 1")
+	assert_eq(jogo.halos.color_of(2), Tokens3D.COLOR_INVALID)
+	jogo._on_peg_pressed(0)
+	assert_false(jogo._ghosts[1].visible, "pousar apaga as indicacoes")
+
+
+func test_pinos_alcancaveis_por_teclado_e_leitor_de_tela() -> void:
+	var jogo: Node = add_child_autofree(GameScene.instantiate())
+	var pino: Button = jogo.peg_buttons.get_child(0)
+	assert_eq(pino.focus_mode, Control.FOCUS_ALL)
+	assert_eq(pino.mouse_filter, Control.MOUSE_FILTER_IGNORE, "o dedo vai para a mesa")
+	assert_ne(pino.accessibility_name, "")
+	pino.pressed.emit()
+	assert_eq(jogo.selected_peg, 0)

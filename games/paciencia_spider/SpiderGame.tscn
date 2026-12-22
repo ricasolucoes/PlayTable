@@ -43,27 +43,27 @@ theme_override_constants/separation = 10
 
 [node name="Controls" type="HBoxContainer" parent="UI/VBoxContainer"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 14
 
 [node name="ModeOption" type="OptionButton" parent="UI/VBoxContainer/Controls"]
-custom_minimum_size = Vector2(150, 88)
+custom_minimum_size = Vector2(168, 88)
 layout_mode = 2
 theme_override_font_sizes/font_size = 26
 
 [node name="BtnDaily" type="Button" parent="UI/VBoxContainer/Controls"]
-custom_minimum_size = Vector2(0, 88.0)
+custom_minimum_size = Vector2(230, 88)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 26
 text = "SPIDER_DAILY"
 
 [node name="BtnUndo" type="Button" parent="UI/VBoxContainer/Controls"]
-custom_minimum_size = Vector2(88.0, 88.0)
+custom_minimum_size = Vector2(96, 88)
 layout_mode = 2
 text = "SPIDER_UNDO_BUTTON"
 
 [node name="BtnHint" type="Button" parent="UI/VBoxContainer/Controls"]
-custom_minimum_size = Vector2(88.0, 88.0)
+custom_minimum_size = Vector2(96, 88)
 layout_mode = 2
 text = "SPIDER_HINT_BUTTON"
 
@@ -76,15 +76,6 @@ custom_minimum_size = Vector2(140.0, 88.0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 26
 text = "SPIDER_STOCK"
-
-[node name="Progress" type="Label" parent="UI/VBoxContainer/StockRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.92, 0.79, 0.42, 1)
-theme_override_font_sizes/font_size = 26
-vertical_alignment = 1
-clip_text = true
-text_overrun_behavior = 3
 
 [node name="Tableau" type="GridContainer" parent="UI"]
 layout_mode = 1

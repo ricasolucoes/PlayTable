@@ -1,48 +1,22 @@
-//! Partidas locais por pontos. A interface recebe só as cartas visíveis.
-use super::shuffle;
+//! Truco, Fodinha e Sete e Meio, por pontos. Cada pessoa recebe só as cartas
+//! que pode ver.
+use super::{Crew, Match, shuffle, verdict};
 use serde_json::{Value, json};
 
 mod forecast;
 mod seven;
 mod truco;
 
-pub struct Tricks(Game);
-
-enum Game {
-    Truco(truco::Truco),
-    Forecast(forecast::Forecast),
-    Seven(seven::Seven),
-}
-
-impl Tricks {
-    pub fn new(game: &str) -> Self {
-        Self(match game {
-            "truco_paulista" => Game::Truco(truco::Truco::new(false)),
-            "truco_mineiro" => Game::Truco(truco::Truco::new(true)),
-            "fodinha" => Game::Forecast(forecast::Forecast::new()),
-            "sete_e_meio" => Game::Seven(seven::Seven::new()),
-            _ => unreachable!("modalidade de cartas desconhecida"),
-        })
-    }
-
-    pub fn view(&self) -> Value {
-        match &self.0 {
-            Game::Truco(t) => t.view(),
-            Game::Forecast(f) => f.view(),
-            Game::Seven(s) => s.view(),
-        }
-    }
-
-    pub fn act(&mut self, action: &str) -> bool {
-        match &mut self.0 {
-            Game::Truco(t) => t.act(action),
-            Game::Forecast(f) => f.act(action),
-            Game::Seven(s) => s.act(action),
-        }
+pub(super) fn table(game: &str, crew: Crew) -> Box<dyn Match> {
+    match game {
+        "truco_paulista" => Box::new(truco::Truco::new(false, crew)),
+        "truco_mineiro" => Box::new(truco::Truco::new(true, crew)),
+        "fodinha" => Box::new(forecast::Forecast::new(crew)),
+        "sete_e_meio" => Box::new(seven::Seven::new(crew)),
+        _ => unreachable!("modalidade de cartas desconhecida"),
     }
 }
 
-const NAMES: [&str; 4] = ["Você", "Bia", "Caio", "Duda"];
 const RANKS: [u8; 10] = [4, 5, 6, 7, 12, 11, 13, 1, 2, 3];
 const SUITS: [char; 4] = ['♦', '♠', '♥', '♣'];
 
@@ -144,6 +118,7 @@ impl Table {
         }
     }
 
+    /// De quem é a vez de jogar carta.
     fn actor(&self) -> usize {
         (self.leader + self.plays.len()) % 4
     }
@@ -177,7 +152,7 @@ impl Table {
         }
     }
 
-    fn rows(&self) -> Vec<Value> {
+    fn rows(&self, crew: &Crew, me: usize) -> Vec<Value> {
         // A mesa vazia mostra a referência pública da variante. Depois
         // da saída, o lembrete textual deixa espaço para as cartas jogadas.
         let mut reference = Vec::new();
@@ -196,10 +171,10 @@ impl Table {
             None => "Manilhas  ·  4♣  7♥  A♠  7♦".into(),
         };
         let title = if self.plays.is_empty() {
-            format!("{} abre a vaza", NAMES[self.leader])
+            format!("{} abre a vaza", crew.name(self.leader, me))
         } else {
             (0..self.plays.len())
-                .map(|i| NAMES[(self.leader + i) % 4])
+                .map(|i| crew.name((self.leader + i) % 4, me))
                 .collect::<Vec<_>>()
                 .join(" → ")
         };

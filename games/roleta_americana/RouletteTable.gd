@@ -6,7 +6,8 @@ signal bet_moved(from: String, to: String)
 
 const Wheel := preload("res://games/roleta_americana/RouletteWheel.gd")
 const FELT := Color("#075C39")
-const LINE := Color("#D7E0D1")
+const LINE := Color("#f1e6c4")
+const LAYERS := 5
 const OUTSIDE := ["low", "even", "red", "black", "odd", "high"]
 const ZERO_EDGES := {
 	"0-00": Vector2(-0.43, 1.5), "00-3": Vector2(0, 0.5),
@@ -37,6 +38,9 @@ var _point := Vector2.ZERO
 var _keyboard := ""
 var _colors := true
 var locked := false
+## Fichas ainda no ar, por posição, e posições que a banca já acertou.
+var _airborne := {}
+var _settled := {}
 
 
 func _ready() -> void:
@@ -55,6 +59,8 @@ func _ready() -> void:
 func set_state(bets: Dictionary, winner: String, busy: bool) -> void:
 	_bets = bets
 	_winner = winner
+	if winner.is_empty():
+		_settled.clear()
 	_colors = WalletService.show_colors()
 	locked = busy
 	if busy:
@@ -95,6 +101,42 @@ func bet_position(id: String) -> Vector2:
 	if _cells.has(id):
 		return (_cells[id] as Rect2).get_center()
 	return _edges.get(id, Vector2.ZERO)
+
+
+func hold(id: String, amount: int) -> void:
+	_airborne[id] = _airborne.get(id, 0) + amount
+	queue_redraw()
+
+
+func release(id: String, amount: int) -> void:
+	_airborne[id] = maxi(0, _airborne.get(id, 0) - amount)
+	queue_redraw()
+
+
+func settle(id: String) -> void:
+	_settled[id] = true
+	queue_redraw()
+
+
+func chip_radius() -> float:
+	return minf(_unit.x, _unit.y) * 0.36
+
+
+static func covers(id: String, pocket: String) -> bool:
+	if id.left(1).is_valid_int():
+		return pocket in id.split("-")
+	if pocket in ["0", "00"]:
+		return false
+	var n := int(pocket)
+	match id:
+		"red", "black": return Wheel.color_key(pocket) == id
+		"odd": return n % 2 == 1
+		"even": return n % 2 == 0
+		"low": return n <= 18
+		"high": return n > 18
+	if id.begins_with("dozen"):
+		return ceili(n / 12.0) == int(id.right(1))
+	return posmod(n - 1, 3) + 1 == int(id.right(1))
 
 
 func _chip_center(id: String) -> Vector2:
@@ -267,40 +309,40 @@ static func position_label(id: String) -> String:
 func _draw() -> void:
 	if _unit.x < 1.0 or _unit.y < 1.0:
 		return
-	var base := StyleBoxFlat.new()
-	base.bg_color = FELT
-	base.set_corner_radius_all(16)
-	draw_style_box(base, Rect2(Vector2.ZERO, size))
 	var hovered := _down if _down and not _moving else _hover
+	var thick := maxf(2.0, _unit.x * 0.045)
 	for id: String in _cells:
 		var rect: Rect2 = _cells[id]
-		var color := Wheel.color_of(id) if id.is_valid_int() else FELT
-		draw_rect(rect, color)
-		draw_rect(rect, LINE, false, 2.0)
+		var named := id in ["red", "black"]
+		if id.is_valid_int() or (named and _colors):
+			var tone := Wheel.color_of(id) if id.is_valid_int() else (Wheel.RED if id == "red" else Wheel.BLACK)
+			draw_rect(rect, tone.darkened(0.10))
+			# Tinta no pano: a borda de cima pega a luz do salão.
+			draw_rect(Rect2(rect.position, Vector2(rect.size.x, rect.size.y * 0.5)), Color(1, 1, 1, 0.035))
+		else:
+			draw_rect(rect, Color(0.0, 0.10, 0.06, 0.34))
 		var label := id
 		if id.begins_with("column"):
 			label = "2:1"
 		elif not id.is_valid_int():
 			label = description(id)
 		var center := rect.get_center()
-		if _bets.has(id):
-			center.y -= rect.size.y * 0.228
-		if id in ["red", "black"] and not (_colors and _bets.has(id)):
+		var covered := _shown(id) > 0
+		if covered:
+			center.y -= rect.size.y * 0.25
+		if named and not _colors:
 			var half := minf(rect.size.x, rect.size.y) * 0.21
-			var diamond := center
-			if _colors:
-				diamond.y -= rect.size.y * 0.14
-				center.y += rect.size.y * 0.21
-				half *= 0.72
-			draw_colored_polygon(PackedVector2Array([diamond + Vector2.UP * half,
-				diamond + Vector2.RIGHT * half, diamond + Vector2.DOWN * half,
-				diamond + Vector2.LEFT * half]), Color("#ff504d") if id == "red" else Color("#0e0e0e"))
-			if not _colors:
-				continue
-		var font_size := minf(rect.size.y * (0.34 if _bets.has(id) else 0.46), _unit.x * 0.64)
+			draw_colored_polygon(PackedVector2Array([center + Vector2.UP * half,
+				center + Vector2.RIGHT * half, center + Vector2.DOWN * half,
+				center + Vector2.LEFT * half]), Color("#ff504d") if id == "red" else Color("#0e0e0e"))
+			continue
+		var font_size := minf(rect.size.y * (0.38 if covered else 0.54), _unit.x * 0.70)
 		if not id.is_valid_int():
-			font_size = minf(font_size, rect.size.y * 0.35)
-		_centered_text(self, label, center, font_size, rect.size.x * 0.94, Wheel.IVORY)
+			font_size = minf(font_size, rect.size.y * (0.36 if covered else 0.44))
+		_centered_text(self, label, center, font_size, rect.size.x * 0.96, Wheel.IVORY)
+	# As linhas vêm depois das casas para que nenhuma casa cubra a vizinha.
+	for id: String in _cells:
+		draw_rect(_cells[id], LINE, false, thick)
 	for id: String in [_winner, hovered, _keyboard]:
 		if id == "":
 			continue
@@ -312,12 +354,35 @@ func _draw() -> void:
 		if _edges.has(id):
 			draw_circle(bet_position(id), _unit.x * 0.14, tint)
 	for id: String in _bets:
-		var pos := _chip_center(id)
-		var radius := _chip_radius(id)
-		var value: int = _bets[id]
-		if _moving and id == _down:
-			pos = _point
-		draw_chip(self, pos, radius, CHIP_COLORS.get(value, Wheel.BLACK), str(value), true)
+		var value := _shown(id)
+		if value > 0:
+			var radius := _chip_radius(id) * (1.32 if _cells.has(id) else 1.75)
+			_draw_pile(_point if _moving and id == _down else _chip_center(id), radius, value)
+
+
+func _shown(id: String) -> int:
+	return 0 if _settled.has(id) else _bets.get(id, 0) - _airborne.get(id, 0)
+
+
+## Pilha com as fichas que somam a aposta; a de cima traz o total.
+func _draw_pile(center: Vector2, radius: float, value: int) -> void:
+	var colors: Array[Color] = []
+	var rest := value
+	var values := CHIP_COLORS.keys()
+	values.reverse()
+	for amount: int in values:
+		while rest >= amount and colors.size() < LAYERS:
+			colors.append(CHIP_COLORS[amount])
+			rest -= amount
+	var step := radius * 0.17
+	draw_circle(center + Vector2(radius * 0.10, radius * 0.20), radius * 1.05, Color(0, 0, 0, 0.42), true, -1, true)
+	for i in colors.size():
+		var at := center - Vector2(0, i * step)
+		draw_circle(at + Vector2(0, step * 0.8), radius * 0.95, colors[i].darkened(0.55), true, -1, true)
+		draw_chip(self, at, radius, colors[i], "", false)
+	# Total maior que o da ficha avulsa: no pano ela tem metade do tamanho.
+	_centered_text(self, str(value), center - Vector2(0, (colors.size() - 1) * step),
+		radius * 1.12, radius * 1.22, colors.back().darkened(0.30))
 
 
 static func draw_chip(canvas: Control, center: Vector2, radius: float, color: Color,

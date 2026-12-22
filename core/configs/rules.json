@@ -297,19 +297,25 @@
       "goal": "RULES_POKER_GOAL",
       "sections": [
         {
-          "title": "RULES_POKER_S1",
-          "items": [
-            "RULES_POKER_S1_1",
-            "RULES_POKER_S1_2",
-            "RULES_POKER_S1_3"
-          ]
-        },
-        {
           "title": "HE_TITLE",
           "items": ["HE_RULES_START", "HE_RULES_BOARD", "HE_RULES_ACTION", "HE_RULES_POT"]
         }
       ],
       "tip": "RULES_POKER_TIP"
+    },
+    "video_poker": {
+      "goal": "RULES_VIDEO_POKER_GOAL",
+      "sections": [
+        {
+          "title": "HE_VIDEO",
+          "items": [
+            "RULES_POKER_S1_1",
+            "RULES_POKER_S1_2",
+            "RULES_POKER_S1_3"
+          ]
+        }
+      ],
+      "tip": "RULES_VIDEO_POKER_TIP"
     },
     "quatro_em_linha": {
       "goal": "RULES_QUATRO_EM_LINHA_GOAL",

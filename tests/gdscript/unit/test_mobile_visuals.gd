@@ -101,13 +101,17 @@ func test_reversi_scene_creates_both_piece_signatures() -> void:
 	assert_true(tem_diferenca, "as duas faces tem assinaturas diferentes")
 
 
-func test_ludo_pawns_have_procedural_fallback() -> void:
+func test_ludo_pawns_differ_by_shape_and_not_only_by_color() -> void:
 	var jogo = add_child_autofree(LudoScene.instantiate())
 	await wait_process_frames(3)
-	assert_eq(jogo.pawns_3d[0].size(), 4)
-	for pawn in jogo.pawns_3d[0]:
-		assert_eq(pawn.art_by_material["plastic_red"], "ludo/peao_vermelho")
-		assert_not_null(pawn.get_visual_material())
+	var shapes := []
+	for color in jogo.pawns_3d:
+		assert_eq(color.size(), 4)
+		for pawn in color:
+			assert_eq(pawn.mesh_instance.mesh, color[0].mesh_instance.mesh)
+			assert_not_null(pawn.get_visual_material())
+		assert_false(color[0].mesh_instance.mesh in shapes, "cada cor tem a sua forma")
+		shapes.append(color[0].mesh_instance.mesh)
 
 
 func test_ludo_has_four_bases_track_finish_and_center() -> void:

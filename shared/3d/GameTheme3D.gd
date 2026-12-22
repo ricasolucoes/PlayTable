@@ -44,6 +44,11 @@ extends Resource
 ## a face da carta achata e para de ler.
 @export_range(20.0, 89.0, 0.5) var camera_max_tilt: float = 74.0
 
+## Tampo da mesa no salão pintado: uma cor de feltro ou, quando preenchida, a
+## madeira de mesmo nome no MaterialFactory3D.
+@export var room_felt: Color = Color(0, 0, 0, 0)
+@export var room_wood: StringName = &""
+
 ## Intensidade do brilho geral. Contido: brilho nao e acabamento.
 @export var glow_strength: float = 0.18
 
@@ -74,6 +79,7 @@ static func casino_green() -> GameTheme3D:
 ## Salao de jogos: nogueira, marfim, luz de abajur.
 static func parlour_walnut() -> GameTheme3D:
 	var t := GameTheme3D.new()
+	t.room_wood = &"wood_walnut"
 	t.surface = &"wood_walnut"
 	t.surface_color = Color(0.20, 0.13, 0.09)
 	t.table_material = &"leather"
@@ -92,6 +98,7 @@ static func parlour_walnut() -> GameTheme3D:
 ## Pedra e cal: mesa clara, luz neutra, para pecas escuras.
 static func stone_gallery() -> GameTheme3D:
 	var t := GameTheme3D.new()
+	t.room_felt = Color("38424f")
 	t.surface = &"marble_white"
 	t.surface_color = Color(0.88, 0.87, 0.84)
 	t.table_material = &"slate"
@@ -110,6 +117,7 @@ static func stone_gallery() -> GameTheme3D:
 ## Areia e ouro: paleta egipcia para Senet.
 static func desert_gold() -> GameTheme3D:
 	var t := GameTheme3D.new()
+	t.room_felt = Color("a9854c")
 	t.surface = &"wood_olive"
 	t.surface_color = Color(0.55, 0.45, 0.26)
 	t.table_material = &"slate"
@@ -128,6 +136,7 @@ static func desert_gold() -> GameTheme3D:
 ## Aco e vidro: paleta fria e tecnica para Batalha Naval e Campo Minado.
 static func steel_blue() -> GameTheme3D:
 	var t := GameTheme3D.new()
+	t.room_felt = Color("173a6b")
 	t.surface = &"slate"
 	t.surface_color = Color(0.16, 0.20, 0.26)
 	t.table_material = &"slate"
@@ -146,6 +155,7 @@ static func steel_blue() -> GameTheme3D:
 ## Madeira clara e cor forte: jogos de familia (Ludo, Quatro em Linha).
 static func bright_playroom() -> GameTheme3D:
 	var t := GameTheme3D.new()
+	t.room_felt = Color("0f5a5e")
 	t.surface = &"wood_maple"
 	t.surface_color = Color(0.82, 0.70, 0.52)
 	t.table_material = &"wood_walnut"

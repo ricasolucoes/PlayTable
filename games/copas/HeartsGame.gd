@@ -165,10 +165,6 @@ func _start_new_game() -> void:
 	_atualizar_placar()
 	shell.timer.reset()
 	shell.timer.start()
-	if sync.waiting_for_deal():
-		table.clear_all()
-		set_status(tr("NET_WAITING_DEAL"))
-		return
 	_nova_mao()
 
 
@@ -666,12 +662,9 @@ func _texto_do_motivo(motivo: String) -> String:
 func _on_net_move(payload: Dictionary) -> void:
 	if sync == null:
 		return
-	var msg := sync.accept(payload)
-	match str(msg.get("t", "")):
-		"deal":
-			_nova_mao()
-		"act":
-			_aplicar(int(msg.get("seat", -1)), msg.get("a", {}))
+	var act := sync.accept(payload)
+	if not act.is_empty():
+		_aplicar(act["seat"], act["a"])
 
 
 # ----------------------------------------------------------------- cadeiras

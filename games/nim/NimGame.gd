@@ -3,23 +3,38 @@ extends BaseGame
 
 ## NimGame: Jogo Matemático de Nim 3D (Normal e Misère Marienbad).
 ##
-## Apresenta tabuleiro nobre em nogueira e mogno, canaletas aveludadas para
-## as pilhas, fichas chanfradas com gemas lapidadas em PBR, animações fluidas
-## de elevação e voo em arco até a cesta de descarte, IA adaptativa com
-## Teorema de Bouton e integração completa com gamificação.
+## Uma bandeja de nogueira com uma fileira de palitos por pilha. Tocar num
+## palito escolhe dele até a ponta; quem retira leva os palitos para o seu lado
+## da mesa. IA adaptativa com o Teorema de Bouton.
 
 const Rules = preload("res://games/nim/NimRules.gd")
 
-const TOKEN_RADIUS: float = 0.30
-const TOKEN_HEIGHT: float = 0.12
-const TOKEN_SPACING: float = 0.58
-const LIFT_Y: float = 0.85
-const DISCARD_POS: Vector3 = Vector3(3.2, 0.15, 0.0)
+const Tray = preload("res://games/nim/NimTray.gd")
+const TableSeat = preload("res://shared/table/TableSeat.gd")
+const TableStyle = preload("res://shared/table/TableStyle.gd")
+const TableGlyph = preload("res://shared/table/TableGlyph.gd")
+
+const RIVALS := [
+	[TableSeat.Persona.LEO, "Léo"], [TableSeat.Persona.CLARA, "Clara"],
+	[TableSeat.Persona.YUMI, "Yumi"], [TableSeat.Persona.RAUL, "Raul"],
+]
 
 # Estado do Jogo
 var preset_name: String = "classic_3"
 var is_misere: bool = true
 var is_vs_ai: bool = true
+
+## O nome que o BaseGame lê para dizer no cartão, quando o outro sai, em que
+## modo a mesa continua.
+var vs_ai: bool:
+	get: return is_vs_ai
+
+## Partida com outro aparelho. Quem abriu a sala é o jogador 1 e começa.
+var em_rede: bool = false
+
+## O número de jogador deste aparelho em rede.
+var _meu_numero: int = 1
+
 ## Degrau de 1 a 10 do DifficultyManager, o mesmo dos outros jogos.
 ##
 ## Antes eram tres botoes -- Facil, Medio, Mestre -- num campo proprio que
@@ -37,10 +52,21 @@ var turn_count: int = 0
 # Estruturas 3D
 var heap_roots: Array[Node3D] = []
 var piece_nodes: Array[Array] = [] # Array de Array[Node3D] para cada pilha
-## A moldura que acende em volta da canaleta escolhida: o mesmo sinal do
-## Board3D e do Mancala, num MultiMesh so. Era um BoxMesh proprio por pilha.
+## A moldura que acende em volta da fileira escolhida.
 var halos: CellHalo3D = null
+var tray: Tray = null
+var seat: TableSeat = null
+
+## Onde os palitos já retirados descansam, um monte para cada lado.
 var discard_tray: Node3D = null
+var _taken: Array[int] = [0, 0]
+
+## Faixa da tela em que a bandeja entra, e altura do salão acima dela.
+var _stage := Rect2()
+var _salon := 0.0
+
+## Fileira sob o dedo enquanto ele desliza, ou -1.
+var _dragging := -1
 
 ## Carimbo da partida corrente. Todo callback agendado por timer guarda o valor
 ## que leu e desiste se ele mudou -- e o que impede a jogada da IA de cair sobre
@@ -54,20 +80,17 @@ var _tweens_pendentes: int = 0
 
 # Referências de Nós UI
 
-@onready var heap_buttons_container: HBoxContainer = $UI/HeapControls/HeapButtons
-@onready var take_controls_container: VBoxContainer = $UI/TakeControls
-@onready var amounts: HBoxContainer = $UI/TakeControls/Amounts
-@onready var btn_take_all: Button = $UI/TakeControls/Commands/BtnTakeAll
-@onready var btn_confirm_move: Button = $UI/TakeControls/Commands/BtnConfirm
-
+@onready var btn_confirm_move: Button = $UI/Actions/BtnConfirm
 @onready var btn_undo: Button = $UI/Actions/BtnUndo
 @onready var btn_hint: Button = $UI/Actions/BtnHint
-@onready var btn_mode_toggle: Button = $UI/Actions/BtnModeToggle
-@onready var btn_rule_toggle: Button = $UI/Actions/BtnRuleToggle
-@onready var preset_buttons_container: HBoxContainer = $UI/Presets/PresetButtons
-@onready var diff_buttons_container: HBoxContainer = $UI/DiffContainer/DiffButtons
+@onready var btn_options: Button = $UI/Actions/Options
+@onready var options: PanelContainer = $UI/Options
+@onready var btn_rule_toggle: Button = $UI/Options/Box/Rules/BtnRuleToggle
+@onready var btn_rule_now: Button = $UI/Options/Box/Rules/BtnRuleNow
+@onready var preset_buttons_container: GridContainer = $UI/Options/Box/PresetButtons
+@onready var diff_buttons_container: GridContainer = $UI/Options/Box/DiffButtons
 @onready var shell: GameShell = $UI/GameShell
-@onready var btn_restart_actions: Button = $UI/Actions/BtnRestart
+@onready var btn_restart_actions: Button = $UI/Options/Box/BtnRestart
 
 
 
@@ -78,21 +101,111 @@ func _ready() -> void:
 	menu_scene_path = BaseGame.MENU_TABULEIRO
 	shell.restart_requested.connect(_on_btn_rematch_pressed)
 	
+	seat = TableSeat.new()
+	seat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$UI.add_child(seat)
+	$UI.move_child(seat, 0)
 	_setup_ui_events()
-	_setup_3d_tabletop()
-	# Sem tema proprio a cena herda o `casino_green`, mesa de carteado, cujo teto de
-	# inclinacao de camera e 56 graus para a face da carta nao achatar. Isto aqui e
-	# tabuleiro: em retrato quem manda e a largura, a camera quer deitar mais para
-	# aproveitar a altura que sobra, e batia nesse teto. Os outros temas herdam os
-	# 74 graus do padrao.
 	env_3d.apply_theme(GameTheme3D.parlour_walnut())
-
-	# A cesta de descarte vai ate x = 3.95 (centro 3.2, raio 0.75): o quadro
-	# tem de cobri-la, senao no iPhone ela sai cortada na borda direita.
-	fit_table(Vector2(8.0, 5.6))
+	use_room(TableRoom.FELT_GREEN)
+	discard_tray = Node3D.new()
+	discard_tray.name = "Taken"
+	$TabletopEnvironment3D/BoardRoot.add_child(discard_tray)
 	_start_new_game()
 
 
+## O adversário no salão, a bandeja na largura da tela, a placa sobre os botões.
+## Deitada, o adversário e a placa viram coluna à esquerda.
+func _layout_mobile_bands() -> void:
+	super._layout_mobile_bands()
+	if mobile_hud_metrics == null or not is_node_ready() or seat == null:
+		return
+	var area := mobile_hud_metrics.content_rect
+	var plate := $UI/GameShell/VBoxContainer as Control
+	plate.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	var plate_height := plate.get_combined_minimum_size().y + 14.0
+	var foot := $UI/Actions as Control
+	var lying := size.x > size.y * 1.15
+	btn_confirm_move.custom_minimum_size.x = 190.0 if lying else 270.0
+	if lying:
+		var column := clampf(area.size.x * 0.42, 540.0, 620.0)
+		foot.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		foot.position.x = area.position.x + 10.0
+		foot.size.x = column - 20.0
+		var tall := clampf(area.size.y - plate_height - 16.0, 160.0, 380.0)
+		seat.size = Vector2(minf(maxf(tall - TableSeat.PLATE * 0.62, 190.0), column - 24.0), tall)
+		seat.position = area.position + Vector2((column - seat.size.x) * 0.5, 4.0)
+		plate.size.x = column - 24.0
+		plate.position = Vector2(area.position.x + 12.0, area.end.y - plate_height + 4.0)
+		_salon = area.size.y * 0.16
+		var top := area.position.y + _salon
+		_stage = Rect2(area.position.x + column, top, area.size.x - column - 12.0, foot.position.y + foot.size.y - top)
+	else:
+		_salon = area.size.y * ((0.27 if size.x < size.y * 0.65 else 0.22) if seat.visible else 0.18)
+		var rim := area.position.y + _salon * 0.9
+		var tall := rim + 30.0 - area.position.y
+		seat.size = Vector2(maxf(tall - TableSeat.PLATE * 0.62, 190.0), tall)
+		seat.position = Vector2(area.get_center().x - seat.size.x * 0.5, area.position.y)
+		plate.position.y = area.end.y - plate_height + 7.0
+		var top := rim + (34.0 if seat.visible else 14.0)
+		_stage = Rect2(area.position.x + 8.0, top, area.size.x - 16.0, plate.position.y - 14.0 - top)
+	preset_buttons_container.columns = 4 if lying else 2
+	diff_buttons_container.columns = 5 if lying else 3
+	for btn: Button in preset_buttons_container.get_children():
+		btn.custom_minimum_size.x = 236.0 if lying else 300.0
+	options.reset_size()
+	options.position = Vector2(area.get_center().x - options.size.x * 0.5,
+		foot.position.y - options.size.y - 12.0)
+
+
+func measure_hud_bands() -> Vector2:
+	_recompute_mobile_hud_metrics()
+	if not _stage.has_area():
+		return super.measure_hud_bands()
+	return Vector2(_stage.position.y, get_viewport_rect().size.y - _stage.end.y)
+
+
+func _apply_fit() -> void:
+	super._apply_fit()
+	if env_3d == null or not _stage.has_area():
+		return
+	# Desloca a lente, não a câmera: ao lado do adversário a bandeja segue de frente.
+	var view := get_viewport_rect().size
+	var camera := env_3d.camera
+	if absf(_stage.get_center().x - view.x * 0.5) < 2.0:
+		camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+		return
+	var lens := 2.0 * camera.near * tan(deg_to_rad(camera.fov) * 0.5)
+	camera.set_frustum(lens, Vector2((view.x * 0.5 - _stage.get_center().x) / view.y * lens, 0.0),
+		camera.near, camera.far)
+
+
+## O tampo desce até o fim da tela, por baixo dos botões.
+func _has_bottom_controls() -> bool:
+	return false
+
+
+func _arrange_room() -> void:
+	super._arrange_room()
+	if room != null and _salon > 0.0:
+		room.room_share = _salon / maxf(
+			get_viewport_rect().size.y - mobile_hud_metrics.content_rect.position.y, 1.0)
+
+
+func _update_seat() -> void:
+	seat.visible = em_rede or is_vs_ai
+	var rival: Array = RIVALS[clampi(floori((ai_level - 1) / 2.5), 0, RIVALS.size() - 1)]
+	seat.persona = rival[0]
+	seat.title = _rival_name()
+	seat.caption = "" if em_rede else tr(DifficultyManager.tier_name(ai_level))
+	seat.winner = false
+	seat.play(TableSeat.Kind.REST)
+
+
+func _rival_name() -> String:
+	if em_rede:
+		return net_opponent_name()
+	return RIVALS[clampi(floori((ai_level - 1) / 2.5), 0, RIVALS.size() - 1)][1]
 
 
 # ---------------------------------------------------------------------------
@@ -100,24 +213,27 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 
 func _setup_ui_events() -> void:
-	$UI/Actions/Options.toggled.connect(_set_options_visible)
+	btn_options.toggled.connect(_set_options_visible)
+	for button: Button in [btn_undo, btn_hint, btn_options, btn_rule_toggle, btn_restart_actions]:
+		TableStyle.style_button(button)
+	TableStyle.style_button(btn_confirm_move, true)
+	TableStyle.style_button(btn_rule_now, true)
+	for button: Button in [btn_rule_now, btn_rule_toggle]:
+		button.add_theme_font_size_override("font_size", 26)
+	TableGlyph.apply(btn_undo, TableGlyph.Kind.UNDO, tr("BTN_UNDO"))
+	TableGlyph.apply(btn_hint, TableGlyph.Kind.HINT, tr("BTN_HINT_ICON"))
+	options.add_theme_stylebox_override("panel", _options_plate())
+	if top_bar != null:
+		top_bar.mode_pressed.connect(_on_top_bar_mode_pressed)
 	btn_confirm_move.pressed.connect(_on_btn_confirm_move_pressed)
 	btn_undo.pressed.connect(_on_btn_undo_pressed)
 	btn_hint.pressed.connect(_on_btn_hint_pressed)
-	btn_mode_toggle.pressed.connect(_on_btn_mode_toggle_pressed)
 	btn_rule_toggle.pressed.connect(_on_btn_rule_toggle_pressed)
 
 	# O botao de reiniciar da barra de acoes nao tinha ligacao nenhuma, nem aqui
 	# nem no .tscn: era um alvo de 88 px que nao fazia nada.
 	btn_restart_actions.pressed.connect(_on_btn_rematch_pressed)
 
-	# Botões de retirada rápida
-	$UI/TakeControls/Commands/Cancel.pressed.connect(_cancel_selection)
-	btn_take_all.pressed.connect(func():
-		if selected_heap >= 0 and selected_heap < heaps.size():
-			_set_take_count(heaps[selected_heap])
-	)
-	
 	# Presets
 	var preset_keys := ["simple_3", "classic_3", "pyramid_4", "wide_5"]
 	var preset_names := ["NIM_PRESET_SIMPLE", "NIM_PRESET_CLASSIC", "NIM_PRESET_PYRAMID", "NIM_PRESET_WIDE"]
@@ -129,8 +245,7 @@ func _setup_ui_events() -> void:
 		# com as do id ("cla" contra "Clássico"), e já errava dois dos quatro
 		# presets em português. Com o nome traduzido erraria em todo idioma.
 		btn.set_meta("preset", p_key)
-		btn.custom_minimum_size = Vector2(100, UIKit.TOQUE_MIN)
-		UIKit.rolavel(btn)
+		btn.custom_minimum_size = Vector2(300, UIKit.TOQUE_MIN)
 		btn.pressed.connect(func(): _on_preset_selected(p_key))
 		preset_buttons_container.add_child(btn)
 		
@@ -139,79 +254,50 @@ func _setup_ui_events() -> void:
 		var d: int = degrau
 		var btn := Button.new()
 		btn.text = tr(DifficultyManager.tier_name(d))
-		btn.custom_minimum_size = Vector2(78, UIKit.TOQUE_MIN)
-		UIKit.rolavel(btn)
+		btn.custom_minimum_size = Vector2(196, UIKit.TOQUE_MIN)
 		btn.pressed.connect(func(): _on_difficulty_selected(d))
 		diff_buttons_container.add_child(btn)
 
 
+func _options_plate() -> StyleBoxFlat:
+	var plate := TableStyle.plate(TableStyle.DARK)
+	plate.set_content_margin_all(14.0)
+	return plate
+
+
 func _set_options_visible(open: bool) -> void:
-	$UI/Presets.visible = open
-	$UI/DiffContainer.visible = open and is_vs_ai
-	_recompute_mobile_hud_metrics()
-	_schedule_refit()
-
-
-func _setup_3d_tabletop() -> void:
-	# Criação da base e bandeja de recolhimento
-	var board_root: Node3D = $TabletopEnvironment3D/BoardRoot
-	for c in board_root.get_children():
-		if c.name == "HeapsParent":
-			continue
-		c.queue_free()
-
-	# Base de madeira nogueira com friso em mogno
-	var board_slab := MeshInstance3D.new()
-	var mesh: ArrayMesh = MeshBuilder3D.board_slab(6.8, 4.4, 0.22)
-	board_slab.mesh = mesh
-	board_slab.position = Vector3(0.0, -0.11, 0.0)
-	board_slab.material_override = MaterialFactory3D.get_wood_walnut()
-	board_root.add_child(board_slab)
-	
-	# Borda exterior em mogno nobre
-	var rim := MeshInstance3D.new()
-	var rim_box := BoxMesh.new()
-	rim_box.size = Vector3(7.1, 0.12, 4.7)
-	rim.mesh = rim_box
-	rim.position = Vector3(0.0, -0.16, 0.0)
-	rim.material_override = MaterialFactory3D.get_wood_mahogany()
-	board_root.add_child(rim)
-	
-	# Cesta de Descarte lateral em latão escovado
-	discard_tray = Node3D.new()
-	discard_tray.name = "DiscardTray"
-	discard_tray.position = DISCARD_POS
-	
-	var tray_mesh := MeshInstance3D.new()
-	var tray_cyl := CylinderMesh.new()
-	tray_cyl.top_radius = 0.75
-	tray_cyl.bottom_radius = 0.65
-	tray_cyl.height = 0.24
-	tray_cyl.radial_segments = 32
-	tray_mesh.mesh = tray_cyl
-	tray_mesh.position = Vector3(0.0, 0.12, 0.0)
-	tray_mesh.material_override = MaterialFactory3D.get_gold()
-	discard_tray.add_child(tray_mesh)
-	
-	var tray_inside := MeshInstance3D.new()
-	var tray_inside_cyl := CylinderMesh.new()
-	tray_inside_cyl.top_radius = 0.68
-	tray_inside_cyl.bottom_radius = 0.60
-	tray_inside_cyl.height = 0.24
-	tray_inside_cyl.radial_segments = 32
-	tray_inside.mesh = tray_inside_cyl
-	tray_inside.position = Vector3(0.0, 0.13, 0.0)
-	tray_inside.material_override = MaterialFactory3D.get_felt_casino(Color(0.32, 0.05, 0.08))
-	discard_tray.add_child(tray_inside)
-	
-	board_root.add_child(discard_tray)
+	options.visible = open
+	diff_buttons_container.visible = is_vs_ai
+	_layout_mobile_bands()
 
 
 func _start_new_game() -> void:
-	$UI/Actions/Options.button_pressed = false
+	btn_options.button_pressed = false
 	game_over = false
 	current_turn = Rules.PLAYER_HUMAN
 	ai_level = DifficultyManager.get_level(game_id)
+	em_rede = net_active()
+	_meu_numero = net_seat() if em_rede else 1
+	if em_rede:
+		# Nesta mesa quem abre e joga perfeito sempre vence: alternam.
+		if NetworkManager.round_number % 2 == 0:
+			current_turn = 3 - current_turn
+		# Pilhas e regra fixas: os dois aparelhos abrem a mesma mesa sem combinar.
+		preset_name = "classic_3"
+		is_misere = true
+	for button: Button in [btn_undo, btn_hint, btn_rule_toggle, btn_options]:
+		button.visible = not em_rede
+	if top_bar != null:
+		if em_rede:
+			top_bar.esconder_modo()
+		else:
+			top_bar.oferecer_modo(is_vs_ai)
+	shell.set_level(tr("NIM_RULE_SHORT_MISERE" if is_misere else "NIM_RULE_SHORT_NORMAL"))
+	btn_rule_now.text = tr("NIM_RULE_SHORT_MISERE" if is_misere else "NIM_RULE_SHORT_NORMAL")
+	btn_rule_toggle.text = tr("NIM_RULE_SHORT_NORMAL" if is_misere else "NIM_RULE_SHORT_MISERE")
+	btn_rule_now.get_parent().move_child(btn_rule_now, 0 if is_misere else 1)
+	btn_options.text = tr("NIM_MODE_MISERE" if is_misere else "NIM_MODE_NORMAL")
+	_update_seat()
 	heaps = Rules.create_heaps(preset_name)
 	move_history.clear()
 	turn_count = 0
@@ -233,17 +319,11 @@ func _start_new_game() -> void:
 		btn_restart.hide()
 	
 	_build_3d_heaps_and_tokens()
-	_rebuild_heap_ui_buttons()
+	_update_confirm()
 	_update_hud_stats()
 	_highlight_active_settings_buttons()
-	
-	if not is_vs_ai:
-		_show_turn()
-	elif is_misere:
-		set_status(tr("NIM_TURN_MISERE"))
-	else:
-		set_status(tr("NIM_TURN_NORMAL"))
-		
+	_show_turn()
+
 	var bus := _get_event_bus()
 	if bus:
 		bus.emit_game_started("nim")
@@ -256,184 +336,146 @@ func _start_new_game() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_3d_heaps_and_tokens() -> void:
-	for discarded in discard_tray.get_children():
-		if discarded is Node3D and discarded.name.begins_with("Piece_"):
-			discarded.queue_free()
-	var heaps_parent: Node3D = $TabletopEnvironment3D/BoardRoot/HeapsParent
-	if heaps_parent and heaps_parent.is_queued_for_deletion():
-		heaps_parent.name = "HeapsParent_morto"
-		heaps_parent = null
-	if not heaps_parent:
-		heaps_parent = Node3D.new()
-		heaps_parent.name = "HeapsParent"
-		$TabletopEnvironment3D/BoardRoot.add_child(heaps_parent)
-		
-	for c in heaps_parent.get_children():
-		c.queue_free()
-		
-	heap_roots.clear()
+	for stick in discard_tray.get_children():
+		stick.queue_free()
+	if tray != null:
+		tray.name = "HeapsParent_morto"
+		tray.queue_free()
+	tray = Tray.new()
+	tray.name = "HeapsParent"
+	tray.build(Rules.create_heaps(preset_name))
+	$TabletopEnvironment3D/BoardRoot.add_child(tray)
+	heap_roots = tray.rows
 	piece_nodes.clear()
-	
-	var num_heaps: int = heaps.size()
-	var maior_canaleta: float = 0.0
-	var total_span_x: float = float(num_heaps - 1) * 1.35
-	var start_x: float = -total_span_x * 0.5 - 0.35 # leve deslocamento para a esquerda da cesta
-	
-	for h in range(num_heaps):
-		var h_count: int = heaps[h]
-		var heap_node := Node3D.new()
-		heap_node.name = "Heap_%d" % h
-		var heap_x: float = start_x + float(h) * 1.35
-		heap_node.position = Vector3(heap_x, 0.0, 0.0)
-		heaps_parent.add_child(heap_node)
-		heap_roots.append(heap_node)
-		
-		# Canaleta aveludada esculpida na mesa
-		var channel := MeshInstance3D.new()
-		var max_pieces: int = maxi(h_count, 7)
-		var channel_length: float = float(max_pieces) * TOKEN_SPACING + 0.4
-		var channel_box := BoxMesh.new()
-		channel_box.size = Vector3(0.72, 0.015, channel_length)
-		channel.mesh = channel_box
-		channel.position = Vector3(0.0, 0.008, 0.0)
-		channel.material_override = MaterialFactory3D.get_felt_casino(Color(0.32, 0.05, 0.08))
-		heap_node.add_child(channel)
-		maior_canaleta = maxf(maior_canaleta, channel_length)
-		
-		# Cria as peças 3D da pilha
-		var current_heap_pieces: Array[Node3D] = []
-		for p in range(h_count):
-			var piece := _create_piece_node(h, p, h_count)
-			var z_pos := _get_piece_z_pos(p, h_count)
-			piece.position = Vector3(0.0, TOKEN_HEIGHT * 0.5, z_pos)
-			heap_node.add_child(piece)
-			current_heap_pieces.append(piece)
-			
-		piece_nodes.append(current_heap_pieces)
+	for h in heaps.size():
+		var pieces: Array[Node3D] = []
+		for i in heaps[h]:
+			var stick := Tray.make_stick(tray.stick_length)
+			stick.name = "Piece_%d_%d" % [h, i]
+			heap_roots[h].add_child(stick)
+			stick.position = tray.slot(i)
+			pieces.append(stick)
+		piece_nodes.append(pieces)
 
-	# A moldura de selecao de cada canaleta. Todas do tamanho da maior: os
-	# presets nao passam de sete pecas, e a canaleta ja nasce com esse minimo.
+	# Depois de desfazer, os palitos das jogadas que ficaram continuam nos montes.
+	_taken.assign([0, 0])
+	for move in move_history:
+		for i in int(move["take"]):
+			var stick := Tray.make_stick(tray.stick_length)
+			discard_tray.add_child(stick)
+			stick.transform = _next_rest(move["player"])
+
 	halos = CellHalo3D.new()
-	heaps_parent.add_child(halos)
-	halos.setup_frames(num_heaps, Vector2(0.80, maior_canaleta + 0.1))
-	var alvos: Array = []
-	for h in range(num_heaps):
-		alvos.append(Vector3(heap_roots[h].position.x, 0.0, 0.0))
-	halos.set_targets(alvos)
+	tray.add_child(halos)
+	halos.setup_frames(heaps.size(), tray.row_size)
+	halos.set_targets(heap_roots.map(func(row: Node3D) -> Vector3: return row.position))
+	fit_table(tray.footprint(), Vector3.ZERO, 80.0)
 
 
-func _create_piece_node(heap_idx: int, piece_idx: int, _total_in_heap: int) -> Node3D:
-	var piece_root := Node3D.new()
-	piece_root.name = "Piece_%d_%d" % [heap_idx, piece_idx]
-	
-	# Malha chanfrada de disco de moeda / gema
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.mesh = MeshBuilder3D.disc_token(TOKEN_RADIUS, TOKEN_HEIGHT)
-	mesh_inst.material_override = _get_heap_material(heap_idx)
-	piece_root.add_child(mesh_inst)
-	
-	# Anel dourado externo
-	var rim := MeshInstance3D.new()
-	var rim_cyl := CylinderMesh.new()
-	rim_cyl.top_radius = TOKEN_RADIUS * 0.95
-	rim_cyl.bottom_radius = TOKEN_RADIUS * 0.95
-	rim_cyl.height = TOKEN_HEIGHT + 0.005
-	rim_cyl.radial_segments = 24
-	rim.mesh = rim_cyl
-	rim.material_override = MaterialFactory3D.get_gold()
-	piece_root.add_child(rim)
-	
-	# Sombra de contato
-	var shadow := MeshInstance3D.new()
-	var shadow_plane := PlaneMesh.new()
-	shadow_plane.size = Vector2(TOKEN_RADIUS * 2.2, TOKEN_RADIUS * 2.2)
-	shadow.mesh = shadow_plane
-	shadow.position = Vector3(0.0, -TOKEN_HEIGHT * 0.48, 0.0)
-	shadow.material_override = MaterialFactory3D.get_contact_shadow()
-	piece_root.add_child(shadow)
-	
-	return piece_root
-
-
-func _get_piece_z_pos(p_idx: int, total_in_heap: int) -> float:
-	var start_z: float = -float(total_in_heap - 1) * TOKEN_SPACING * 0.5
-	return start_z + float(p_idx) * TOKEN_SPACING
-
-
-func _get_heap_material(heap_idx: int) -> StandardMaterial3D:
-	match heap_idx % 5:
-		0: return MaterialFactory3D.get_gemstone(Color(0.92, 0.18, 0.24)) # Rubi Carmesim
-		1: return MaterialFactory3D.get_gemstone(Color(0.15, 0.85, 0.40)) # Esmeralda Nobre
-		2: return MaterialFactory3D.get_gemstone(Color(0.18, 0.45, 0.96)) # Safira Azul
-		3: return MaterialFactory3D.get_gemstone(Color(0.98, 0.65, 0.12)) # Âmbar Dourado
-		4: return MaterialFactory3D.get_gemstone(Color(0.75, 0.25, 0.95)) # Ametista Imperial
-		_: return MaterialFactory3D.get_gold()
+## O próximo lugar no monte de quem retirou: o meu deste lado, o do outro lá.
+func _next_rest(player: int) -> Transform3D:
+	var mine := player == (_meu_numero if em_rede else 1)
+	var side := 0 if mine else 1
+	_taken[side] += 1
+	return tray.rest(_taken[side] - 1, mine)
 
 
 # ---------------------------------------------------------------------------
 # Interface do Usuário e Seleção de Jogadas
 # ---------------------------------------------------------------------------
 
-func _rebuild_heap_ui_buttons() -> void:
-	for c in heap_buttons_container.get_children():
-		c.queue_free()
-		
-	for h in range(heaps.size()):
-		var heap_idx: int = h
-		var count: int = heaps[h]
-		var btn := Button.new()
-		btn.name = "BtnHeap_%d" % h
-		btn.text = "%c · %d" % [65 + h, count]
-		btn.custom_minimum_size = Vector2(110, UIKit.TOQUE_MIN)
-		btn.disabled = (count <= 0)
-		UIKit.rolavel(btn)
-		btn.pressed.connect(func(): _on_heap_selected(heap_idx))
-		heap_buttons_container.add_child(btn)
-		
-	take_controls_container.visible = (selected_heap != -1)
+func _update_confirm() -> void:
+	btn_confirm_move.disabled = selected_heap < 0 or is_animating or not _vez_daqui()
+	if selected_heap >= 0:
+		btn_confirm_move.text = "%s · %c" % [tr("NIM_CONFIRM_COUNT") % selected_take_count, 65 + selected_heap]
+	else:
+		btn_confirm_move.text = tr("BTN_CONFIRM")
 
 
+## Toque num palito leva dele até a ponta; tocar de novo no primeiro escolhido
+## o devolve. O dedo pode deslizar pela fileira para ajustar a conta.
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		if event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
-			return
-	elif not (event is InputEventScreenTouch and event.pressed):
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	var moving := event is InputEventMouseMotion or event is InputEventScreenDrag
+	if not moving and not event is InputEventScreenTouch \
+			and not (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if moving and _dragging < 0:
+		return
+	if not moving and not event.pressed:
+		_dragging = -1
 		return
 	var camera := get_viewport().get_camera_3d()
-	if not camera:
+	if camera == null or tray == null or is_animating or game_over or not _vez_daqui():
+		_dragging = -1
 		return
-	var hit = Plane(Vector3.UP, TOKEN_HEIGHT).intersects_ray(
+	var hit: Variant = Plane(Vector3.UP, Tray.STICK_RADIUS).intersects_ray(
 		camera.project_ray_origin(event.position), camera.project_ray_normal(event.position))
 	if hit == null:
 		return
+	if moving:
+		_pick(_dragging, tray.nearest(heap_roots[_dragging].to_local(hit).x, heaps[_dragging]), false)
+		return
+	btn_options.button_pressed = false
 	for i in heap_roots.size():
 		var point := heap_roots[i].to_local(hit)
-		if absf(point.x) <= 0.55 and absf(point.z) <= 2.25:
-			_on_heap_selected(i)
+		if tray.row_has(point) and heaps[i] > 0:
+			_dragging = i
+			_pick(i, tray.nearest(point.x, heaps[i]), true)
 			get_viewport().set_input_as_handled()
 			return
+	_cancel_selection()
+
+
+func _pick(heap_idx: int, stick: int, tapped: bool) -> void:
+	var count := heaps[heap_idx] - stick
+	if selected_heap == heap_idx and selected_take_count == count:
+		if not tapped:
+			return
+		count -= 1
+		_dragging = -1
+		if count == 0:
+			_cancel_selection()
+			return
+	if selected_heap != heap_idx:
+		selected_take_count = count
+		_on_heap_selected(heap_idx)
+	else:
+		_set_take_count(count)
 
 
 func _cancel_selection() -> void:
-	if selected_heap < 0 or is_animating or (is_vs_ai and current_turn == Rules.PLAYER_AI):
+	if selected_heap < 0 or is_animating or not _vez_daqui():
 		return
 	_lower_pieces_in_heap(selected_heap)
 	selected_heap = -1
 	selected_take_count = 1
 	_update_heap_halos()
-	take_controls_container.hide()
+	_update_confirm()
 	_show_turn()
 
 
+## Quem joga agora está com este aparelho na mão?
+func _vez_daqui() -> bool:
+	if em_rede:
+		return current_turn == _meu_numero
+	return not (is_vs_ai and current_turn == Rules.PLAYER_AI)
+
+
 func _show_turn() -> void:
-	var rule := tr("NIM_RULE_SHORT_MISERE" if is_misere else "NIM_RULE_SHORT_NORMAL")
-	set_status("%s · %s" % [tr("SEAT_PLAYER_N") % current_turn, rule])
+	var who := tr("SEAT_PLAYER_N") % current_turn
+	if em_rede:
+		who = tr("NET_YOUR_TURN") if _vez_daqui() else tr("NET_THEIR_TURN") % net_opponent_name()
+	elif is_vs_ai:
+		who = tr("NIM_YOUR_TURN") if _vez_daqui() else tr("NET_THEIR_TURN") % _rival_name()
+	set_status(who)
+	seat.active = not _vez_daqui()
+	_update_confirm()
 
 
 func _on_heap_selected(heap_idx: int) -> void:
-	if is_animating or game_over:
-		return
-	if is_vs_ai and current_turn == Rules.PLAYER_AI:
+	if is_animating or game_over or not _vez_daqui():
 		return
 	if heap_idx < 0 or heap_idx >= heaps.size() or heaps[heap_idx] <= 0:
 		return
@@ -444,16 +486,13 @@ func _on_heap_selected(heap_idx: int) -> void:
 	if selected_heap != -1 and selected_heap != heap_idx:
 		_lower_pieces_in_heap(selected_heap)
 		
-	$UI/Actions/Options.button_pressed = false
+	btn_options.button_pressed = false
 	selected_heap = heap_idx
 	var max_available: int = heaps[heap_idx]
 	selected_take_count = clampi(selected_take_count, 1, max_available)
 	
-	_update_take_buttons_state()
 	_lift_selected_pieces()
 	_update_heap_halos()
-	
-	take_controls_container.visible = true
 	_show_turn()
 
 
@@ -463,66 +502,43 @@ func _set_take_count(count: int) -> void:
 	var max_available: int = heaps[selected_heap]
 	selected_take_count = clampi(count, 1, max_available)
 	play_click()
-	_update_take_buttons_state()
+	_update_confirm()
 	_lift_selected_pieces()
-
-
-func _update_take_buttons_state() -> void:
-	if selected_heap == -1 or selected_heap >= heaps.size():
-		take_controls_container.visible = false
-		return
-		
-	var available: int = heaps[selected_heap]
-	# A quantidade na própria ação evita comprimir o botão para fora da mesa.
-	while amounts.get_child_count() < available:
-		var count := amounts.get_child_count() + 1
-		var button := Button.new()
-		button.text = str(count)
-		button.custom_minimum_size = Vector2(88, 88)
-		button.clip_text = true
-		button.toggle_mode = true
-		button.pressed.connect(func(): _set_take_count(count))
-		amounts.add_child(button)
-	for button: Button in amounts.get_children():
-		var count := button.get_index() + 1
-		button.visible = count <= available
-		button.set_pressed_no_signal(count == selected_take_count)
-	btn_confirm_move.text = "%s · %c" % [tr("NIM_CONFIRM_COUNT") % selected_take_count, 65 + selected_heap]
 
 
 func _lift_selected_pieces() -> void:
 	if selected_heap < 0 or selected_heap >= piece_nodes.size():
 		return
-		
 	var pieces: Array = piece_nodes[selected_heap]
-	var total: int = pieces.size()
-	
-	for i in range(total):
-		var piece: Node3D = pieces[i]
-		var is_picked: bool = (i >= total - selected_take_count)
-		var target_y: float = LIFT_Y if is_picked else TOKEN_HEIGHT * 0.5
-		
-		if (AppSettings.reduced_motion() or Quality3D.reduced_motion()):
-			piece.position.y = target_y
-			continue
-		var tw := piece.create_tween().set_parallel(true)
-		tw.tween_property(piece, "position:y", target_y, 0.18)\
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		if is_picked:
-			tw.tween_property(piece, "rotation_degrees:y", piece.rotation_degrees.y + 15.0, 0.18)
+	for i in pieces.size():
+		_raise(pieces[i], tray.slot(i), i >= pieces.size() - selected_take_count)
 
 
 func _lower_pieces_in_heap(heap_idx: int) -> void:
 	if heap_idx < 0 or heap_idx >= piece_nodes.size():
 		return
 	var pieces: Array = piece_nodes[heap_idx]
-	for piece: Node3D in pieces:
-		if (AppSettings.reduced_motion() or Quality3D.reduced_motion()):
-			piece.position.y = TOKEN_HEIGHT * 0.5
-			continue
-		var tw := piece.create_tween()
-		tw.tween_property(piece, "position:y", TOKEN_HEIGHT * 0.5, 0.16)\
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	for i in pieces.size():
+		_raise(pieces[i], tray.slot(i), false)
+
+
+func _raise(stick: Node3D, home: Vector3, up: bool) -> void:
+	var target := home + (Tray.LIFT if up else Vector3.ZERO)
+	_still(stick)
+	Tray.mark(stick, up)
+	if AppSettings.reduced_motion() or Quality3D.reduced_motion():
+		stick.position = target
+		return
+	var tw := stick.create_tween()
+	tw.tween_property(stick, "position", target, 0.18)\
+		.set_trans(Tween.TRANS_BACK if up else Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	stick.set_meta("tween", tw)
+
+
+## Para o movimento em curso: dois tweens na mesma peça disputariam a posição.
+func _still(stick: Node3D) -> void:
+	if stick.has_meta("tween"):
+		(stick.get_meta("tween") as Tween).kill()
 
 
 func _update_heap_halos() -> void:
@@ -540,17 +556,30 @@ func _update_heap_halos() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_btn_confirm_move_pressed() -> void:
-	if is_animating or game_over or selected_heap == -1:
+	if is_animating or game_over or selected_heap == -1 or not _vez_daqui():
 		return
-	if is_vs_ai and current_turn == Rules.PLAYER_AI:
-		return
-		
+
 	if not Rules.is_valid_move(heaps, selected_heap, selected_take_count):
 		_play_error_buzz()
 		return
 		
 	play_click()
+	if em_rede:
+		net_send({"heap": selected_heap, "take": selected_take_count})
 	_execute_move_animated(selected_heap, selected_take_count, current_turn)
+
+
+func _on_net_move(payload: Dictionary) -> void:
+	if not em_rede or game_over or is_animating or _vez_daqui():
+		return
+	var heap: Variant = payload.get("heap")
+	var take: Variant = payload.get("take")
+	if heap is int and take is int and Rules.is_valid_move(heaps, heap, take):
+		_execute_move_animated(heap, take, current_turn)
+
+
+func net_busy() -> bool:
+	return is_animating
 
 
 func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void:
@@ -573,12 +602,14 @@ func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void
 		if not pieces_array.is_empty():
 			moving_pieces.append(pieces_array.pop_back())
 			
-	take_controls_container.visible = false
 	selected_heap = -1
 	_update_heap_halos()
 	_update_hud_stats()
+	_update_confirm()
+	if player != (_meu_numero if em_rede else 1):
+		seat.play(TableSeat.Kind.BET)
 	
-	# Animação em arco para a cesta de descarte
+	# Cada palito vai em arco para o monte de quem jogou
 	var total_tweens: int = moving_pieces.size()
 	_tweens_pendentes = total_tweens
 	var geracao := _geracao
@@ -594,25 +625,22 @@ func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void
 	var reduced := (AppSettings.reduced_motion() or Quality3D.reduced_motion())
 	for idx in range(total_tweens):
 		var piece: Node3D = moving_pieces[idx]
-		# Reparenta temporariamente para o BoardRoot para movimentação global
+		_still(piece)
+		Tray.mark(piece, false)
 		piece.reparent(discard_tray)
-		var dest_offset := Vector3(randf_range(-0.35, 0.35), float(idx) * 0.04, randf_range(-0.35, 0.35))
-		var final_dest := dest_offset
+		var rest := _next_rest(player)
 		if reduced:
-			piece.position = final_dest
+			piece.transform = rest
 			continue
-		var mid_point := (piece.position + final_dest) * 0.5 + Vector3(0.0, 1.4, 0.0)
-		
-		var delay: float = float(idx) * 0.08
+		var top := (piece.position + rest.origin) * 0.5 + Vector3(0.0, 1.5, 0.0)
 		var tw := piece.create_tween()
-		tw.tween_interval(delay)
-		# Arco parabólico
-		tw.tween_property(piece, "position", mid_point, 0.24)\
-			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(piece, "position", final_dest, 0.22)\
-			.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(piece, "rotation_degrees", Vector3(randf_range(-20, 20), randf_range(-180, 180), randf_range(-20, 20)), 0.46)
-		
+		tw.tween_interval(float(idx) * 0.09)
+		tw.tween_property(piece, "position", top, 0.22)\
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.parallel().tween_property(piece, "quaternion", rest.basis.get_rotation_quaternion(), 0.42)
+		tw.tween_property(piece, "position", rest.origin, 0.22)\
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
 		tw.tween_callback(func():
 			if geracao != _geracao:
 				return
@@ -630,8 +658,9 @@ func _execute_move_animated(heap_idx: int, take_count: int, player: int) -> void
 
 func _on_move_animation_finished(last_player: int) -> void:
 	is_animating = false
-	_rebuild_heap_ui_buttons()
-	
+	if game_over:
+		return  # a partida em rede caiu com as peças ainda no ar
+
 	# Verifica fim de jogo
 	if Rules.is_game_over(heaps):
 		_handle_game_over(last_player)
@@ -641,8 +670,9 @@ func _on_move_animation_finished(last_player: int) -> void:
 	current_turn = 3 - current_turn
 	_update_hud_stats()
 	
-	if is_vs_ai and current_turn == Rules.PLAYER_AI:
-		set_status(tr("NIM_AI_THINKING"))
+	if not em_rede and not _vez_daqui():
+		_show_turn()
+		seat.play(TableSeat.Kind.PEEK)
 		_trigger_ai_turn()
 	else:
 		_show_turn()
@@ -700,11 +730,14 @@ func _execute_ai_decision() -> void:
 func _handle_game_over(last_player: int) -> void:
 	game_over = true
 	shell.timer.stop()
-	take_controls_container.visible = false
+	_update_confirm()
 	
 	var winner: int = Rules.get_winner(last_player, is_misere)
-	var human_won: bool = (winner == Rules.PLAYER_HUMAN)
+	var human_won: bool = (winner == _meu_numero)
 	var elapsed = shell.timer.get_time()
+	seat.active = false
+	seat.winner = not human_won
+	seat.react(-1 if human_won else 1, 0.15)
 
 	var fatos: Array[String] = []
 	if human_won:
@@ -728,8 +761,11 @@ func _handle_game_over(last_player: int) -> void:
 			audio.play_win()
 		else:
 			audio.play_draw()
-			
-	if is_vs_ai:
+
+	if em_rede:
+		var frase := tr("RESULT_YOU_WIN") if human_won else tr("NET_OPPONENT_WINS") % net_opponent_name()
+		finish_game("%s\n%s" % [frase, tr("NIM_RULE_SHORT_MISERE")], human_won, {"mode": "online"})
+	elif is_vs_ai:
 		if human_won:
 			finish_game(tr("NIM_WIN"), true, result)
 		else:
@@ -744,11 +780,9 @@ func _handle_game_over(last_player: int) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_btn_undo_pressed() -> void:
-	if is_animating or game_over or move_history.is_empty():
+	if em_rede or is_animating or game_over or move_history.is_empty() or not _vez_daqui():
 		return
-	if is_vs_ai and current_turn == Rules.PLAYER_AI:
-		return
-		
+
 	play_click()
 	
 	# No modo Vs IA, desfaz 2 jogadas (da IA e do jogador) para voltar à vez do jogador
@@ -762,17 +796,15 @@ func _on_btn_undo_pressed() -> void:
 		turn_count = maxi(0, turn_count - 1)
 		current_turn = last_move["player"]
 	selected_heap = -1
-	take_controls_container.visible = false
 	
 	# Reconstrói a mesa 3D instantaneamente
 	_build_3d_heaps_and_tokens()
-	_rebuild_heap_ui_buttons()
 	_update_hud_stats()
 	_show_turn()
 
 
 func _on_btn_hint_pressed() -> void:
-	if is_animating or game_over or (is_vs_ai and current_turn == Rules.PLAYER_AI):
+	if em_rede or is_animating or game_over or not _vez_daqui():
 		return
 	play_click()
 	
@@ -788,15 +820,14 @@ func _on_btn_hint_pressed() -> void:
 		set_status(tr("NIM_HINT_BALANCED") % nim_s)
 
 
-func _on_btn_mode_toggle_pressed() -> void:
-	is_vs_ai = not is_vs_ai
-	btn_mode_toggle.text = tr("NIM_BTN_VS_AI") if is_vs_ai else tr("NIM_BTN_TWO_PLAYERS")
+func _on_top_bar_mode_pressed(novo_vs_ai: bool) -> void:
+	play_click()
+	is_vs_ai = novo_vs_ai
 	restart_game()
 
 
 func _on_btn_rule_toggle_pressed() -> void:
 	is_misere = not is_misere
-	btn_rule_toggle.text = tr("NIM_BTN_MISERE") if is_misere else tr("NIM_BTN_NORMAL")
 	restart_game()
 
 
@@ -813,11 +844,12 @@ const DEGRAUS_DO_BOTAO := [2, 4, 6, 8, 10]
 ## O botao empurra a escada. Quem grava e o DifficultyManager, entao a escolha
 ## sobrevive a fechar a cena -- coisa que o campo `ai_difficulty` nunca fez.
 func _on_difficulty_selected(degrau: int) -> void:
-	$UI/Actions/Options.button_pressed = false
+	btn_options.button_pressed = false
 	play_click()
 	DifficultyManager.set_level(game_id, degrau)
 	ai_level = DifficultyManager.get_level(game_id)
 	_highlight_active_settings_buttons()
+	_update_seat()
 	set_status(tr("DIFF_SET") % DifficultyManager.label_for(game_id))
 
 
@@ -833,17 +865,21 @@ func _update_hud_stats() -> void:
 	var restam := 0
 	for pilha in heaps:
 		restam += pilha
+	if tray != null:
+		tray.show_counts(heaps)
 	set_counter(restam, "SCORE_PIECES")
 
 
 func _highlight_active_settings_buttons() -> void:
 	for btn: Button in preset_buttons_container.get_children():
 		var is_active: bool = str(btn.get_meta("preset", "")) == preset_name
-		btn.modulate = Color(1.0, 1.0, 1.0) if is_active else Color(0.7, 0.7, 0.7)
+		TableStyle.style_button(btn, is_active)
+		btn.add_theme_font_size_override("font_size", 26)
 		
 	for btn: Button in diff_buttons_container.get_children():
 		var is_active: bool = (btn.text == tr(DifficultyManager.tier_name(ai_level)))
-		btn.modulate = Color(1.0, 1.0, 1.0) if is_active else Color(0.7, 0.7, 0.7)
+		TableStyle.style_button(btn, is_active)
+		btn.add_theme_font_size_override("font_size", 26)
 
 
 

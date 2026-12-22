@@ -6,6 +6,9 @@ const Badge := preload("res://games/batalha_naval/ShipBadge.gd")
 const WATERLINE := preload("res://games/batalha_naval/waterline.gdshader")
 const STEEL := Color(1.10, 1.08, 1.05)
 const WRECK := Color("ae6950")
+## O casco para adernado: o bordo de baixo some na água e o convés ainda se
+## reconhece. De quilha para cima não daria para saber qual navio era.
+const CAPSIZE := 0.55
 const BEAMS := {
 	"SHIP_CARRIER": 0.92, "SHIP_BATTLESHIP": 0.84, "SHIP_CRUISER": 0.72,
 	"SHIP_SUBMARINE": 0.74, "SHIP_DESTROYER": 0.66,
@@ -94,7 +97,7 @@ func impact(sunk: bool) -> void:
 
 func _settle() -> void:
 	position = _anchor
-	rotation = Vector3(0, _yaw, 0)
+	rotation = Vector3(CAPSIZE if _sunk else 0.0, _yaw, 0)
 	deck.modulate = WRECK if _sunk else STEEL
 	if _foam:
 		_foam.queue_free()
@@ -123,6 +126,9 @@ func _process(delta: float) -> void:
 		_foam.material_override.set_shader_parameter("surge", maxf(_kick, clampf(1.2 - t * 2.2, 0.0, 1.0)))
 	if _sunk:
 		deck.modulate = WRECK.lerp(STEEL, _kick)
+		# Vira além do ponto de repouso e volta, já sem o balanço das ondas.
+		var turned := 1.0 - _kick
+		rotation.x = rotation.x * _kick + CAPSIZE * (smoothstep(0.0, 0.68, turned) + 0.30 * sin(PI * turned) * turned)
 		if _kick <= 0:
 			_settle()
 	elif Quality3D.tier() == Quality3D.Tier.LOW and t > 0.7 and _kick <= 0:

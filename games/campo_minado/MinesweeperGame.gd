@@ -1,6 +1,15 @@
 extends BaseGame
 
-## MinesweeperGame: Campo Minado 3D com Teclas Mecânicas Táteis, Pinos de Bandeira e Minas Explosivas
+## Campo Minado 3D: bandeja de madeira com teclas que afundam, bandeiras que
+## fincam e minas no fundo.
+
+const Tray := preload("res://games/campo_minado/MinefieldTray.gd")
+
+## Altura dos algarismos: rente ao fundo, a tecla fechada os cobre.
+const NUMBER_Y := Tray.FLOOR + 0.004
+
+## Pausa entre o fim da última mina revelada e o cartão de resultado.
+const RESULT_PAUSE := 0.35
 
 var grid_data: Grid2D
 var first_click: bool = true
@@ -21,15 +30,18 @@ var colunas: int = MinesweeperRules.COLS
 const CELL := 0.75
 
 ## O Board3D nasce com a grade padrao dele (8x8 de nogueira) antes de esta cena
-## pedir a de ardosia: a primeira partida sempre remonta.
+## pedir a dela: a primeira partida sempre remonta.
 var _campo_montado: bool = false
 
 @onready var game_shell: GameShell = $GameShell
 @onready var game_timer: GameTimer = game_shell.timer
 @onready var board_3d: Board3D = $Board3D
 @onready var flags_root: Node3D = $FlagsRoot
-@onready var btn_mode: Button = $UI/Controls/BtnMode
+@onready var btn_mode: Button = $UI/Controls/Mode/BtnMode
+@onready var btn_flag: Button = $UI/Controls/Mode/BtnFlag
+@onready var mode_box: BoxContainer = $UI/Controls/Mode
 @onready var btn_reset: Button = $UI/Controls/BtnReset
+@onready var btn_zoom: Button = $UI/Controls/Zoom
 var _pressed_cell := Vector2i(-1, -1)
 
 ## Cor de cada contagem, na convencao do Campo Minado desde sempre.
@@ -59,18 +71,21 @@ var numbers_root: Node3D = null
 ## arquivo, cada casa ganha um `Label3D` -- legivel, so que um no por casa.
 var numbers_grid: DecalGrid3D = null
 
-## Icones gerados da mina e da bandeira. `null` = peao de rubi e casa tingida.
-var _mine_tex: Texture2D = null
-var _flag_tex: Texture2D = null
-
-## Minas reveladas no fim da partida (so quando ha `mina.png`).
+## Minas reveladas no fim da partida e as marcas de erro.
 var mines_root: Node3D = null
+
+var tray: Tray
+
+## De onde a onda sai: a última casa tocada.
+var _origin := Vector2i.ZERO
+
+## Quando a encenação do fim termina, contado a partir do fim da partida.
+var _ending := 0.0
 
 func _ready() -> void:
 	env_3d = $TabletopEnvironment3D
 	status_label = game_shell.status_label
-	btn_restart = game_shell.btn_restart
-	game_shell.restart_requested.connect(_on_btn_smiley_pressed)
+	btn_restart = $UI/Controls/BtnRestart
 	game_timer.time_changed.connect(func(_sec: int): _pintar_placar())
 	# O toque entra pelo proprio tabuleiro: a casa tocada e a casa desenhada.
 	# A grade 2D de botoes que ficava aqui era plana e ancorada no centro da
@@ -83,14 +98,19 @@ func _ready() -> void:
 	env_3d.camera.margin = 1.025
 	_add_review.call_deferred()
 
-	# Ardosia e um tabuleiro, nao mesa de carteado: sem tema proprio a cena herda
-	# o `casino_green`, cujo teto de inclinacao de camera e 56 graus para a face
-	# da carta nao achatar. Em retrato quem manda e a largura, e esse teto deixava
-	# o tabuleiro menor do que a tela comporta.
-	var stone := GameTheme3D.stone_gallery()
-	stone.camera_tilt = 87.0
-	stone.camera_max_tilt = 89.0
-	env_3d.apply_theme(stone)
+	# De cima a pique o relevo das teclas some; o teto deixa a parede delas à
+	# vista sem encolher o campo em retrato, onde quem manda é a largura.
+	var theme_3d := GameTheme3D.parlour_walnut()
+	theme_3d.room_wood = &""
+	theme_3d.room_felt = TableRoom.FELT_WINE
+	theme_3d.camera_tilt = 62.0
+	theme_3d.camera_max_tilt = 76.0
+	env_3d.apply_theme(theme_3d)
+	_style_controls()
+
+	tray = Tray.new()
+	tray.name = "Tray"
+	add_child(tray)
 
 	numbers_root = Node3D.new()
 	numbers_root.name = "NumbersRoot"
@@ -112,37 +132,37 @@ func _montar_campo(p_linhas: int, p_colunas: int) -> void:
 	colunas = p_colunas
 	_campo_montado = true
 	board_3d.setup_board(linhas, colunas, CELL, "slate_grid")
+	tray.build(board_3d)
 	if numbers_grid != null:
 		numbers_grid.queue_free()
 		numbers_grid = null
 		_load_art()
 
 
-## A arte do Gemini entra por aqui e so por aqui: cada peca tem o seu caminho
-## procedural de reserva, e a cena nao muda quando o arquivo nao existe.
+## Sem o atlas, `_mostrar_numero` cai no `Label3D`.
 func _load_art() -> void:
-	_mine_tex = AssetCatalog.get_game_art("campo_minado", "mina")
-	_flag_tex = AssetCatalog.get_game_art("campo_minado", "bandeira")
 	var tira: Texture2D = AssetCatalog.get_game_art("campo_minado", "numeros")
 	if tira != null:
 		numbers_grid = DecalGrid3D.new()
 		numbers_grid.name = "NumbersGrid"
 		add_child(numbers_grid)
-		numbers_grid.setup(tira, 4, 2, board_3d.cell_size * 0.78, linhas * colunas)
+		numbers_grid.setup(tira, 4, 2, board_3d.cell_size * 0.80, linhas * colunas)
+		_ink_numbers(numbers_grid.material_override as ShaderMaterial)
 
 
-## Um icone deitado sobre a casa: `Sprite3D` sem billboard, porque billboard
-## ficaria de pe em relacao a camera inclinada e sairia da casa.
-func _icone_deitado(tex: Texture2D, r: int, c: int, lado: float) -> Sprite3D:
-	var sprite := Sprite3D.new()
-	sprite.texture = tex
-	sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	sprite.shaded = false
-	sprite.pixel_size = lado / float(maxi(tex.get_width(), 1))
-	sprite.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	sprite.position = board_3d.get_cell_position_3d(r, c, Tokens3D.TILE_THICKNESS + 0.03)
-	return sprite
+## O 6, o 7 e o 8 do atlas são claros e somem sobre o fundo claro da bandeja:
+## aqui ganham o tom escuro da convenção, sem mexer na arte.
+func _ink_numbers(material: ShaderMaterial) -> void:
+	var shader := Shader.new()
+	shader.code = DecalGrid3D.CODIGO.replace("ALBEDO = c.rgb;", """
+	vec3 ink = vec3(1.0);
+	if (offset.y > 0.5) {
+		ink = offset.x < 0.5 ? vec3(0.86, 0.72, 0.6) : offset.x < 1.5 ? vec3(0.0, 0.50, 0.52)
+			: offset.x < 2.5 ? vec3(0.17, 0.13, 0.12) : vec3(0.52, 0.50, 0.52);
+	}
+	ALBEDO = c.rgb * ink;""")
+	material.shader = shader
+
 
 func _start_new_game() -> void:
 	var degrau := DifficultyManager.get_level(game_id)
@@ -151,6 +171,7 @@ func _start_new_game() -> void:
 	if not _campo_montado or dims.x != linhas or dims.y != colunas:
 		_montar_campo(dims.x, dims.y)
 	_zoom = 0
+	mode_box.show()
 	_frame_field()
 	first_click = true
 	game_over = false
@@ -160,12 +181,14 @@ func _start_new_game() -> void:
 	_pintar_placar()
 	_cancel_press()
 	btn_restart.hide()
-	btn_reset.text = tr("BTN_RESET")
-	btn_mode.show()
+	btn_reset.show()
+	_ending = 0.0
 	is_flag_mode = false
 	_update_mode()
-	set_status(tr("MINESWEEPER_START") + difficulty_suffix())
-	
+	game_shell.set_level(DifficultyManager.label_for(game_id))
+	game_shell.level_label.show()
+	set_status(tr("MINESWEEPER_START"))
+
 	for f in flags_root.get_children(): f.queue_free()
 	flags_3d.clear()
 
@@ -178,6 +201,7 @@ func _start_new_game() -> void:
 		for m in mines_root.get_children(): m.queue_free()
 	
 	board_3d.clear_states()
+	tray.reset(true)
 
 	grid_data = MinesweeperRules.create_empty_grid(linhas, colunas)
 	_update_header_mines()
@@ -200,7 +224,8 @@ func _pintar_placar() -> void:
 func _on_cell_clicked(r: int, c: int) -> void:
 	if game_over or game_won: return
 	var cell: Dictionary = grid_data.get_cell(r, c)
-	
+	_origin = Vector2i(r, c)
+
 	if is_flag_mode:
 		if not cell["is_revealed"]:
 			cell["is_flagged"] = not cell["is_flagged"]
@@ -232,23 +257,14 @@ func _on_cell_clicked(r: int, c: int) -> void:
 	_progress()
 	_check_win_condition()
 
-func _update_flag_3d(r: int, c: int, is_flagged: bool) -> void:
+func _update_flag_3d(r: int, c: int, is_flagged: bool, wait := 0.0) -> void:
 	var pos := Vector2i(r, c)
 	if is_flagged:
-		var flag: Node3D
-		if _flag_tex != null:
-			flag = _icone_deitado(_flag_tex, r, c, board_3d.cell_size * 0.82)
-		else:
-			flag = preload("res://shared/3d/Token3D.tscn").instantiate()
-			flag.token_type = "pawn"
-			flag.material_name = "ruby"
-			flag.position = board_3d.get_cell_position_3d(r, c, 0.15)
-		flags_root.add_child(flag)
-		flags_3d[pos] = flag
-	else:
-		if flags_3d.has(pos):
-			flags_3d[pos].queue_free()
-			flags_3d.erase(pos)
+		if not flags_3d.has(pos):
+			flags_3d[pos] = tray.plant_flag(flags_root, r, c, wait)
+	elif flags_3d.has(pos):
+		tray.pull_flag(flags_3d[pos])
+		flags_3d.erase(pos)
 
 ## Poe na mesa o que o tabuleiro ja revelou: o tom da casa aberta e, onde ha
 ## minas em volta, o algarismo.
@@ -266,13 +282,13 @@ func _sync_revealed_3d() -> void:
 				continue
 			board_3d.stage_cell_state(r, c, Board3D.CellState.REVEALED)
 			_mostrar_numero(r, c, int(cell["adjacent_mines"]))
+			tray.open(r, c, tray.ripple(_origin, Vector2i(r, c)))
 	board_3d.commit_states()
 
 
 ## Desenha (ou apaga) o algarismo de uma casa aberta.
 ##
-## `Label3D` deitado sobre a casa, com contorno preto: a leitura tem de sair a
-## meio metro do rosto, num quadrado de ~63 px. Casa com zero minas em volta nao
+## O algarismo fica no fundo e aparece quando a tecla afunda. Casa com zero minas em volta nao
 ## mostra nada -- e o que separa visualmente a regiao limpa do resto.
 func _mostrar_numero(r: int, c: int, count: int) -> void:
 	var pos := Vector2i(r, c)
@@ -282,7 +298,7 @@ func _mostrar_numero(r: int, c: int, count: int) -> void:
 		elif not numbers_grid.has(pos):
 			# A tira e "1 2 3 4 5 6 7 8": a celula do algarismo n e n - 1.
 			numbers_grid.place(pos,
-				board_3d.get_cell_position_3d(r, c, Tokens3D.TILE_THICKNESS + 0.01),
+				board_3d.get_cell_position_3d(r, c, NUMBER_Y),
 				clampi(count, 1, 8) - 1)
 		return
 	if count <= 0:
@@ -302,32 +318,34 @@ func _mostrar_numero(r: int, c: int, count: int) -> void:
 	rotulo.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	rotulo.no_depth_test = false
 	rotulo.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	rotulo.position = board_3d.get_cell_position_3d(r, c, Tokens3D.TILE_THICKNESS + 0.03)
+	rotulo.position = board_3d.get_cell_position_3d(r, c, NUMBER_Y)
 	numbers_root.add_child(rotulo)
 	numbers_3d[pos] = rotulo
 
 func _trigger_game_over(hit_r: int, hit_c: int) -> void:
 	game_timer.stop()
 	_end_controls()
-	finish_game(tr("MINESWEEPER_BOOM"), false, {"time": float(game_timer.get_time())})
-	
+	var hit := Vector2i(hit_r, hit_c)
+	tray.mark_hit(hit_r, hit_c)
+	# A mina tocada estoura primeiro; as outras aparecem em onda a partir dela.
 	for r in range(grid_data.rows):
 		for c in range(grid_data.cols):
 			var cell: Dictionary = grid_data.get_cell(r, c)
+			var pos := Vector2i(r, c)
+			var wait := 0.0 if pos == hit else 0.25 + tray.ripple(hit, pos) * 1.4
 			if cell["is_flagged"]:
-				if cell["is_mine"]:
-					board_3d.set_cell_state(r, c, Board3D.CellState.VALID)
-				else:
-					_mark_error(r, c, "×")
+				if not cell["is_mine"]:
+					_ending = maxf(_ending, wait)
+					_mark_error(r, c, "×", wait)
 			elif cell["is_mine"]:
-				if r == hit_r and c == hit_c:
-					_mark_error(r, c, "!")
-				elif not _mine_tex:
-					board_3d.set_cell_state(r, c, Board3D.CellState.HIGHLIGHT)
-				# A mina em si so aparece quando a arte existe; sem ela a casa
-				# tingida de vermelho ja diz onde estava.
-				if _mine_tex != null and mines_root != null:
-					mines_root.add_child(_icone_deitado(_mine_tex, r, c, board_3d.cell_size * 0.84))
+				_ending = maxf(_ending, wait)
+				tray.open(r, c, wait)
+				tray.show_mine(mines_root, r, c, wait)
+	board_3d.set_cell_state(hit_r, hit_c, Board3D.CellState.INVALID)
+	if not Quality3D.reduced_motion():
+		Explosion3D.burst(mines_root, board_3d.get_cell_position_3d(hit_r, hit_c, Tray.TOP),
+			Vector3(CELL, CELL * 0.5, CELL) * 0.5)
+	finish_game(tr("MINESWEEPER_BOOM"), false, {"time": float(game_timer.get_time())})
 
 
 func _check_win_condition() -> void:
@@ -335,23 +353,73 @@ func _check_win_condition() -> void:
 		game_won = true
 		game_timer.stop()
 		_end_controls()
+		_flag_remaining()
 		# O tempo e o que o Campo Minado tem de recorde: alimenta o placar
 		# LB_MINESWEEPER_TIME e a conquista de vitoria rapida.
 		finish_game(tr("MINESWEEPER_WIN") % game_timer.get_time(), true,
 			{"time": float(game_timer.get_time())})
+
+
+## Campo limpo: as minas que faltavam marcar ganham bandeira, em onda.
+func _flag_remaining() -> void:
+	for r in range(grid_data.rows):
+		for c in range(grid_data.cols):
+			var cell: Dictionary = grid_data.get_cell(r, c)
+			if cell["is_mine"] and not cell["is_flagged"]:
+				cell["is_flagged"] = true
+				var wait := 0.2 + tray.ripple(_origin, Vector2i(r, c)) * 1.4
+				_ending = maxf(_ending, wait)
+				_update_flag_3d(r, c, true, wait)
+	_pintar_placar()
+
+
+## O cartão espera a última mina ou bandeira aparecer.
+func _apresentar_resultado(message: String, player_won: bool, draw: bool, dupla: bool = false) -> void:
+	btn_restart.show()
+	var wait := maxf(0.0, _ending + RESULT_PAUSE + Tray.SINK_TIME - ResultPanel.ATRASO)
+	if wait <= 0.0:
+		super._apresentar_resultado(message, player_won, draw, dupla)
+		return
+	var round_id := _round_serial
+	await get_tree().create_timer(wait).timeout
+	if _same_round(round_id) and game_over:
+		super._apresentar_resultado(message, player_won, draw, dupla)
 
 func _on_btn_mode_pressed() -> void:
 	if game_over: return
 	is_flag_mode = not is_flag_mode
 	_update_mode()
 
+
+func _choose_mode(flag: bool) -> void:
+	if flag != is_flag_mode:
+		_on_btn_mode_pressed()
+
+
+## Pá e bandeira lado a lado, com a ferramenta na mão em âmbar.
 func _update_mode() -> void:
-	if is_flag_mode:
-		btn_mode.text = tr("MINESWEEPER_MODE_FLAG")
-		btn_mode.self_modulate = Color(0.95, 0.4, 0.4)
-	else:
-		btn_mode.text = tr("MINESWEEPER_MODE_DIG")
-		btn_mode.self_modulate = Color(0.4, 0.7, 0.95)
+	TableStyle.style_button(btn_mode, not is_flag_mode)
+	TableStyle.style_button(btn_flag, is_flag_mode)
+	for button: Button in [btn_mode, btn_flag]:
+		button.add_theme_font_size_override("font_size", 28)
+		for state in ["normal", "hover", "focus", "pressed"]:
+			(button.get_theme_stylebox(state) as StyleBoxFlat).content_margin_left = 62
+
+
+func _style_controls() -> void:
+	TableStyle.style_button(btn_reset)
+	TableStyle.style_button(btn_zoom)
+	TableStyle.style_button(btn_restart as Button, true)
+	TableGlyph.apply(btn_reset, TableGlyph.Kind.RESTART, tr("BTN_RESET"))
+	btn_mode.draw.connect(_draw_tool.bind(btn_mode, TableGlyph.Kind.SHOVEL))
+	btn_flag.draw.connect(_draw_tool.bind(btn_flag, TableGlyph.Kind.FLAG))
+	$UI/ZoomHeader.color = TableStyle.ROOM
+	$UI/ZoomFooter.color = TableStyle.ROOM
+
+
+func _draw_tool(button: Button, kind: TableGlyph.Kind) -> void:
+	TableGlyph.draw(button, kind, Rect2(18.0, button.size.y * 0.5 - 19.0, 38.0, 38.0),
+		button.get_theme_color("font_color"))
 
 func _on_btn_smiley_pressed() -> void:
 	if not game_over and (not first_click or not flags_3d.is_empty()):
@@ -361,7 +429,7 @@ func _on_btn_smiley_pressed() -> void:
 
 func _progress() -> void:
 	if first_click:
-		set_status(tr("MINESWEEPER_START") + difficulty_suffix())
+		set_status(tr("MINESWEEPER_START"))
 	else:
 		set_status(tr("MINES_PROGRESS") % [board_3d.revealed_count(), linhas * colunas - total_minas])
 
@@ -371,10 +439,13 @@ func _begin_press(r: int, c: int) -> void:
 		return
 	_pressed_cell = Vector2i(r, c)
 	board_3d.set_cell_state(r, c, Board3D.CellState.SELECTED)
+	if not grid_data.get_cell(r, c)["is_flagged"]:
+		tray.press(r, c, true)
 
 func _cancel_press() -> void:
 	if _pressed_cell.x >= 0:
 		board_3d.set_cell_state(_pressed_cell.x, _pressed_cell.y, Board3D.CellState.NORMAL)
+		tray.press(_pressed_cell.x, _pressed_cell.y, false)
 		_pressed_cell = Vector2i(-1, -1)
 
 func _release_press(r: int, c: int) -> void:
@@ -390,16 +461,19 @@ func _input(event: InputEvent) -> void:
 		_cancel_press()
 	elif event is InputEventMouseMotion or event is InputEventMouseButton:
 		var camera := get_viewport().get_camera_3d()
-		var point = Plane(Vector3.UP, Tokens3D.TILE_THICKNESS).intersects_ray(
+		var point = Plane(Vector3.UP, Tray.TOP).intersects_ray(
 			camera.project_ray_origin(event.position), camera.project_ray_normal(event.position))
 		if point == null or board_3d.world_to_cell(point) != _pressed_cell:
 			_cancel_press()
 
 func _end_controls() -> void:
+	mode_box.hide()
+	btn_reset.hide()
+	btn_zoom.hide()
+	game_shell.level_label.hide()
 	_zoom = 0
 	_frame_field()
-	btn_mode.hide()
-	btn_reset.text = tr("BTN_RESTART")
+	_arrange_room()
 
 func _add_review() -> void:
 	if result_panel:
@@ -408,36 +482,60 @@ func _add_review() -> void:
 		UIKit.conectar_toque(review, result_panel.dismiss)
 		result_panel._btn_menu.get_parent().get_parent().add_child(review)
 
-func _mark_error(r: int, c: int, symbol: String) -> void:
+## Bandeira fincada onde não havia mina: a marca cobre a flâmula.
+func _mark_error(r: int, c: int, symbol: String, wait := 0.0) -> void:
 	board_3d.set_cell_state(r, c, Board3D.CellState.INVALID)
 	var mark := Label3D.new()
 	mark.text = symbol
-	mark.font_size = 112
+	mark.font_size = 160
 	mark.pixel_size = 0.006
-	mark.outline_size = 24
-	mark.modulate = Color.ORANGE_RED
-	mark.rotation_degrees.x = -90
-	mark.position = board_3d.get_cell_position_3d(r, c, Tokens3D.TILE_THICKNESS + 0.09)
+	mark.outline_size = 36
+	mark.outline_modulate = TableStyle.DARK
+	mark.modulate = TableStyle.CREAM
+	mark.rotation_degrees.x = -70
+	mark.position = board_3d.get_cell_position_3d(r, c, Tray.TOP + 0.55)
 	mines_root.add_child(mark)
+	if wait > 0.0 and not Quality3D.reduced_motion():
+		mark.hide()
+		mark.create_tween().tween_callback(mark.show).set_delay(wait)
 
-# Em paisagem os controles ficam ao lado do campo vertical.
+## Coluna da placa de estado em paisagem.
+const PLATE_COLUMN := 260.0
+
+
+# Em paisagem os controles ficam de um lado do campo e a placa do outro.
 func _layout_mobile_bands() -> void:
 	var controls: BoxContainer = $UI/Controls
 	var viewport_size := get_viewport_rect().size
 	controls.vertical = viewport_size.x > viewport_size.y
+	$UI/Controls/Mode.vertical = controls.vertical
 	super._layout_mobile_bands()
+	var lines: Control = $GameShell/VBoxContainer
+	for line: Label in lines.find_children("*", "Label", false):
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if controls.vertical else TextServer.AUTOWRAP_OFF
 	if controls.vertical and mobile_hud_metrics:
 		var top := mobile_hud_metrics.chrome_rect.end.y
 		controls.size = controls.get_combined_minimum_size()
 		controls.position = Vector2(viewport_size.x - controls.size.x - 16,
 			top + (viewport_size.y - top - controls.size.y) * 0.5)
+		lines.position = Vector2(24.0, top + 28.0)
+		lines.size = Vector2(PLATE_COLUMN - 24.0, 0.0)
+
+
+## Em paisagem não há faixa no rodapé: o tampo desce até o fim da tela.
+func _arrange_room() -> void:
+	super._arrange_room()
+	if room != null and is_inside_tree() and $UI/Controls.vertical:
+		var area := get_mobile_hud_metrics().content_rect
+		area.end.y = get_viewport_rect().size.y
+		room.arrange(area)
 
 func measure_hud_bands() -> Vector2:
 	$UI/ZoomHeader.hide()
 	$UI/ZoomFooter.hide()
 	var bands := super.measure_hud_bands()
 	if $UI/Controls.vertical and mobile_hud_metrics:
-		bands.y = HUD_GAP + 12.0
+		bands = Vector2(mobile_hud_metrics.chrome_rect.end.y + HUD_GAP, HUD_GAP + 12.0)
 	if _zoom:
 		var area := get_viewport_rect().size
 		$UI/ZoomHeader.size = Vector2(area.x, bands.x)
@@ -456,25 +554,28 @@ func _zoom_next() -> void:
 func _frame_field() -> void:
 	var field := board_3d.content_size()
 	var center := Vector3.ZERO
-	$UI/Controls/Zoom.text = ["+", "↓", "-"][_zoom]
+	btn_zoom.text = ["+", "↓", "-"][_zoom]
 	if _zoom:
 		center.z = field.y * (-0.21 if _zoom == 1 else 0.21)
 		field.y *= 0.58
 	fit_table(field, center)
 
-# Deslocar o centro óptico libera a coluna de botões também na ampliação.
+# Reservar as duas colunas mantém o campo no centro também na ampliação.
 func _apply_fit() -> void:
 	if env_3d == null or _fit_size == Vector2.ZERO:
 		return
 	var bands := measure_hud_bands()
 	var area := get_viewport_rect().size
 	var frame := _fit_size
-	var center := _fit_center
 	if $UI/Controls.vertical:
-		var reserved: float = $UI/Controls.size.x + 32.0
-		var width := maxf(area.x - reserved, 1.0)
-		var scale_px := minf(width / frame.x, (area.y - bands.x - bands.y) / frame.y)
-		center.x += reserved * env_3d.camera.margin / (2.0 * maxf(scale_px, 1.0))
-		frame.x *= area.x / width
+		var reserved := maxf($UI/Controls.size.x, PLATE_COLUMN) + 32.0
+		frame.x *= area.x / maxf(area.x - reserved * 2.0, 1.0)
+	# Em retrato, o campo que a largura já limita não ganha nada com a ampliação.
+	var by_width: bool = not $UI/Controls.vertical and \
+		_fit_size.y * sin(deg_to_rad(env_3d.theme.camera_tilt)) / (area.y - bands.x - bands.y) <= _fit_size.x / area.x
+	if mode_box.visible:
+		btn_zoom.visible = _zoom > 0 or not by_width
+		room.room_share = 0.22 if by_width or $UI/Controls.vertical else 0.12
+		_arrange_room()
 	env_3d.set_safe_area(bands.x, bands.y)
-	env_3d.frame_content(frame, center, _fit_max_tilt)
+	env_3d.frame_content(frame, _fit_center, _fit_max_tilt)

@@ -86,6 +86,8 @@ func test_a_cova_e_tocada_na_mesa_e_a_contagem_esta_ao_lado_dela() -> void:
 
 	jogo.picker.target_tapped.emit(2)
 	assert_eq(jogo.pits[2], 0, "o toque na cova 2 semeou")
+	# A placa conta as sementes que ja cairam, e nao as que ainda estao na mao.
+	await wait_until(func() -> bool: return jogo.table.settle_left() <= 0.0, 5.0)
 	assert_eq(jogo.count_labels[2].text, "0", "e o numero acompanhou")
 	assert_eq(jogo.count_labels[6].text, "1", "uma gema entrou na Kalah")
 	await wait_until(func() -> bool: return jogo.is_player_turn or jogo.game_over, 20.0)

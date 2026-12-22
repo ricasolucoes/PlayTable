@@ -14,6 +14,8 @@ const TELAS := [
 	"res://core/telas/MainMenu.tscn",
 	"res://core/telas/MenuTabuleiro.tscn",
 	"res://core/telas/MenuCartas.tscn",
+	"res://core/telas/MenuFesta.tscn",
+	"res://core/telas/MenuCassino.tscn",
 	"res://core/telas/PerfilScreen.tscn",
 	"res://core/telas/LobbyScreen.tscn",
 	"res://games/batalha_naval/BattleshipGame.tscn",
@@ -42,6 +44,19 @@ const TELAS := [
 	"res://games/trilha/MorrisGame.tscn",
 	"res://games/unolike/UnoLikeGame.tscn",
 	"res://games/xadrez/ChessGame.tscn",
+	"res://games/video_poker/VideoPokerGame.tscn",
+	"res://games/truco_paulista/Game.tscn",
+	"res://games/truco_mineiro/Game.tscn",
+	"res://games/fodinha/Game.tscn",
+	"res://games/buraco/Game.tscn",
+	"res://games/cacheta/Game.tscn",
+	"res://games/pife/Game.tscn",
+	"res://games/sete_e_meio/Game.tscn",
+	"res://games/dados_blefe/Game.tscn",
+	"res://games/batalha_dados/Game.tscn",
+	"res://games/purrinha/Game.tscn",
+	"res://games/onde_esta_as/Game.tscn",
+	"res://games/stop/Game.tscn",
 ]
 
 

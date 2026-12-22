@@ -39,6 +39,7 @@ var unlocked_items: Array = []
 
 func _ready() -> void:
 	unlocked_items = PlayerProfile.get_stat("collections_unlocked", [])
+	CardArt2D.use_back(equipped("card"))
 	if GameEventBus:
 		GameEventBus.player_leveled_up.connect(_on_progress_int)
 		GameEventBus.league_changed.connect(_on_league_changed)
@@ -114,6 +115,8 @@ func equip(item_id: String) -> bool:
 	PlayerProfile.set_stat("equipped_" + kind, item_id)
 	if kind == "table":
 		PlayerProfile.set_flag("custom_board")
+	elif kind == "card" and CardArt2D.use_back(item_id):
+		CardAtlas3D.rebuild_back()
 	return true
 
 

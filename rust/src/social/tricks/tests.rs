@@ -36,8 +36,8 @@ fn a_pair_shares_the_trick_but_two_solo_players_tie() {
 fn complete_matches_using_only_actions_in_the_view() {
     for id in ["truco_paulista", "truco_mineiro", "fodinha", "sete_e_meio"] {
         for seed in 0..12 {
-            let mut game = Tricks::new(id);
-            let initial = game.view();
+            let mut game = super::super::deal(id, None).unwrap();
+            let initial = game.view(0);
             for invalid in [
                 "",
                 "next",
@@ -47,11 +47,11 @@ fn complete_matches_using_only_actions_in_the_view() {
                 "guess/999",
                 "fold",
             ] {
-                assert!(!game.act(invalid));
-                assert_eq!(game.view(), initial);
+                assert!(!game.act(0, invalid));
+                assert_eq!(game.view(0), initial);
             }
             for i in 0..1024 {
-                let view = game.view();
+                let view = game.view(0);
                 if view["over"] == true {
                     break;
                 }
@@ -64,16 +64,16 @@ fn complete_matches_using_only_actions_in_the_view() {
                     .collect();
                 assert!(!actions.is_empty(), "{id}: {view}");
                 let index = (seed + i) % actions.len();
-                assert!(game.act(actions[index]), "{id}: {view}");
+                assert!(game.act(0, actions[index]), "{id}: {view}");
             }
-            let end = game.view();
+            let end = game.view(0);
             assert_eq!(end["over"], true, "{id}: {end}");
             for action in [
                 "play/0", "draw", "stand", "raise", "fold", "guess/0", "next",
             ] {
-                assert!(!game.act(action));
+                assert!(!game.act(0, action));
             }
-            assert_eq!(game.view(), end);
+            assert_eq!(game.view(0), end);
         }
     }
 }

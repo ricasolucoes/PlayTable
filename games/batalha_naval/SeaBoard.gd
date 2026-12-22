@@ -4,10 +4,17 @@ extends Board3D
 ## continuam sendo os do Board3D, inclusive durante a mira e o arrasto.
 const WATER := preload("res://games/batalha_naval/sea.gdshader")
 const OFF := Vector2i(-1, -1)
+## A borda do tanque passa da lâmina d'água: é ela que faz sombra na mesa.
+const RIM_TOP := 0.13
+const ENGRAVING := Color("e9c583")
+
+static var _wood: StandardMaterial3D
+static var _metal: StandardMaterial3D
 
 var _sea: ShaderMaterial
 var _axes: Array[Label3D] = []
 var _scan: Tween
+var _rim: Node3D
 
 
 func _build_tiles() -> void:
@@ -30,8 +37,74 @@ func _build_tiles() -> void:
 func _build_frame() -> void:
 	super._build_frame()
 	if board_style == "ocean_radar":
-		frame_mesh.material_override = flat_material(Color("153852"))
-		inlay_mesh.material_override = flat_material(Color("58acc0"))
+		frame_mesh.material_override = _mahogany()
+		inlay_mesh.material_override = _brass()
+		_build_rim()
+
+
+## Quatro réguas de mogno, filete de latão junto da água e cantoneiras com
+## parafuso, como as caixas de carta náutica.
+func _build_rim() -> void:
+	if _rim:
+		_rim.queue_free()
+	_rim = Node3D.new()
+	add_child(_rim)
+	var side := Tokens3D.BOARD_FRAME_WIDTH
+	var sea := Vector2(cols, rows) * cell_size
+	var tall := RIM_TOP + 0.10
+	var y := RIM_TOP - tall * 0.5
+	for way: float in [-1.0, 1.0]:
+		_part(MeshBuilder3D.rounded_box(Vector3(sea.x + side * 2.0, tall, side), 0.045, 4),
+			Vector3(0, y, way * (sea.y + side) * 0.5), _mahogany())
+		_part(MeshBuilder3D.rounded_box(Vector3(side, tall, sea.y + 0.02), 0.045, 4),
+			Vector3(way * (sea.x + side) * 0.5, y, 0), _mahogany())
+		_part(_slab(Vector3(sea.x + 0.07, 0.03, 0.035)), Vector3(0, RIM_TOP - 0.004, way * (sea.y + 0.035) * 0.5), _brass())
+		_part(_slab(Vector3(0.035, 0.03, sea.y)), Vector3(way * (sea.x + 0.035) * 0.5, RIM_TOP - 0.004, 0), _brass())
+	var screw := SphereMesh.new()
+	screw.radius = side * 0.13
+	screw.height = side * 0.12
+	for x: float in [-1.0, 1.0]:
+		for z: float in [-1.0, 1.0]:
+			var corner := Vector3(x * (sea.x + side) * 0.5, RIM_TOP, z * (sea.y + side) * 0.5)
+			_part(MeshBuilder3D.rounded_box(Vector3(side * 0.78, 0.024, side * 0.78), 0.011, 3), corner, _brass())
+			_part(screw, corner + Vector3.UP * 0.014, _mahogany())
+
+
+func _slab(size: Vector3) -> BoxMesh:
+	var box := BoxMesh.new()
+	box.size = size
+	return box
+
+
+func _part(mesh: Mesh, at: Vector3, material: Material) -> void:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.position = at
+	node.material_override = material
+	_rim.add_child(node)
+
+
+static func _mahogany() -> StandardMaterial3D:
+	if _wood == null:
+		# A textura não emenda: repetida menos vezes, a costura sai da moldura.
+		_wood = MaterialFactory3D.get_wood_mahogany().duplicate()
+		_wood.uv1_scale = Vector3.ONE * 0.115
+		_wood.uv1_offset = Vector3.ONE * 0.5
+		# Verniz fosco: o reflexo da luz apagava a letra gravada.
+		_wood.metallic_specular = 0.12
+		_wood.roughness = 0.8
+		_wood.clearcoat_enabled = false
+	return _wood
+
+
+## Sem reflexo do cenário o metal puro sai preto; meio metálico guarda a cor.
+static func _brass() -> StandardMaterial3D:
+	if _metal == null:
+		_metal = StandardMaterial3D.new()
+		_metal.albedo_color = Color("c4954a")
+		_metal.metallic = 0.45
+		_metal.roughness = 0.34
+	return _metal
 
 
 static func flat_material(color: Color) -> StandardMaterial3D:
@@ -51,16 +124,18 @@ func _build_axes() -> void:
 		var label := Label3D.new()
 		label.text = String.chr(65 + i - cols) if row else str(i + 1)
 		label.font_size = 64
-		label.pixel_size = rim * 0.66 / label.font_size
-		label.outline_size = 0
+		label.pixel_size = rim * 0.74 / label.font_size
+		label.outline_size = 10
+		label.outline_modulate = Color("1f0d08")
 		label.shaded = false
-		label.modulate = Color("c8edf5")
+		label.modulate = ENGRAVING
 		label.rotation.x = -PI * 0.5
 		label.position = get_cell_position_3d(i - cols, 0) if row else get_cell_position_3d(0, i)
 		if row:
 			label.position.x = -(cols * cell_size + rim) * 0.5
 		else:
 			label.position.z = -(rows * cell_size + rim) * 0.5
+		label.position.y = RIM_TOP + 0.006
 		add_child(label)
 		_axes.append(label)
 
@@ -75,7 +150,7 @@ func aim(cell: Vector2i, blocked: bool = false) -> void:
 	_sea.set_shader_parameter("blocked", blocked)
 	for i in _axes.size():
 		var active := cell != OFF and (i == cell.y or i == cols + cell.x)
-		_axes[i].modulate = UIKit.OURO if active else Color("c8edf5")
+		_axes[i].modulate = Color.WHITE if active else ENGRAVING
 
 
 func mark_last(cell: Vector2i) -> void:

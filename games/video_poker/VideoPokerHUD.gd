@@ -6,9 +6,9 @@ signal stake_selected(amount: int)
 const Chips := preload("res://games/roleta_americana/RouletteTable.gd")
 const UI := preload("res://core/telas/CasinoUI.gd")
 const PRESETS := {5: Color("ae2c2d"), 10: Color("20518b"), 25: Color("187258"), 50: Color("512577"), 100: Color("231d26")}
-const GOLD := Color("ffda88")
-const CREAM := Color("fff6db")
-const DARK := Color("22151a")
+const GOLD := TableStyle.GOLD
+const CREAM := TableStyle.CREAM
+const DARK := TableStyle.DARK
 
 @onready var prizes: Button = $Prizes
 @onready var title: Label = $HandName
@@ -17,7 +17,6 @@ const DARK := Color("22151a")
 @onready var hold: Button = $Controls/BtnHold
 
 var markers: Array[Label] = []
-var table_button := UIKit.botao("")
 var sheet := ColorRect.new()
 var _panel := PanelContainer.new()
 var _heading: Label
@@ -28,16 +27,9 @@ var _rows := {}
 
 
 func _ready() -> void:
-	table_button.name = "HoldemButton"
-	table_button.text = tr("HE_TITLE") + "\n" + tr("HE_TABLE")
-	table_button.custom_minimum_size = Vector2(218, 88)
-	_style_button(table_button)
-	table_button.add_theme_font_size_override("font_size", 26)
-	table_button.add_theme_color_override("font_color", GOLD)
-	add_child(table_button)
-	_style_button($Controls/BtnAction, true)
+	TableStyle.style_button($Controls/BtnAction, true)
 	for button in [$Controls/BtnBetMinus, $Controls/BtnBetPlus, hold, prizes]:
-		_style_button(button)
+		TableStyle.style_button(button)
 	hold.add_theme_font_size_override("font_size", 26)
 	bet.add_theme_color_override("font_color", GOLD)
 	for label in [title, status]:
@@ -49,7 +41,7 @@ func _ready() -> void:
 		marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		marker.mouse_filter = MOUSE_FILTER_IGNORE
-		marker.add_theme_stylebox_override("normal", _plate(GOLD, CREAM, 10))
+		marker.add_theme_stylebox_override("normal", TableStyle.plate(GOLD, CREAM, 10))
 		marker.add_theme_constant_override("shadow_offset_y", 0)
 		marker.hide()
 		add_child(marker)
@@ -67,7 +59,7 @@ func style_chrome(bar: GameTopBar) -> void:
 	line.move_child(prizes, line.get_child_count() - 2)
 	bar.get_node("Linha/BtnBack").custom_minimum_size.x = 126
 	for button in [bar.get_node("Linha/BtnBack"), bar.get_node("Linha/BtnRules")]:
-		_style_button(button)
+		TableStyle.style_button(button)
 	var name_label := bar.get_node("Linha/Titulo") as Label
 	name_label.add_theme_color_override("font_color", GOLD)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -109,46 +101,10 @@ func _draw_chip(chip: Button, amount: int) -> void:
 	Chips.draw_chip(chip, center, 44 if selected else 38, PRESETS[amount], str(amount), selected)
 
 
-static func _plate(fill: Color, rim: Color, radius := 16) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = rim
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(radius)
-	style.shadow_color = Color(0, 0, 0, 0.42)
-	style.shadow_size = 5
-	style.shadow_offset = Vector2(0, 3)
-	return style
-
-
-static func _style_button(button: Button, primary := false) -> void:
-	var normal := _plate(Color("f6bc52") if primary else Color("27181bef"),
-		GOLD if primary else Color("a57946"), 20)
-	normal.border_width_bottom = 5
-	normal.content_margin_left = 9
-	normal.content_margin_right = 9
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = normal.bg_color.lightened(0.10)
-	hover.border_color = CREAM
-	var down := normal.duplicate() as StyleBoxFlat
-	down.bg_color = normal.bg_color.darkened(0.17)
-	down.border_width_bottom = 2
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("focus", hover)
-	button.add_theme_stylebox_override("pressed", down)
-	button.add_theme_stylebox_override("disabled", _plate(Color("241e20"), Color("4d4132")))
-	for state in ["font_color", "font_focus_color", "font_hover_color", "font_pressed_color"]:
-		button.add_theme_color_override(state, DARK if primary else CREAM)
-	button.add_theme_color_override("font_disabled_color", Color("b2a696"))
-	button.add_theme_font_size_override("font_size", 32 if primary else 28)
-
-
 ## Em paisagem, use o espaço ao lado dos controles para as fichas.
 ## O ajuste de cinco em cinco continua disponível em qualquer proporção.
 func arrange(metrics: MobileHudMetrics, tray_end: float) -> Vector2:
 	var area := metrics.content_rect
-	table_button.position = area.position + Vector2(16, 14)
 	var center := area.get_center().x
 	var wide := area.size.x >= 1180
 	var tall := area.end.y - tray_end >= 490
@@ -199,7 +155,7 @@ func _build_sheet() -> void:
 	layer.add_child(sheet)
 	sheet.gui_input.connect(_on_backdrop)
 	sheet.add_child(_panel)
-	var style := _plate(Color("11211e"), Color("c5954a"), 26)
+	var style := TableStyle.plate(Color("11211e"), Color("c5954a"), 26)
 	style.set_content_margin_all(24)
 	_panel.add_theme_stylebox_override("panel", style)
 	var content := UIKit.vbox(12)
@@ -228,7 +184,7 @@ func _build_sheet() -> void:
 		row.add_child(value)
 		_rows[key] = row
 	_close = UIKit.botao(tr("FILTER_CLOSE"))
-	_style_button(_close, true)
+	TableStyle.style_button(_close, true)
 	UI.connect_action(_close, close_prizes)
 	content.add_child(_close)
 

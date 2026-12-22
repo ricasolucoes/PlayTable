@@ -1,125 +1,229 @@
-@tool
-extends Node2D
+extends Node3D
 
-## Helper class for Jogo Da Velha.
+## Uma casa com a sua peça: o X é de latão facetado e o O é um anel de marfim
+## com filete de latão. A forma e o material dizem de quem ela é.
 
 enum PieceType { EMPTY, X_PIECE, O_PIECE }
 
-@export var piece_type: PieceType = PieceType.EMPTY:
+const Board := preload("res://games/jogo_da_velha/TicTacToeBoardVisual.gd")
+
+## Do lançamento ao fim do assentamento. A peça toca a madeira em LAND.
+const FLIGHT := 0.42
+const LAND := 0.80
+const EXIT := 0.22
+
+static var _meshes := {}
+
+var piece_type := PieceType.EMPTY:
 	set(value):
 		piece_type = value
-		queue_redraw()
+		_show()
 
-@export var size: float = 130.0:
-	set(value):
-		size = value
-		queue_redraw()
+var is_winning := false
 
-var is_winning: bool = false
-var glow_t: float = 0.0
-var _spawn: Tween
+var _body := MeshInstance3D.new()
+var _motions: Array[Tween] = []
+var _from := Vector3.ZERO
+var _landed := true
 
-func _process(delta) -> void:
-	if is_winning:
-		glow_t += delta * 5.0
-		queue_redraw()
 
-func set_winning(win: bool) -> void:
+func _ready() -> void:
+	add_child(_body)
+	_show()
+
+
+func _show() -> void:
+	_halt()
+	_body.visible = piece_type != PieceType.EMPTY
+	if _body.visible:
+		_body.mesh = _mesh_of(piece_type)
+
+
+func _halt() -> void:
+	for motion in _motions:
+		motion.kill()
+	_motions.clear()
+	_landed = true
+	_body.position = Vector3.ZERO
+	_body.scale = Vector3.ONE
+	# Ninguém pousa nove peças no mesmo ângulo.
+	_body.rotation = Vector3(0, deg_to_rad((get_index() * 5 % 9 - 4) * 0.9), 0)
+
+
+func _animate() -> Tween:
+	var motion := create_tween()
+	_motions.append(motion)
+	return motion
+
+
+## A peça sai da mão de quem jogou, em coordenadas do tabuleiro, e assenta.
+func play_spawn_animation(from := Vector3(0, 0.9, 3.4), delay := 0.0) -> void:
+	_halt()
+	if Quality3D.reduced_motion() or not is_inside_tree():
+		_thud()
+		return
+	_landed = false
+	_from = from - position
+	_body.visible = delay <= 0.0
+	var motion := _animate()
+	if delay > 0.0:
+		motion.tween_interval(delay)
+		motion.tween_callback(_body.show)
+	motion.tween_method(_fly, 0.0, 1.0, FLIGHT)
+
+
+func _fly(t: float) -> void:
+	var rest := deg_to_rad((get_index() * 5 % 9 - 4) * 0.9)
+	var travel := minf(t / LAND, 1.0)
+	var eased := 1.0 - pow(1.0 - travel, 2.0)
+	var at := _from.lerp(Vector3.ZERO, eased)
+	at.y = _from.y * (1.0 - travel * travel) + sin(travel * PI) * 0.22
+	if travel >= 1.0:
+		if not _landed:
+			_landed = true
+			_thud()
+		at.y = sin((t - LAND) / (1.0 - LAND) * PI) * 0.035
+	_body.position = at
+	_body.rotation = Vector3(-0.45 * (1.0 - eased), rest + 1.1 * (1.0 - eased), 0.18 * (1.0 - eased))
+
+
+func _thud() -> void:
+	if AudioManager:
+		AudioManager.play_piece_place()
+
+
+## A peça da trinca sobe quando a vareta passa por ela.
+func set_winning(win: bool, delay := 0.0) -> void:
 	is_winning = win
-	glow_t = PI / 2
-	set_process(win and not Quality3D.reduced_motion())
-	queue_redraw()
+	if not win or Quality3D.reduced_motion() or not is_inside_tree():
+		return
+	var hop := _animate()
+	hop.tween_interval(delay)
+	hop.tween_property(_body, "position:y", 0.10, 0.11).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	hop.tween_property(_body, "position:y", 0.0, 0.17).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
 
-func _draw() -> void:
+
+## Empate: a peça balança no lugar e para.
+func rock(delay: float) -> void:
+	if Quality3D.reduced_motion() or not is_inside_tree():
+		return
+	var motion := _animate()
+	motion.tween_interval(delay)
+	motion.tween_method(_sway, 0.0, 1.0, 0.5)
+
+
+## Casa ocupada: a peça que já está ali se mexe para dizer que é dela.
+func nudge() -> void:
+	if _landed:
+		rock(0.0)
+
+
+func _sway(t: float) -> void:
+	var swing := sin(t * TAU * 1.5) * (1.0 - t)
+	_body.rotation.z = swing * 0.20
+	_body.position.y = absf(swing) * 0.05
+
+
+## Fim da rodada: a peça volta para a mão de quem a jogou.
+func leave(to: Vector3) -> void:
+	is_winning = false
 	if piece_type == PieceType.EMPTY:
 		return
-		
-	var hs := size * 0.5
-	
-	if piece_type == PieceType.X_PIECE:
-		_draw_realistic_x(hs)
-	elif piece_type == PieceType.O_PIECE:
-		_draw_realistic_o(hs)
-
-func _draw_realistic_x(hs: float) -> void:
-	var arm_len := hs * 0.72
-	var thickness := hs * 0.32
-	
-	var base_red := Color(0.88, 0.16, 0.18)
-	var dark_red := Color(0.48, 0.06, 0.08)
-	var light_red := Color(1.0, 0.45, 0.45)
-	
-	# Winning Glow
-	if is_winning:
-		var pulse := 0.5 + 0.5 * sin(glow_t)
-		var glow_c := Color(1.0, 0.9, 0.2, 0.7 * pulse)
-		draw_line(Vector2(-arm_len, -arm_len), Vector2(arm_len, arm_len), glow_c, thickness + 16.0)
-		draw_line(Vector2(-arm_len, arm_len), Vector2(arm_len, -arm_len), glow_c, thickness + 16.0)
-
-	# 1. Soft Drop Shadow
-	var shadow_offset := Vector2(0, 6)
-	draw_line(Vector2(-arm_len, -arm_len) + shadow_offset, Vector2(arm_len, arm_len) + shadow_offset, Color(0, 0, 0, 0.4), thickness + 4.0)
-	draw_line(Vector2(-arm_len, arm_len) + shadow_offset, Vector2(arm_len, -arm_len) + shadow_offset, Color(0, 0, 0, 0.4), thickness + 4.0)
-	
-	# 2. Dark Bevel Base
-	draw_line(Vector2(-arm_len, -arm_len), Vector2(arm_len, arm_len), dark_red, thickness + 2.0)
-	draw_line(Vector2(-arm_len, arm_len), Vector2(arm_len, -arm_len), dark_red, thickness + 2.0)
-	
-	# 3. Main Carmine Cross Body
-	draw_line(Vector2(-arm_len, -arm_len), Vector2(arm_len, arm_len), base_red, thickness)
-	draw_line(Vector2(-arm_len, arm_len), Vector2(arm_len, -arm_len), base_red, thickness)
-	
-	# 4. Top Bevel Specular Highlights
-	draw_line(Vector2(-arm_len, -arm_len) + Vector2(-1, -1), Vector2(arm_len, arm_len) + Vector2(-1, -1), light_red, thickness * 0.35)
-	draw_line(Vector2(-arm_len, arm_len) + Vector2(-1, -1), Vector2(arm_len, -arm_len) + Vector2(-1, -1), light_red, thickness * 0.35)
-	
-	# 5. Core Central Shine
-	draw_circle(Vector2(-4, -4), thickness * 0.45, Color(1.0, 0.8, 0.8, 0.6))
-	draw_circle(Vector2(-4, -4), thickness * 0.22, Color(1.0, 1.0, 1.0, 0.8))
-
-func _draw_realistic_o(hs: float) -> void:
-	var outer_r := hs * 0.72
-	var inner_r := hs * 0.38
-	var thickness := outer_r - inner_r
-	var mid_r := (outer_r + inner_r) * 0.5
-	
-	var gold_base := Color(0.96, 0.76, 0.16)
-	var gold_dark := Color(0.55, 0.38, 0.05)
-	var gold_light := Color(1.0, 0.95, 0.60)
-	var gold_spec := Color(1.0, 1.0, 0.90)
-	
-	# Winning Glow
-	if is_winning:
-		var pulse := 0.5 + 0.5 * sin(glow_t)
-		draw_circle(Vector2.ZERO, outer_r + 8.0 + pulse * 6.0, Color(1.0, 0.9, 0.2, 0.6 * pulse))
-	
-	# 1. Soft Drop Shadow
-	draw_arc(Vector2(0, 6), mid_r, 0, TAU, 36, Color(0, 0, 0, 0.4), thickness + 4.0, true)
-	
-	# 2. Dark Ring Bevel Base
-	draw_arc(Vector2.ZERO, mid_r, 0, TAU, 36, gold_dark, thickness + 2.0, true)
-	
-	# 3. Metallic Gold Torus Body
-	draw_arc(Vector2.ZERO, mid_r, 0, TAU, 36, gold_base, thickness, true)
-	
-	# 4. Top-Left Arc Highlight
-	draw_arc(Vector2(-1, -1), mid_r, PI * 0.75, PI * 1.75, 24, gold_light, thickness * 0.45, true)
-	
-	# 5. Glossy Specular Highlights (Torus reflections)
-	draw_arc(Vector2(-1, -1), outer_r - 2.0, PI * 0.9, PI * 1.5, 16, gold_spec, 2.5, true)
-	draw_arc(Vector2(1, 1), inner_r + 2.0, PI * 0.9, PI * 1.5, 16, gold_spec, 2.0, true)
-
-func play_spawn_animation() -> void:
-	if _spawn:
-		_spawn.kill()
-	if Quality3D.reduced_motion():
-		scale = Vector2.ONE
-		modulate.a = 1.0
+	piece_type = PieceType.EMPTY
+	if Quality3D.reduced_motion() or not is_inside_tree():
 		return
-	scale = Vector2(1.45, 1.45)
-	modulate.a = 0.0
-	var tw := create_tween()
-	_spawn = tw
-	tw.set_parallel(true)
-	tw.tween_property(self, "modulate:a", 1.0, 0.12)
-	tw.tween_property(self, "scale", Vector2(1.0, 1.0), 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_body.show()
+	_from = to - position
+	var motion := _animate()
+	motion.tween_method(_retreat, 0.0, 1.0, EXIT)
+	motion.tween_callback(_body.hide)
+
+
+func _retreat(t: float) -> void:
+	_body.position = _from * t * t + Vector3.UP * sin(t * PI) * 0.35
+	_body.scale = Vector3.ONE * (1.0 - 0.35 * t)
+
+
+# ------------------------------------------------------------------- geometria
+
+static func _mesh_of(type: PieceType) -> ArrayMesh:
+	if not _meshes.has(type):
+		_meshes[type] = _cross() if type == PieceType.X_PIECE else _ring()
+	return _meshes[type]
+
+
+## X de latão: chanfro embaixo e duas águas que sobem até a aresta do meio.
+static func _cross() -> ArrayMesh:
+	var rings: Array[PackedVector3Array] = []
+	for step in [[0.0, 0.0], [0.003, 0.088], [0.004, 0.092], [0.006, 0.096], [0.016, 0.106], [0.020, 0.108],
+			[0.030, 0.113], [0.100, 0.162], [0.110, 0.167], [0.114, 0.168]]:
+		rings.append(Board._raise(_cross_outline(step[0]), step[1]))
+	var center := PackedVector3Array()
+	center.resize(rings[0].size())
+	center.fill(Vector3(0, 0.168, 0))
+	rings.append(center)
+	var st := Board.surface()
+	Board.loft(st, rings)
+	var mesh := ArrayMesh.new()
+	Board._finish(mesh, st, Board.brass())
+	return mesh
+
+
+## Contorno do X recuado de `inset`: braços de canto vivo e axilas arredondadas.
+static func _cross_outline(inset: float) -> PackedVector2Array:
+	const REACH := 0.435
+	const HALF := 0.116
+	const TIP := 0.030
+	const PIT := 0.050
+	var points := PackedVector2Array()
+	var round_tip := maxf(TIP - inset, 0.0)
+	var back := maxf(TIP, inset)
+	for k in 4:
+		var turn := PI * 0.25 + k * PI * 0.5
+		for side: float in [-1.0, 1.0]:
+			var corner := Vector2(REACH - back, side * (HALF - back))
+			var start := -PI * 0.5 if side < 0.0 else 0.0
+			for i in 5:
+				points.append((corner + Vector2.from_angle(start + PI * 0.5 * i / 4.0) * round_tip).rotated(turn))
+		for i in 7:
+			var angle := PI * 1.5 - PI * 0.5 * i / 6.0
+			points.append((Vector2.ONE * (HALF + PIT) + Vector2.from_angle(angle) * (PIT + inset)).rotated(turn))
+	return points
+
+
+## O anel de marfim torneado, com o filete de latão embutido no alto.
+static func _ring() -> ArrayMesh:
+	const MID := 0.281
+	const BAND := 0.106
+	var outside: Array[PackedVector3Array] = [_circle(MID + BAND, 0.0), _circle(MID + BAND - 0.001, 0.05)]
+	var inside: Array[PackedVector3Array] = []
+	for i in range(1, 9):
+		var a := deg_to_rad(i * 10.0)
+		outside.append(_circle(MID + cos(a) * BAND, 0.05 + sin(a) * 0.115))
+		inside.push_front(_circle(MID - cos(a) * BAND, 0.05 + sin(a) * 0.115))
+	outside.append(_circle(MID + 0.015, 0.1645))
+	outside.append(_circle(MID + 0.013, 0.150))
+	inside.push_front(_circle(MID - 0.015, 0.1645))
+	inside.push_front(_circle(MID - 0.013, 0.150))
+	inside.append(_circle(MID - BAND + 0.001, 0.05))
+	inside.append(_circle(MID - BAND, 0.0))
+	var ivory := Board.surface()
+	Board.loft(ivory, outside)
+	Board.loft(ivory, inside)
+	var fillet := Board.surface()
+	Board.loft(fillet, [_circle(MID + 0.0135, 0.155), _circle(MID + 0.008, 0.166),
+		_circle(MID - 0.008, 0.166), _circle(MID - 0.0135, 0.155)] as Array[PackedVector3Array])
+	var mesh := ArrayMesh.new()
+	var bone := MaterialFactory3D.get_ivory().duplicate() as StandardMaterial3D
+	bone.albedo_color = Color(0.92, 0.86, 0.74)
+	Board._finish(mesh, ivory, bone)
+	Board._finish(mesh, fillet, Board.brass())
+	return mesh
+
+
+static func _circle(radius: float, y: float) -> PackedVector3Array:
+	var ring := PackedVector3Array()
+	for i in 56:
+		var dir := Vector2.from_angle(TAU * i / 56.0)
+		ring.append(Vector3(dir.x * radius, y, dir.y * radius))
+	return ring

@@ -1,10 +1,6 @@
-[gd_scene load_steps=6 format=3 uid="uid://pokergameuid"]
+[gd_scene load_steps=2 format=3 uid="uid://pokergameuid"]
 
 [ext_resource type="Script" path="res://games/poker/PokerGame.gd" id="1_script"]
-[ext_resource type="PackedScene" uid="uid://tabletopenv3duid" path="res://shared/3d/TabletopEnvironment3D.tscn" id="2_env"]
-[ext_resource type="Script" path="res://games/poker/PokerHUD.gd" id="3_hud"]
-[ext_resource type="Script" path="res://games/poker/PokerRoom.gd" id="4_room"]
-[ext_resource type="Script" path="res://addons/jogos_core/input/jogos_tap_button.gd" id="5_tap"]
 
 [node name="PokerGame" type="Control"]
 layout_mode = 3
@@ -15,94 +11,17 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_script")
 
-[node name="TabletopEnvironment3D" parent="." instance=ExtResource("2_env")]
-
-[node name="CardsRoot" type="Node3D" parent="."]
-
-[node name="Backdrop" type="CanvasLayer" parent="."]
-layer = -2
-
-[node name="Room" type="Control" parent="Backdrop"]
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 2
-script = ExtResource("4_room")
-
-[node name="UI" type="Control" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-script = ExtResource("3_hud")
-
-[node name="HandName" type="Label" parent="UI"]
-layout_mode = 0
-mouse_filter = 2
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="Status" type="Label" parent="UI"]
-layout_mode = 0
-mouse_filter = 2
-theme_override_font_sizes/font_size = 26
-horizontal_alignment = 1
-vertical_alignment = 1
-autowrap_mode = 3
-
-[node name="Prizes" type="Button" parent="UI"]
-script = ExtResource("5_tap")
-custom_minimum_size = Vector2(142, 88)
-layout_mode = 0
-text = "POKER_PAYOUT_TABLE"
-
-[node name="Controls" type="HBoxContainer" parent="UI"]
+[node name="Controls" type="Control" parent="."]
 metadata/mobile_hud_band = "bottom"
 metadata/mobile_hud_margin = 12.0
+metadata/allow_overlay = true
+custom_minimum_size = Vector2(0, 88)
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_top = -100.0
-offset_bottom = -30.0
 grow_horizontal = 2
 grow_vertical = 0
-theme_override_constants/separation = 12
-alignment = 1
-
-[node name="BtnBetMinus" type="Button" parent="UI/Controls"]
-script = ExtResource("5_tap")
-custom_minimum_size = Vector2(96, 88)
-layout_mode = 2
-text = "−5"
-
-[node name="Bet" type="Label" parent="UI/Controls"]
-custom_minimum_size = Vector2(110, 88)
-layout_mode = 2
-horizontal_alignment = 1
-vertical_alignment = 1
-theme_override_font_sizes/font_size = 26
-theme_override_constants/line_spacing = 0
-
-[node name="BtnBetPlus" type="Button" parent="UI/Controls"]
-script = ExtResource("5_tap")
-custom_minimum_size = Vector2(96, 88)
-layout_mode = 2
-text = "+5"
-
-[node name="BtnHold" type="Button" parent="UI/Controls"]
-script = ExtResource("5_tap")
-visible = false
-custom_minimum_size = Vector2(204, 88)
-layout_mode = 2
-text = "POKER_HOLD_ALL"
-
-[node name="BtnAction" type="Button" parent="UI/Controls"]
-script = ExtResource("5_tap")
-custom_minimum_size = Vector2(300, 88)
-layout_mode = 2
-text = "POKER_BTN_DEAL"
+mouse_filter = 2

@@ -2,9 +2,11 @@ extends CanvasLayer
 
 ## Informações projetadas nos limites reais dos mapas. Não recebe toques.
 const Badge := preload("res://games/batalha_naval/ShipBadge.gd")
-const ICE := Color("91e0f4")
-const CORAL := Color("ffad87")
+const ICE := TableStyle.CREAM
+const CORAL := TableStyle.RED
 
+## O estojo dos alvos: madeira por baixo da lista de navios.
+var _case := Panel.new()
 var _enemy: Label
 var _ally: Label
 var _targets: Label
@@ -16,9 +18,12 @@ var _results: Dictionary = {}
 
 func _ready() -> void:
 	layer = 0
-	_enemy = _label("BATTLESHIP_ENEMY_FLEET", CORAL)
-	_ally = _label("BATTLESHIP_YOUR_FLEET", ICE)
-	_targets = _label("BATTLESHIP_TARGETS", UIKit.TEXTO_FRACO)
+	_case.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_case.add_theme_stylebox_override("panel", case_style())
+	add_child(_case)
+	_enemy = _label("BATTLESHIP_ENEMY_FLEET", TableStyle.GOLD)
+	_ally = _label("BATTLESHIP_YOUR_FLEET", TableStyle.GOLD)
+	_targets = _label("BATTLESHIP_TARGETS", TableStyle.GOLD)
 	_outgoing = _label("", Color.WHITE)
 	_incoming = _label("", Color.WHITE)
 	for definition in BattleshipRules.SHIP_DEFS:
@@ -79,6 +84,9 @@ func arrange(camera: Camera3D, radar: Board3D, fleet: Board3D, wide: bool) -> vo
 		area = Rect2(defense.position.x, defense.end.y + 50.0,
 			defense.size.x, attack.end.y - defense.end.y - 50.0)
 	_targets.position = area.position - Vector2(0, 45)
+	_case.position = area.position
+	_case.size = area.size
+	area = area.grow(-8.0)
 	var row := area.size.y / _ships.size()
 	var columns := 3 if row < 32 else 1
 	if columns > 1:
@@ -118,6 +126,12 @@ func _fit_result(label: Label, title: Label) -> void:
 	label.text = full if width <= label.custom_minimum_size.x else parts[0]
 
 
+static func case_style() -> StyleBoxFlat:
+	var wood := TableStyle.plate(Color("2c1712"), TableStyle.BRASS, 14)
+	wood.border_width_bottom = 5
+	return wood
+
+
 static func style(button: Button, fill: Color, border: Color, text: Color) -> void:
 	for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
 		var box := StyleBoxFlat.new()
@@ -130,11 +144,11 @@ static func style(button: Button, fill: Color, border: Color, text: Color) -> vo
 		elif state == "pressed" or state == "hover_pressed":
 			box.bg_color = fill.darkened(0.2)
 		elif state == "disabled":
-			box.bg_color = Color("152c40")
-			box.border_color = Color("244159")
+			box.bg_color = Color("241e20")
+			box.border_color = Color("4d4132")
 		button.add_theme_stylebox_override(state, box)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		button.add_theme_color_override(key, text)
-	button.add_theme_color_override("font_disabled_color", Color("8da6b9"))
+	button.add_theme_color_override("font_disabled_color", TableStyle.MUTED)
 	button.add_theme_constant_override("outline_size", 0)
 	button.add_theme_font_size_override("font_size", UIKit.FONTE_CORPO)

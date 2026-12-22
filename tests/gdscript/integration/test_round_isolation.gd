@@ -250,10 +250,49 @@ func test_pausa_ou_perda_de_foco_descarta_pressed_nativo() -> void:
 
 func test_velha_casas_e_pecas_alinhadas_com_o_tabuleiro() -> void:
 	var game: Node = await _game("jogo_da_velha/TicTacToeGame")
-	var center: Vector2 = game.get_node("BoardContainer/TicTacToeBoardVisual").global_position
-	assert_eq(game.grid_container.get_child(4).get_global_rect(), Rect2(center - Vector2(80, 80), Vector2(160, 160)))
-	assert_eq(game.piece_nodes[4].global_position, center)
-	assert_false(game.grid_container.get_child(5).get_global_rect().has_point(center + Vector2(79, 0)))
+	var camera: Camera3D = game.env_3d.camera
+	for i in 9:
+		var center := camera.unproject_position(game.board_view.cell_center(i))
+		assert_eq(game.picker.target_at(center), i)
+		assert_eq(game.piece_nodes[i].global_position, game.board_view.cell_center(i))
+	# A divisória entre duas casas pertence à mais próxima, e fora da caixa não há casa.
+	var center := camera.unproject_position(game.board_view.cell_center(4))
+	var right := camera.unproject_position(game.board_view.cell_center(5))
+	assert_eq(game.picker.target_at(center.lerp(right, 0.48)), 4)
+	assert_eq(game.picker.target_at(center.lerp(right, 0.52)), 5)
+	assert_null(game.picker.target_at(Vector2(360, 130)))
+	assert_null(game.picker.target_at(Vector2(360, 1240)))
+
+
+func test_velha_toque_na_caixa_joga_uma_vez_na_casa_certa() -> void:
+	var game: Node = await _game("jogo_da_velha/TicTacToeGame")
+	game._on_top_bar_mode_pressed(false)
+	var camera: Camera3D = game.env_3d.camera
+	var at := camera.unproject_position(game.board_view.cell_center(6))
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = at
+		event.global_position = at
+		event.pressed = down
+		viewport.push_input(event, true)
+	assert_eq(Array(game.board.cells), [0, 0, 0, 0, 0, 0, 1, 0, 0])
+	assert_false(game.is_player_turn)
+
+
+func test_velha_vareta_aparece_na_vitoria_e_some_no_reinicio() -> void:
+	var game: Node = await _game("jogo_da_velha/TicTacToeGame")
+	game._on_top_bar_mode_pressed(false)
+	for cell in [0, 3, 1, 4, 2]:
+		game._on_cell_pressed(cell)
+	assert_true(game.game_over)
+	await wait_seconds(1.0)
+	assert_true(game.board_view.strike_visible())
+	game.restart_game()
+	assert_false(game.board_view.strike_visible())
+	for piece in game.piece_nodes:
+		assert_eq(piece.piece_type, 0)
+		assert_false(piece.is_winning)
 
 
 func test_ludo_arrasto_sobre_outro_peao_preserva_origem() -> void:

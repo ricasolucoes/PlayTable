@@ -99,10 +99,6 @@ var _ia_pensando: bool = false
 var pausa_ia: float = PAUSA_IA
 var pausa_revelacao: float = PAUSA_REVELACAO
 
-## Jogadas que chegaram antes da semente (o convidado entra na cena depois do
-## anfitriao) e sao aplicadas quando a partida abre.
-var _pendentes: Array = []
-var _partida_iniciada: bool = false
 ## Sobe a cada partida nova: corrotina que acorda numa partida antiga desiste.
 var _geracao: int = 0
 var _montado_para: Vector2i = Vector2i(-1, -1)
@@ -135,8 +131,6 @@ func _start_new_game() -> void:
 	_geracao += 1
 	game_over = false
 	fase = Fase.ESPERA
-	_partida_iniciada = false
-	_pendentes.clear()
 	_ia_pensando = false
 	ai_level = DifficultyManager.get_level(game_id)
 	var cfg := MastermindRules.config_do_degrau(ai_level)
@@ -150,22 +144,13 @@ func _start_new_game() -> void:
 	sync = MatchSync.new(self, table)
 	sync.start()
 	_limpar_mesa()
-	if sync.waiting_for_deal():
-		set_status(tr("NET_WAITING_DEAL"))
-		_atualizar_botoes()
-		return
 	_iniciar_partida()
 
 
 func _iniciar_partida() -> void:
-	_partida_iniciada = true
 	resultado.clear()
 	tempos.clear()
 	_iniciar_rodada(1)
-	var fila := _pendentes.duplicate()
-	_pendentes.clear()
-	for msg in fila:
-		_aplicar(int(msg["seat"]), msg["a"])
 
 
 func _iniciar_rodada(r: int) -> void:
@@ -730,16 +715,9 @@ func _pintar_modo() -> void:
 func _on_net_move(payload: Dictionary) -> void:
 	if sync == null:
 		return
-	var msg := sync.accept(payload)
-	match str(msg.get("t", "")):
-		"deal":
-			if not _partida_iniciada:
-				_iniciar_partida()
-		"act":
-			if _partida_iniciada:
-				_aplicar(int(msg["seat"]), msg["a"])
-			else:
-				_pendentes.append(msg)
+	var act := sync.accept(payload)
+	if not act.is_empty():
+		_aplicar(act["seat"], act["a"])
 
 
 # --------------------------------------------------------------------- mesa

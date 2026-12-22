@@ -5,7 +5,7 @@ extends Control
 signal dealt
 
 const Rules := preload("res://games/poker/HoldemRules.gd")
-const Hud := preload("res://games/poker/PokerHUD.gd")
+const Chips := preload("res://games/roleta_americana/RouletteTable.gd")
 const ROOM := preload("res://shared/assets/poker/sala_holdem.png")
 const DEALER := preload("res://shared/assets/poker/crupie.png")
 const Gesture := preload("res://games/poker/HoldemGesture.gd")
@@ -21,6 +21,11 @@ const RELEASE := 0.46
 const POSES := [0, 1, 2, 3, 4, 5, 5, 4, 1, 0]
 
 var game: Rules
+## Cadeira de quem está no aparelho. As regras usam a cadeira da mesa; o desenho,
+## os gestos e `visible_hands` usam a posição na tela, com esta cadeira embaixo.
+var me := 0
+## Nomes das pessoas da partida em rede, por cadeira.
+var people := {}
 var message := ""
 var dealing := false
 var pose := 0
@@ -46,6 +51,43 @@ func _ready() -> void:
 	set_process(false)
 
 
+## Posição na tela de uma cadeira da mesa.
+func place_of(seat: int) -> int:
+	return posmod(seat - me, Rules.COUNT)
+
+
+## Cadeira da mesa que aparece numa posição da tela.
+func seat_at(place: int) -> int:
+	return (place + me) % Rules.COUNT
+
+
+## O retrato acompanha a cadeira. A cadeira 0 não tem retrato e, vista por outra
+## pessoa, usa o da cadeira de quem olha, que ali ninguém vê.
+func _face(place: int) -> int:
+	var seat := seat_at(place)
+	return seat if seat > 0 else me
+
+
+func seat_name(seat: int) -> String:
+	if seat == me:
+		return tr("HE_YOU")
+	return people.get(seat, NAMES[_face(place_of(seat))])
+
+
+## Mesa vazia, sem nada a caminho.
+func clear() -> void:
+	dealing = false
+	visible_board = 0
+	visible_hands.fill(0)
+	_deliveries.clear()
+	_cursor = 0
+	_progress = 0.0
+	_award_time = 1.0
+	for motion in gestures:
+		motion.play(Kind.REST)
+	queue_redraw()
+
+
 func distribute() -> void:
 	_deliveries.clear()
 	if game.board.is_empty():
@@ -56,13 +98,13 @@ func distribute() -> void:
 			motion.play(Kind.REST)
 		if not Quality3D.reduced_motion():
 			# Os blinds entram enquanto a crupiê começa a distribuir.
-			if game.small != 0:
-				gestures[game.small].play(Kind.BET)
-			if game.big != 0:
-				gestures[game.big].play(Kind.BET, 0.27)
+			if game.small != me:
+				gestures[place_of(game.small)].play(Kind.BET)
+			if game.big != me:
+				gestures[place_of(game.big)].play(Kind.BET, 0.27)
 		for pass_index in 2:
 			for i in game.order:
-				_deliveries.append(Vector2i(i, pass_index))
+				_deliveries.append(Vector2i(place_of(i), pass_index))
 	else:
 		for i in range(visible_board, game.board.size()):
 			_deliveries.append(Vector2i(COMMUNITY, i))
@@ -77,7 +119,7 @@ func distribute() -> void:
 
 func show_action(i: int) -> void:
 	var seat := game.seats[i]
-	var motion := gestures[i]
+	var motion := gestures[place_of(i)]
 	if seat.folded:
 		motion.play(Kind.FOLD)
 	elif seat.action == "HE_CHECKED":
@@ -88,7 +130,7 @@ func show_action(i: int) -> void:
 	# A cadeira local não tem retrato. O objeto parte direto do feltro.
 	if Quality3D.reduced_motion():
 		motion.advance(0, true)
-	elif i == 0:
+	elif i == me:
 		motion.advance(Gesture.FOLD_RELEASE if seat.folded else Gesture.BET_RELEASE)
 	set_process(true)
 	queue_redraw()
@@ -105,8 +147,8 @@ func turn_started() -> float:
 		for motion in gestures:
 			wait = maxf(wait, motion.remaining_flight())
 		return wait
-	if game.actor > 0 and not gestures[game.actor].moving():
-		gestures[game.actor].play(Kind.WATCH)
+	if game.actor != me and not gestures[place_of(game.actor)].moving():
+		gestures[place_of(game.actor)].play(Kind.WATCH)
 	set_process(true)
 	return 0
 
@@ -115,7 +157,7 @@ func show_result() -> void:
 	var reduced := Quality3D.reduced_motion()
 	_award_time = 1.0 if reduced else 0.0
 	for i in range(1, Rules.COUNT):
-		var seat := game.seats[i]
+		var seat := game.seats[seat_at(i)]
 		var motion := gestures[i]
 		if seat.folded:
 			continue
@@ -138,7 +180,7 @@ func _watch_table(delta: float) -> void:
 		return
 	for step in Rules.COUNT - 1:
 		_observer = _observer % (Rules.COUNT - 1) + 1
-		if not game.seats[_observer].folded and not gestures[_observer].moving():
+		if not game.seats[seat_at(_observer)].folded and not gestures[_observer].moving():
 			gestures[_observer].play(Kind.WATCH)
 			break
 	_glance_in = 2.8 + 0.23 * _observer
@@ -148,7 +190,7 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	var reduced := Quality3D.reduced_motion()
-	var observing := not reduced and not dealing and game.actor == 0
+	var observing := not reduced and not dealing and game.actor == me
 	if observing:
 		_watch_table(delta)
 	var animating := _award_time < 1.0
@@ -205,7 +247,7 @@ func _text(value: String, center: Vector2, width: float, px: float, color := IVO
 
 
 func _plate(center: Vector2, extent: Vector2, border: Color, fill := NIGHT) -> void:
-	draw_style_box(Hud._plate(fill, border, roundi(15 * _scale)), Rect2(center - extent * 0.5, extent))
+	draw_style_box(TableStyle.plate(fill, border, roundi(15 * _scale)), Rect2(center - extent * 0.5, extent))
 
 
 func _draw() -> void:
@@ -228,9 +270,9 @@ func _draw() -> void:
 			_card(slot, game.board[i], 0, true)
 		else:
 			_plate(slot.get_center(), slot.size, Color("d5d49f60"), Color("001a1428"))
-	if game.number and not game.seats[0].folded:
+	if game.number and not game.seats[me].folded:
 		for i in visible_hands[0]:
-			_card(_slot(0, i), game.seats[0].hand[i], (i * 2 - 1) * 0.07, true)
+			_card(_slot(0, i), game.seats[me].hand[i], (i * 2 - 1) * 0.07, true)
 		_draw_hero_bet()
 	for i in Rules.COUNT:
 		_draw_objects(i)
@@ -307,9 +349,9 @@ func _actor_rect(i: int) -> Rect2:
 func _draw_opponent(i: int) -> void:
 	var left := i <= 2
 	var upper := i == 2 or i == 3
-	var seat := game.seats[i]
+	var seat := game.seats[seat_at(i)]
 	var motion := gestures[i]
-	var active := game.actor == i and not dealing
+	var active := game.actor == seat_at(i) and not dealing
 	var winner := seat.prize > 0
 	var dim := seat.folded or (game.number == 0 and seat.stack == 0)
 	var center := _seat_center(i)
@@ -317,7 +359,7 @@ func _draw_opponent(i: int) -> void:
 	var side := rect.size.x
 	var at := rect.position
 	if not upper:
-		var chair := Hud._plate(Color("381620"), Color("72402c"), roundi(side * 0.24))
+		var chair := TableStyle.plate(Color("381620"), Color("72402c"), roundi(side * 0.24))
 		chair.shadow_size = 12
 		chair.shadow_offset = Vector2(0, 7)
 		draw_style_box(chair, Rect2(at + Vector2(0.052, 0.14) * side, Vector2(0.896, 0.86) * side))
@@ -328,8 +370,8 @@ func _draw_opponent(i: int) -> void:
 	var tint := Color("73676af0") if dim else Color.WHITE
 	if motion.kind == Kind.FOLD:
 		tint = Color.WHITE.lerp(tint, smoothstep(0.72, 1.2, motion.time))
-	draw_texture_rect_region(Gesture.SHEETS[i], rect, motion.source(i), tint)
-	var title := "%s   %d" % [NAMES[i], seat.stack]
+	draw_texture_rect_region(Gesture.SHEETS[_face(i)], rect, motion.source(_face(i)), tint)
+	var title := "%s   %d" % [seat_name(seat_at(i)), seat.stack]
 	var action: String = seat.action
 	if winner:
 		action = "+%d" % seat.prize
@@ -350,7 +392,7 @@ func _draw_opponent(i: int) -> void:
 	_text(title, center - Vector2(0, 14 if tall else 0) * text_scale, width - 16, 24, IVORY if not dim else Color("bcb4ac"))
 	if tall:
 		_text(action.strip_edges(), center + Vector2(0, 15) * text_scale, width - 14, 21, GREEN if winner else GOLD)
-	if game.number and game.button == i:
+	if game.number and game.button == seat_at(i):
 		_draw_button(center + Vector2((1 if left else -1) * width * 0.445, -26 * _scale))
 	if not _portrait and seat.stack > 0 and (not upper or _width >= 1240 * _scale):
 		var spot := center + Vector2((1 if left else -1) * (0.5 * width + 27 * _scale), 10 * _scale)
@@ -371,14 +413,14 @@ func _draw_button(center: Vector2) -> void:
 
 
 func _draw_hero_bet() -> void:
-	var seat := game.seats[0]
+	var seat := game.seats[me]
 	var spot := _slot(0, 0).get_center()
 	var gap := _slot(0, 0).size.x * 0.94
-	if game.button == 0:
+	if game.button == me:
 		_draw_button(spot - Vector2(gap, 0) if not _portrait else _point(0.5, 0.68))
 	if seat.bet > 0 and not game.finished:
 		spot = _slot(0, 1).get_center() + Vector2(gap + 23 * _scale, 0) if not _portrait else _point(0.5, 0.738)
-		Hud.Chips.draw_chip(self, spot, 24 * _scale, CHIP[1], str(seat.bet), false)
+		Chips.draw_chip(self, spot, 24 * _scale, CHIP[1], str(seat.bet), false)
 
 
 func _pot_center() -> Vector2:
@@ -463,7 +505,7 @@ func _draw_objects(i: int) -> void:
 		var radius := 16.0 * _scale
 		if i != 0:
 			var rect := _actor_rect(i)
-			start = rect.position + Gesture.CHIPS[i] * rect.size
+			start = rect.position + Gesture.CHIPS[_face(i)] * rect.size
 			radius = rect.size.x * 0.055
 		var p := start.lerp(_pot_icon(), ease(progress, 0.62))
 		p.y -= sin(PI * progress) * 22 * _scale
@@ -479,7 +521,7 @@ func _draw_muck(i: int, progress: float) -> void:
 		var width := slot.size.x
 		if i > 0:
 			var rect := _actor_rect(i)
-			start = rect.position + Gesture.CARDS[i] * rect.size
+			start = rect.position + Gesture.CARDS[_face(i)] * rect.size
 			width = rect.size.x * 0.145
 		# Os dois dorsos se separam no ar e se juntam perto da crupiê.
 		var t := clampf((progress - k * 0.085) / (1.0 - k * 0.085), 0, 1)
@@ -493,7 +535,8 @@ func _draw_muck(i: int, progress: float) -> void:
 
 
 func _draw_awards() -> void:
-	for i in game.winners:
+	for winner in game.winners:
+		var i := place_of(winner)
 		var target := _slot(0, 0).get_center()
 		if i > 0:
 			var rect := _actor_rect(i)
@@ -515,7 +558,7 @@ func _draw_flight() -> void:
 	var center := start.lerp(dest.get_center(), 1 - pow(1 - t, 1.6))
 	center.y -= sin(PI * t) * _dealer_size() * 0.115
 	var width := lerpf(_dealer_size() * 0.102, dest.size.x, t)
-	var card: Card = game.board[slot.y] if slot.x == COMMUNITY else game.seats[slot.x].hand[slot.y]
+	var card: Card = game.board[slot.y] if slot.x == COMMUNITY else game.seats[seat_at(slot.x)].hand[slot.y]
 	var extent := Vector2(width, width * 1.36)
 	var angle := (1.2 if dest.get_center().x < size.x * 0.5 else -1.2) * (1 - t)
 	_card(Rect2(center - extent * 0.5, extent), card, angle, false)

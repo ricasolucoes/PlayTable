@@ -4,6 +4,10 @@ extends Control
 ## na árvore depois que a carteira confirma o aceite da versão vigente.
 const MAIN_MENU := "res://core/telas/MainMenu.tscn"
 const CASINO_UI := preload("res://core/telas/CasinoUI.gd")
+const CARD := preload("res://core/telas/GameCard.gd")
+const UI := preload("res://core/telas/HubUI.gd")
+const CARD_WIDTH := 316.0
+const GAP := 16.0
 
 var _reviewing := false
 var _accept_failed := false
@@ -25,7 +29,7 @@ func _update_insets() -> void:
 	var wide := WalletService.can_play() and not _reviewing
 	var side := maxi(24, int((size.x - (1800 if wide else 820)) / 2))
 	if is_instance_valid(_grid):
-		_grid.columns = clampi(int((size.x - 2 * side - insets.x - insets.z) / 454), 1, 3)
+		_grid.columns = clampi(floori((size.x - 2 * side - insets.x - insets.z + GAP) / (CARD_WIDTH + GAP)), 1, 4)
 	$SafeArea.add_theme_constant_override("margin_top", 24 + ceili(insets.y))
 	$SafeArea.add_theme_constant_override("margin_bottom", 24 + ceili(insets.w))
 	$SafeArea.add_theme_constant_override("margin_left", side + ceili(insets.x))
@@ -68,19 +72,21 @@ func _refresh() -> void:
 		var tools := UIKit.hbox()
 		root.add_child(tools)
 		root.move_child(tools, 1)
-		tools.add_child(UIKit.expandir(CASINO_UI.balance(self, WalletService.can_play())))
+		var balance := CASINO_UI.balance(self, WalletService.can_play())
+		UI.style(balance)
+		tools.add_child(UIKit.expandir(balance))
 		if WalletService.can_play():
 			tools.add_child(UIKit.expandir(_button("BtnHistory", tr("ROULETTE_HISTORY"), WalletService.show_history.bind(self))))
 			if WalletService.balance() < WalletService.MIN_CHIP:
 				column.add_child(_other_games())
-			column.add_child(UIKit.paragrafo(tr("CASINO_DESCRIPTION"), UIKit.FONTE_CORPO, UIKit.TEXTO))
+			column.add_child(UI.paragraph(tr("CASINO_DESCRIPTION")))
 			_grid = GridContainer.new()
 			_grid.mouse_filter = MOUSE_FILTER_PASS
 			_grid.add_theme_constant_override("h_separation", 16)
 			_grid.add_theme_constant_override("v_separation", 16)
 			column.add_child(_grid)
 			for game in GameCatalog.get_casino_games():
-				_grid.add_child(UIKit.expandir(_game_card(game)))
+				_grid.add_child(_game_card(game))
 		else:
 			column.add_child(_locked_card())
 			column.add_child(_other_games())
@@ -90,25 +96,23 @@ func _refresh() -> void:
 func _header() -> HBoxContainer:
 	var row := UIKit.hbox()
 	row.add_child(_button("BtnVoltar", tr("BTN_BACK"), _exit_menu))
-	var title := UIKit.rotulo(tr("CASINO_TITLE"), UIKit.FONTE_TITULO, UIKit.OURO)
+	var title := UI.trimmed(tr("CASINO_TITLE"), UI.FONT_PAGE)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(UIKit.expandir(title))
-	var settings := _button("BtnAjustes", "⚙", WalletService.show_settings.bind(self))
-	settings.tooltip_text = tr("CASINO_SETTINGS_LABEL")
-	settings.accessibility_name = settings.tooltip_text
-	settings.add_theme_font_size_override("font_size", UIKit.FONTE_TITULO)
+	row.add_child(title)
+	var settings := _button("BtnAjustes", "", WalletService.show_settings.bind(self))
+	TableGlyph.apply(settings, TableGlyph.Kind.FILTER, tr("CASINO_SETTINGS_LABEL"))
 	row.add_child(settings)
 	return row
 
 
 func _locked_card() -> PanelContainer:
-	var panel := UIKit.cartao()
+	var panel := UI.surface(24)
 	var column := UIKit.vbox(18)
 	panel.add_child(column)
 	var wheel := CASINO_UI.wheel()
 	wheel.custom_minimum_size.y = 250
 	column.add_child(wheel)
-	var title := UIKit.rotulo("🎰 " + tr("CASINO_LOCKED"), UIKit.FONTE_SECAO, UIKit.OURO)
+	var title := UI.label(tr("CASINO_LOCKED"), UI.FONT_SECTION)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	column.add_child(UIKit.paragrafo(tr("CASINO_LOCK_HINT") % WalletService.UNLOCK_AT, UIKit.FONTE_CORPO, UIKit.TEXTO))
@@ -129,50 +133,23 @@ func _other_games() -> VBoxContainer:
 	return column
 
 
-func _game_card(game: GameDefinition) -> PanelContainer:
-	var panel := UIKit.cartao()
+func _game_card(game: GameDefinition) -> Button:
 	var id := GameCatalog.game_id_of(game)
 	var config := WalletService.game_config(id)
-	var content := UIKit.vbox(10)
-	panel.add_child(content)
-	var row := UIKit.hbox(14)
-	row.size_flags_vertical = SIZE_EXPAND_FILL
-	content.add_child(row)
-	var social := game.title.begins_with("SOCIAL_")
-	if social:
-		var icon := UIKit.rotulo(game.icon, 58, UIKit.OURO)
-		icon.custom_minimum_size = Vector2(132, 132)
-		icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		row.add_child(icon)
-	else:
-		var art := TextureRect.new()
-		art.texture = load("res://shared/casino/art/%s.png" % id)
-		art.mouse_filter = MOUSE_FILTER_IGNORE
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		art.custom_minimum_size = Vector2(132, 132)
-		row.add_child(art)
-	var column := UIKit.vbox(8)
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(UIKit.expandir(column))
-	column.add_child(UIKit.paragrafo(game.display_name(), UIKit.FONTE_SECAO, UIKit.OURO))
-	column.add_child(UIKit.paragrafo(game.display_description(), 26, UIKit.TEXTO))
-	var controls := UIKit.hbox(10)
-	content.add_child(controls)
-	var available := game.is_implemented and (social or not config.is_empty())
-	var tag := tr("CASINO_UNAVAILABLE")
+	# O Video Poker joga com as fichas da própria mesa e não tem aposta em PT.
+	var own_chips := config.is_empty() and id == "video_poker"
+	var available := game.is_implemented and (own_chips or not config.is_empty())
+	var line := tr("CASINO_UNAVAILABLE")
 	if available:
-		tag = tr("SOCIAL_FREE") if social else tr("CASINO_AVAILABLE") % config.minimum
-	var status := UIKit.paragrafo(tag, 26, UIKit.VERDE if available else UIKit.OURO)
-	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	controls.add_child(status)
-	var play := _button("Btn_" + id, tr("CASINO_OPEN"), _open_game.bind(game), true)
-	play.custom_minimum_size.x = 130
-	play.disabled = not available
-	play.accessibility_name = "%s — %s" % [play.text, game.display_name()]
-	controls.add_child(play)
-	return panel
+		line = tr("CASINO_TABLE_CHIPS") if own_chips else tr("CASINO_MINIMUM") % config.minimum
+	var card := CARD.build_for(game, line, Callable())
+	card.name = "Btn_" + id
+	card.focus_mode = Control.FOCUS_ALL
+	card.disabled = not available
+	CASINO_UI.connect_action(card, _open_game.bind(game))
+	if AudioManager:
+		card.button_down.connect(AudioManager.play_click)
+	return card
 
 
 func _open_game(game: GameDefinition) -> void:
@@ -189,12 +166,11 @@ func show_notice() -> void:
 
 
 func _notice() -> PanelContainer:
-	var panel := PanelContainer.new()
+	var panel := UI.surface(28)
 	panel.name = "AvisoCassino"
-	panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	var column := UIKit.vbox(20)
 	panel.add_child(column)
-	var title := UIKit.rotulo(tr("CASINO_NOTICE_TITLE"), UIKit.FONTE_TITULO, UIKit.OURO)
+	var title := UI.paragraph(tr("CASINO_NOTICE_TITLE"), UI.FONT_PAGE, UI.TEXT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	column.add_child(UIKit.paragrafo(tr("CASINO_NOTICE_COINS"), UIKit.FONTE_CORPO, UIKit.TEXTO))
@@ -223,7 +199,8 @@ func _close_notice() -> void:
 
 
 func _button(id: String, label: String, action: Callable, highlight: bool = false) -> Button:
-	var b := UIKit.chip(label, UIKit.OURO) if highlight else UIKit.botao(label)
+	var b := UIKit.botao(label)
+	UI.style(b, UI.Look.PRIMARY if highlight else UI.Look.PLAIN)
 	b.name = id
 	CASINO_UI.connect_action(b, action)
 	if AudioManager:

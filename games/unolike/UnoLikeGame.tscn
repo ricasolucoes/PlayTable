@@ -1,7 +1,6 @@
-[gd_scene load_steps=3 format=3 uid="uid://unolikegameuid"]
+[gd_scene load_steps=2 format=3 uid="uid://unolikegameuid"]
 
 [ext_resource type="Script" path="res://games/unolike/UnoLikeGame.gd" id="1_script"]
-[ext_resource type="PackedScene" uid="uid://tabletopenv3duid" path="res://shared/3d/TabletopEnvironment3D.tscn" id="2_env"]
 [ext_resource type="PackedScene" uid="uid://gameshelluid" path="res://shared/ui/GameShell.tscn" id="3_shell"]
 
 [node name="UnoLikeGame" type="Control"]
@@ -12,10 +11,6 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_script")
-
-[node name="TabletopEnvironment3D" parent="." instance=ExtResource("2_env")]
-
-[node name="CardsRoot" type="Node3D" parent="."]
 
 [node name="UI" type="Control" parent="."]
 layout_mode = 1
@@ -35,32 +30,16 @@ horizontal_alignment = 1
 clip_text = true
 mouse_filter = 2
 
-[node name="Actions" type="HBoxContainer" parent="UI"]
-metadata/mobile_hud_band = "bottom"
-metadata/mobile_hud_margin = 12.0
-layout_mode = 1
-anchors_preset = 12
-anchor_top = 1.0
-anchor_right = 1.0
-anchor_bottom = 1.0
-offset_left = 16.0
-offset_top = -300.0
-offset_right = -16.0
-offset_bottom = -204.0
-grow_horizontal = 2
-grow_vertical = 0
-theme_override_constants/separation = 16
-alignment = 1
-
-[node name="BtnDraw" type="Button" parent="UI/Actions"]
-custom_minimum_size = Vector2(140.0, 88.0)
-layout_mode = 2
+[node name="BtnDraw" type="Button" parent="UI"]
+custom_minimum_size = Vector2(150, 88)
+layout_mode = 0
 text = "DOMINO_BTN_DRAW"
 
 [node name="PlayerArea" type="Control" parent="UI"]
 custom_minimum_size = Vector2(0, 162)
 metadata/mobile_hud_band = "bottom"
 metadata/mobile_hud_margin = 12.0
+metadata/allow_overlay = true
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
@@ -78,6 +57,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 8.0
 offset_right = -8.0
+offset_bottom = -32.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -107,10 +87,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -210.0
-offset_top = -170.0
-offset_right = 210.0
-offset_bottom = 170.0
+offset_left = -300.0
+offset_top = -220.0
+offset_right = 300.0
+offset_bottom = 220.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -134,27 +114,23 @@ theme_override_constants/v_separation = 14
 columns = 2
 
 [node name="BtnRed" type="Button" parent="UI/ColorPickerModal/VBox/Grid"]
-self_modulate = Color(0.9, 0.25, 0.25, 1)
-custom_minimum_size = Vector2(176.0, 96.0)
+custom_minimum_size = Vector2(260, 160)
 layout_mode = 2
 text = "COLOR_RED"
 
 [node name="BtnBlue" type="Button" parent="UI/ColorPickerModal/VBox/Grid"]
-self_modulate = Color(0.2, 0.55, 0.9, 1)
-custom_minimum_size = Vector2(176.0, 96.0)
+custom_minimum_size = Vector2(260, 160)
 layout_mode = 2
 text = "COLOR_BLUE"
 
 [node name="BtnGreen" type="Button" parent="UI/ColorPickerModal/VBox/Grid"]
-self_modulate = Color(0.2, 0.75, 0.35, 1)
-custom_minimum_size = Vector2(176.0, 96.0)
+custom_minimum_size = Vector2(260, 160)
 layout_mode = 2
 text = "COLOR_GREEN"
 
 [node name="BtnYellow" type="Button" parent="UI/ColorPickerModal/VBox/Grid"]
-self_modulate = Color(0.95, 0.8, 0.1, 1)
-custom_minimum_size = Vector2(176.0, 96.0)
+custom_minimum_size = Vector2(260, 160)
 layout_mode = 2
 text = "COLOR_YELLOW"
 
-[connection signal="pressed" from="UI/Actions/BtnDraw" to="." method="_on_btn_draw_pressed"]
+[connection signal="pressed" from="UI/BtnDraw" to="." method="_on_btn_draw_pressed"]

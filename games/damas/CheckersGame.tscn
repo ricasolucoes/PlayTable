@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3 uid="uid://checkersgameuid"]
+[gd_scene load_steps=6 format=3 uid="uid://checkersgameuid"]
 
 [ext_resource type="Script" path="res://games/damas/CheckersGame.gd" id="1_script"]
 [ext_resource type="PackedScene" uid="uid://tabletopenv3duid" path="res://shared/3d/TabletopEnvironment3D.tscn" id="2_env"]
 [ext_resource type="PackedScene" uid="uid://board3duid" path="res://shared/3d/Board3D.tscn" id="3_board"]
 [ext_resource type="PackedScene" uid="uid://gameshelluid" path="res://shared/ui/GameShell.tscn" id="4_shell"]
+[ext_resource type="Script" path="res://games/damas/CheckersBoard3D.gd" id="5_board"]
 
 [node name="CheckersGame" type="Control"]
 layout_mode = 3
@@ -17,6 +18,7 @@ script = ExtResource("1_script")
 [node name="TabletopEnvironment3D" parent="." instance=ExtResource("2_env")]
 
 [node name="Board3D" parent="." instance=ExtResource("3_board")]
+script = ExtResource("5_board")
 
 [node name="PiecesRoot" type="Node3D" parent="."]
 

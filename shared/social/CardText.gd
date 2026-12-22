@@ -37,7 +37,11 @@ const TEXT := {
 	"suja +100": ["dirty +100", "sucia +100"],
 	"com curinga": ["with wild card", "con comodín"],
 	"Rivais": ["Rivals", "Rivales"],
-	"Bia e Dani venceram": ["Bia and Dani won", "Bia y Dani ganaron"],
+	"Vez de ": ["Turn · ", "Turno de "],
+	" comprou uma carta.": [" drew a card.", " robó una carta."],
+	" pegou o descarte.": [" took the discard.", " tomó el descarte."],
+	" venceram": [" won", " ganaron"],
+	"Fim da partida": ["Final result", "Resultado final"],
 	"3 jogos de 3": ["3 sets of 3", "3 grupos de 3"],
 	"Vira ": ["Upcard ", "Muestra "],
 	"Manilha ": ["Trump ", "Triunfo "],
@@ -54,6 +58,7 @@ const TEXT := {
 	"Sua soma": ["Your total", "Tu suma"],
 	"Você passou de 7,5.": ["You went over 7.5.", "Superaste 7,5."],
 	"A banca passou de 7,5. Você levou!": ["Dealer went over 7.5. You win!", "La banca superó 7,5. ¡Ganaste!"],
+	"Você fez mais pontos que a banca.": ["You beat the dealer.", "Superaste a la banca."],
 	"A banca fez mais pontos.": ["Dealer scored more.", "La banca sumó más."],
 	"Empate. Ponto da banca.": ["Tie. Dealer scores.", "Empate. Punto para la banca."],
 	"Próxima mão": ["Next hand", "Siguiente mano"],
@@ -81,9 +86,9 @@ const TEXT := {
 	"Vaza ": ["Trick ", "Baza "],
 	"Sua vez": ["Your turn", "Tu turno"],
 	"Jogue uma carta": ["Play a card", "Juega una carta"],
-	"Caio · seu parceiro": ["Caio · your partner", "Caio · tu compañero"],
-	"Nova mão. Você joga com Caio.": ["New hand. You play with Caio.", "Nueva mano. Juegas con Caio."],
-	"Você e Caio contra Bia e Duda.": ["You and Caio vs Bia and Duda.", "Tú y Caio contra Bia y Duda."],
+	" · seu parceiro": [" · your partner", " · tu compañero"],
+	"Nova mão. Você joga com ": ["New hand. You play with ", "Nueva mano. Juegas con "],
+	" contra ": [" vs ", " contra "],
 	"Três empates. Ninguém pontuou.": ["Three ties. No points.", "Tres empates. Sin puntos."],
 	"Pedido aceito. Vale ": ["Raise accepted. Value ", "Subida aceptada. Vale "],
 	" pediu ": [" called ", " pidió "],
@@ -93,25 +98,36 @@ const TEXT := {
 	"Correr": ["Fold", "Retirarse"],
 	"Jogar": ["Play", "Jugar"],
 	"Mão de ferro! Escolha sem olhar.": ["Blind hand! Pick without looking.", "¡Mano a ciegas! Elige sin mirar."],
-	"Confira a mão de Caio. Jogar vale ": ["Check Caio’s hand. Playing is worth ", "Mira la mano de Caio. Jugar vale "],
+	"Confira a mão de ": ["Check the hand of ", "Mira la mano de "],
+	" Jogar vale ": [" Playing is worth ", " Jugar vale "],
+	" estão decidindo.": [" are deciding.", " están decidiendo."],
 	"Mão de ": ["Hand at ", "Mano de "],
 	"Mão ": ["Hand ", "Mano "],
 	"Sua dupla venceu!": ["Your team won!", "¡Ganó tu equipo!"],
 	"Sua dupla aceitou jogar.": ["Your team agreed to play.", "Tu equipo aceptó jugar."],
 	"Sua dupla correu.": ["Your team folded.", "Tu equipo se retiró."],
-	"Bia e Duda aceitaram jogar.": ["Bia and Duda agreed to play.", "Bia y Duda aceptaron jugar."],
-	"Bia e Duda correram.": ["Bia and Duda folded.", "Bia y Duda se retiraron."],
-	"Bia e Duda venceram": ["Bia and Duda won", "Bia y Duda ganaron"],
+	" aceitaram jogar.": [" agreed to play.", " aceptaron jugar."],
+	"Sua dupla": ["Your team", "Tu equipo"],
 	"Elas correram.": ["They folded.", "Se retiraron."],
 	"Empate": ["Tie", "Empate"],
 	"Vale ": ["Worth ", "Vale "],
 	"Nós": ["Us", "Nosotros"],
 	"Elas": ["Them", "Ellas"],
+	"Você e ": ["You and ", "Tú y "],
 	"Você": ["You", "Tú"],
+	" e ": [" and ", " y "],
 }
 
 
-static func rules(id: String, locale: String, original: String) -> String:
+## `names` são os nomes em volta da mesa, com quem lê no índice 0.
+static func rules(id: String, locale: String, original: String, names: Array) -> String:
+	var text := _rules(id, locale, original)
+	if names.size() < 4 or locale not in ["en", "es"]:
+		return text
+	return text.format({"p": names[2], "a": names[1], "b": names[3]})
+
+
+static func _rules(id: String, locale: String, original: String) -> String:
 	if locale not in ["en", "es"]:
 		return original
 	var en := locale == "en"
@@ -127,12 +143,12 @@ static func rules(id: String, locale: String, original: String) -> String:
 			var variant := ("Fixed trumps, highest first · 4♣, 7♥, A♠, 7♦. Stakes · 2, 4, 6, 10, 12." if en else "Triunfos fijos de mayor a menor · 4♣, 7♥, A♠, 7♦. Valores · 2, 4, 6, 10, 12.")
 			if not mineiro:
 				variant = ("The rank after the upcard is trump (4 after 3). Trumps rank ♣ above ♥, ♠ and ♦. Stakes · 1, 3, 6, 9, 12." if en else "El valor siguiente a la muestra es triunfo (4 tras 3). Entre triunfos gana ♣ sobre ♥, ♠ y ♦. Valores · 1, 3, 6, 9, 12.")
-			var body := ("You and Caio play Bia and Duda. First to 12 wins. Each player plays one card. Highest wins and leads next. Win two tricks to take the hand. If one ties, the first trick winner takes the hand. Three ties cancel the hand.\n\nLow to high · 4, 5, 6, 7, Q, J, K, A, 2, 3, then trumps. %s\n\nOnly the challenged team may raise again. Folding gives the other team the previous value. At %d points, see your partner’s cards and fold or play for %d without raises. If both teams reach that threshold, play blind."
-				if en else "Tú y Caio contra Bia y Duda. Gana quien llegue a 12. Cada persona juega una carta. La más alta gana y abre la siguiente baza. Dos bazas ganan la mano. Si hay empate en una, decide la primera victoria. Tres empates anulan la mano.\n\nDe menor a mayor · 4, 5, 6, 7, Q, J, K, A, 2, 3 y triunfos. %s\n\nSolo la pareja desafiada puede volver a subir. Retirarse concede el valor anterior al rival. Con %d puntos mira las cartas de tu compañero y retírate o juega por %d sin subidas. Si ambas parejas llegan a ese límite, juegan a ciegas.")
+			var body := ("You and {p} play {a} and {b}. First to 12 wins. Each player plays one card. Highest wins and leads next. Win two tricks to take the hand. If one ties, the first trick winner takes the hand. Three ties cancel the hand.\n\nLow to high · 4, 5, 6, 7, Q, J, K, A, 2, 3, then trumps. %s\n\nOnly the challenged team may raise again. Folding gives the other team the previous value. At %d points, see your partner’s cards and fold or play for %d without raises. If both teams reach that threshold, play blind."
+				if en else "Tú y {p} contra {a} y {b}. Gana quien llegue a 12. Cada persona juega una carta. La más alta gana y abre la siguiente baza. Dos bazas ganan la mano. Si hay empate en una, decide la primera victoria. Tres empates anulan la mano.\n\nDe menor a mayor · 4, 5, 6, 7, Q, J, K, A, 2, 3 y triunfos. %s\n\nSolo la pareja desafiada puede volver a subir. Retirarse concede el valor anterior al rival. Con %d puntos mira las cartas de tu compañero y retírate o juega por %d sin subidas. Si ambas parejas llegan a ese límite, juegan a ciegas.")
 			return body % [variant, 10 if mineiro else 11, 4 if mineiro else 3]
 		"buraco":
-			return ("You and Caio vs Bia and Dani. Two decks, 11 cards each. Draw one or take the whole discard pile. If you take a single discard, keep it this turn. Meld runs of at least three cards of one suit or add to your team’s runs. Aces go low or high. One 2 may stand in. Discard once per turn.\n\nEmpty your hand to take the team reserve. Keep playing if you did so without discarding. To go out, make a clean run of 7+, use the reserve and discard your last card. The final draw ends the hand after discarding.\n\nHighest score wins. Add melds and deduct cards held. Aces 15, twos and 8–K 10, others 5. Clean +200, dirty +100, going out +100, unused reserve −100."
-				if en else "Tú y Caio contra Bia y Dani. Dos barajas y 11 cartas por persona. Roba una o toma toda la pila. Si tomas un solo descarte, no lo devuelvas en ese turno. Baja escaleras de 3 o más cartas del mismo palo o añade a las de tu equipo. As alto o bajo. Un 2 puede sustituir una carta. Descarta una por turno.\n\nAl vaciar tu mano toma el muerto de tu pareja. Sin descarte sigues jugando. Para cerrar necesitas una canasta limpia de 7 o más, usar el muerto y descartar la última carta. El último robo cierra la mano tras descartar.\n\nGana la mayor puntuación. Suma lo bajado y resta lo que queda en mano. As 15, dos y 8 a K 10, otras 5. Limpia +200, sucia +100, cierre +100, muerto sin usar −100.")
+			return ("You and {p} vs {a} and {b}. Two decks, 11 cards each. Draw one or take the whole discard pile. If you take a single discard, keep it this turn. Meld runs of at least three cards of one suit or add to your team’s runs. Aces go low or high. One 2 may stand in. Discard once per turn.\n\nEmpty your hand to take the team reserve. Keep playing if you did so without discarding. To go out, make a clean run of 7+, use the reserve and discard your last card. The final draw ends the hand after discarding.\n\nHighest score wins. Add melds and deduct cards held. Aces 15, twos and 8–K 10, others 5. Clean +200, dirty +100, going out +100, unused reserve −100."
+				if en else "Tú y {p} contra {a} y {b}. Dos barajas y 11 cartas por persona. Roba una o toma toda la pila. Si tomas un solo descarte, no lo devuelvas en ese turno. Baja escaleras de 3 o más cartas del mismo palo o añade a las de tu equipo. As alto o bajo. Un 2 puede sustituir una carta. Descarta una por turno.\n\nAl vaciar tu mano toma el muerto de tu pareja. Sin descarte sigues jugando. Para cerrar necesitas una canasta limpia de 7 o más, usar el muerto y descartar la última carta. El último robo cierra la mano tras descartar.\n\nGana la mayor puntuación. Suma lo bajado y resta lo que queda en mano. As 15, dos y 8 a K 10, otras 5. Limpia +200, sucia +100, cierre +100, muerto sin usar −100.")
 		"cacheta", "pife":
 			var base := ("Draw from the stock or take the top discard. Choose a different card to discard. Make sets of equal rank in different suits or runs of one suit. Aces can be low or high. Three separate groups of three after discarding end the hand automatically. You can only go out on your turn."
 				if en else "Roba del mazo o toma el último descarte. Elige otra carta para descartar. Forma tríos de igual valor y palos distintos o escaleras del mismo palo. As alto o bajo. Tres grupos separados de tres tras descartar cierran la mano automáticamente. Solo puedes cerrar en tu turno.")

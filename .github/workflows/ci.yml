@@ -76,6 +76,9 @@ jobs:
       - name: Validar o motor da carteira e da roleta
         run: cargo test --locked --manifest-path rust/Cargo.toml --features server
 
+      - name: Validar o servidor das salas online
+        run: cargo test --locked --manifest-path rust/rooms/Cargo.toml
+
       - name: Rodar a suite
         # Passa pelo mesmo runner da maquina local, e nao pelo gut_cmdln.gd
         # direto. O runner instala o GUT na versao fixada, reimporta quando a
@@ -90,6 +93,11 @@ jobs:
 
       - name: Conferir seis clientes por mesa na Roleta e em Dragão x Tigre
         run: python3 tests/run_casino_network.py
+
+      - name: Jogar partidas em rede com um processo por aparelho
+        run: |
+          python3 tests/run_rooms_network.py --rounds 1 --cut 2 damas domino truco_paulista
+          python3 tests/run_rooms_network.py --rounds 1 --door server --people 3 --quit 2 --host-quits stop unolike
 
       - name: Validar privacidade dos dados e saldo de seis jogadores no Blefe
         run: python3 tests/run_bluff_network.py

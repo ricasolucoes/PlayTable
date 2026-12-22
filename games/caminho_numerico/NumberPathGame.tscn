@@ -1,8 +1,10 @@
-[gd_scene load_steps=4 format=3 uid="uid://caminhonumerico1234"]
+[gd_scene load_steps=6 format=3 uid="uid://caminhonumerico1234"]
 
 [ext_resource type="Script" path="res://games/caminho_numerico/NumberPathGame.gd" id="1_numpath"]
 [ext_resource type="Script" path="res://games/caminho_numerico/NumberPathBoard.gd" id="2_numboard"]
 [ext_resource type="PackedScene" uid="uid://gameshelluid" path="res://shared/ui/GameShell.tscn" id="3_shell"]
+[ext_resource type="PackedScene" uid="uid://tabletopenv3duid" path="res://shared/3d/TabletopEnvironment3D.tscn" id="4_env"]
+[ext_resource type="Script" path="res://games/caminho_numerico/NumberPathTable.gd" id="5_table"]
 
 [node name="NumberPathGame" type="Control"]
 layout_mode = 3
@@ -13,14 +15,10 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_numpath")
 
-[node name="ColorRect" type="ColorRect" parent="."]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-color = Color(0.960784, 0.929412, 0.862745, 1)
+[node name="TabletopEnvironment3D" parent="." instance=ExtResource("4_env")]
+
+[node name="Table" type="Node3D" parent="."]
+script = ExtResource("5_table")
 
 [node name="GameShell" parent="." instance=ExtResource("3_shell")]
 
@@ -56,8 +54,7 @@ script = ExtResource("2_numboard")
 
 
 [node name="BtnHint" type="Button" parent="UI"]
-custom_minimum_size = Vector2(160, 56)
+custom_minimum_size = Vector2(180, 88)
 layout_mode = 2
 size_flags_vertical = 4
-theme_override_font_sizes/font_size = 22
 text = "BTN_HINT_ICON"
