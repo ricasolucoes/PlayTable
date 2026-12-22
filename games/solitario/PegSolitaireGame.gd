@@ -108,7 +108,7 @@ func _arrange_table() -> void:
 	# Deitado, quem manda é a altura, e vista de cima ela projeta mais curta.
 	var wide := screen.x > screen.y
 	fit_table(Vector2(disc, disc * 0.92 if wide else disc),
-		Vector3(0.0, 0.0, 0.32 if wide else -1.6 * spare))
+		Vector3(0.0, 0.0, 0.70 if wide else -1.6 * spare))
 	if room:
 		room.room_share = lerpf(0.14, 0.26, minf(spare / 0.4, 1.0))
 
@@ -411,7 +411,7 @@ func _react_to_end(remaining: int) -> float:
 		var marble: Marble = order[i]
 		var tween := marble.create_tween()
 		tween.tween_interval(LEAP + 0.45 + (i * 0.025 if perfect else i * 0.10))
-		tween.tween_callback(marble.hop.bind(0.9 if perfect and i == 0 else 0.22))
+		tween.tween_callback(marble.hop.bind(0.9 if perfect and i == 0 else 0.55))
 	return 1.5 if perfect else 0.7
 
 

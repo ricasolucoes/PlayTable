@@ -65,9 +65,12 @@ func retire(from_angle: float, to_angle: float, wait: float) -> void:
 			from_angle, to_angle, maxf(0.12, roll)).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
-## Pulo no lugar, para o fim da partida.
+## Pulo no lugar com uma volta completa, para o fim da partida. Vista de cima, a
+## altura quase não aparece: quem mostra o pulo são as fitas girando.
 func hop(height: float) -> void:
-	jump_to(position, height, 0.30 + height * 0.25)
+	var duration := 0.30 + height * 0.25
+	jump_to(position, height, duration)
+	_turn(Vector3.BACK * TAU * ball_radius(), duration)
 
 
 func _turn(way: Vector3, duration: float) -> void:
