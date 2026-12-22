@@ -25,11 +25,15 @@ A conta nasce quando a pessoa toca em ativar. O nome é sorteado no servidor e a
 
 A última vai para o servidor de salas com o `ticket` da situação: a lista de amigos assinada com HMAC-SHA256, válida por 15 min. Só aparece online, e só convida, quem está na lista dos dois lados.
 
-## Para publicar
+## Publicação
 
-1. Aplicar a migration do RicaGames no banco de produção.
-2. Pôr o mesmo `FRIENDS_SECRET` (32 bytes aleatórios) no `.env` do RicaGames e em `/etc/playtable-rooms.env`.
-3. Publicar o `playtable-rooms` novo e o `location` do Nginx. Reiniciar encerra as partidas em andamento. O `PROTOCOL` das salas não mudou.
-4. Conferir se o Laravel enxerga o endereço real do jogador atrás do proxy: criar conta tem limite de 30 por hora por endereço.
-5. Atualizar a política de privacidade, a ficha da App Store e o questionário do Google Play: passa a existir conta e interação entre pessoas, inclusive para o público infantil.
-6. Ligar `features.friends` e gerar os pacotes.
+Servidores no ar desde 2026-12-22: migration aplicada, `playtable-rooms` novo e as regras do Nginx de `deploy/rooms/`. O `FRIENDS_SECRET` está no `.env` do RicaGames e em `/etc/playtable-rooms.env`; os dois precisam ser iguais. O `.env` pertence ao grupo `www-data`: `sed -i` troca o grupo e derruba o site.
+
+O Nginx passa o endereço real em `/api/v1/players`, `/friends` e `/blocks`, porque criar conta tem limite de 30 por hora por endereço.
+
+Falta para ligar no aplicativo:
+
+1. Atualizar a política de privacidade, a ficha da App Store e o questionário do Google Play: passa a existir conta e interação entre pessoas, inclusive para o público infantil.
+2. Ligar `features.friends` e gerar os pacotes.
+
+Para desligar no servidor, esvazie o segredo nos dois lugares e reinicie as salas sem partidas em andamento: a presença responde 503, e a lista de amigos continua.
