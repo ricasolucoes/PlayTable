@@ -205,6 +205,15 @@ func test_o_endereco_da_api_sai_do_ambiente_quando_ha_um() -> void:
 	OS.set_environment("PLAYTABLE_API", antes)
 
 
+## No macOS a recusa pode chegar antes de a engine ajustar o socket, e ela
+## reclama no log. Não é defeito: só esse aviso é aceito, e só onde o servidor
+## falta de propósito.
+func _expect_refused_socket() -> void:
+	for err in get_errors():
+		if err.contains_text("Unable to set TCP no delay option"):
+			err.handled = true
+
+
 func test_servidor_fora_do_ar_derruba_so_o_online() -> void:
 	# A porta 45999 nao tem ninguem ouvindo: e a recusa mais rapida que existe,
 	# e para o jogador ela vale o mesmo que DNS que nao resolve (contrato, secao 4).
@@ -222,6 +231,7 @@ func test_servidor_fora_do_ar_derruba_so_o_online() -> void:
 	# O que precisa continuar de pe: a rede local nao depende de servidor nenhum.
 	assert_true(NetworkManager.host("reversi"), "a sala na rede local abre do mesmo jeito")
 	NetworkManager.leave()
+	_expect_refused_socket()
 	OS.set_environment("PLAYTABLE_API", antes)
 
 

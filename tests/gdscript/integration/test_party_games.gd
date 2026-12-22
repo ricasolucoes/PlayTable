@@ -167,5 +167,6 @@ func test_stop_private_input_timeout_and_category_review() -> void:
 				_viewport.push_input(event)
 			assert_eq(int(_game.state.category), 1)
 	assert_eq(_game.state.scores, [10, 0])
+	await wait_seconds(0.32)
 	await _tap("Next")
 	assert_eq(_game.state.round, 2)

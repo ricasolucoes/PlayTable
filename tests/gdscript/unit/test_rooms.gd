@@ -191,12 +191,22 @@ func test_recusas_dizem_o_motivo() -> void:
 		assert_eq(velho.end, "version", door)
 
 
+## No macOS a recusa pode chegar antes de a engine ajustar o socket, e ela
+## reclama no log. Não é defeito: só esse aviso é aceito, e só onde o servidor
+## falta de propósito.
+func _expect_refused_socket() -> void:
+	for err in get_errors():
+		if err.contains_text("Unable to set TCP no delay option"):
+			err.handled = true
+
+
 func test_sem_ninguem_do_outro_lado_a_ligacao_desiste() -> void:
 	var phone := Phone.new()
 	_table.phones.append(phone)
 	phone.link.open("ws://127.0.0.1:45998", {"op": "join", "name": "x"})
 	assert_true(await wait_until(func() -> bool: return phone.end != "", 10.0))
 	assert_eq(phone.end, "unavailable")
+	_expect_refused_socket()
 
 
 func test_a_sala_que_fecha_avisa_todo_mundo() -> void:
