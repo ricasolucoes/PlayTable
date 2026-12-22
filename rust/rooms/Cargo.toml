@@ -1,0 +1,27 @@
+[package]
+name = "playtable-rooms"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Salas e partidas online do PlayTable, de 2 a 8 aparelhos, em memória"
+
+# Fora do pacote da extensão nativa: o servidor não depende do Godot.
+[workspace]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true

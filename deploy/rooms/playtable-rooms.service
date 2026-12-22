@@ -1,0 +1,35 @@
+[Unit]
+Description=PlayTable online rooms
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+ExecStart=/usr/local/bin/playtable-rooms
+Environment=ROOMS_HOST=127.0.0.1 ROOMS_PORT=8092 ROOMS_WORKERS=1 ROOMS_TRUST_PROXY=1
+Environment=ROOMS_MAX_ROOMS=2000 ROOMS_MAX_LINKS=3000
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=8
+LimitNOFILE=16384
+MemoryHigh=112M
+MemoryMax=128M
+MemorySwapMax=16M
+CPUWeight=80
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
