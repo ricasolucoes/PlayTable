@@ -33,6 +33,7 @@
 ### 🐛 Correções
 
 - [x] **Mesa branca no Nim, na Torre de Hanói e no Resta Um** — os nomes `wood_walnut` e `wood_maple` não existiam na tabela de materiais e a mesa saía de marfim.
+- [x] **Mesa parada em Dragão x Tigre** — as cartas não mudam mais de lugar quando o resultado aparece.
 - [x] **Coleção sem efeito** — o verso de carta escolhido vale nas mesas de baralho, a moldura contorna o avatar e a mesa aparece no alto do perfil. O Jogo da Memória e o Jogo de Cores mantêm o verso próprio.
 - [x] **Nome do jogo cortado na barra** — nomes longos quebram em duas linhas.
 

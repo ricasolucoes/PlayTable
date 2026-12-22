@@ -36,7 +36,10 @@ func run() -> void:
 	scene.free()
 	var id := OS.get_environment("PLAYTABLE_TEST_GAME")
 	var dragon := id == "dragon_tiger"
-	var game = load(GameCatalog.find_by_id(id).scene_path).instantiate()
+	# Pelo caminho: este script compila antes dos autoloads, e o catálogo
+	# depende do BaseGame, que usa o NetworkManager.
+	var catalog = load("res://core/configs/GameCatalog.gd")
+	var game = load(catalog.find_by_id(id).scene_path).instantiate()
 	root.add_child(game)
 	current_scene = game
 	while wallet.network.room.is_empty():

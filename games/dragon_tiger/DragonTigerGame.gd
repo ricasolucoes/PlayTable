@@ -160,6 +160,17 @@ func _caption(ms: int) -> void:
 		_deadline.accessibility_name = label
 
 
+## O resultado ocupa duas linhas e a aposta, uma. Reservar as duas desde o
+## começo deixa a mesa parada enquanto as cartas viram.
+func _layout() -> void:
+	super._layout()
+	if _status == null or _message == null:
+		return
+	var lines := _message.get_line_height() * 2 + _message.get_theme_constant("line_spacing") \
+		+ _message.get_theme_stylebox("normal").get_minimum_size().y
+	_status.custom_minimum_size.y = maxf(_status.custom_minimum_size.y, lines)
+
+
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if phase == Phase.SYNC:
