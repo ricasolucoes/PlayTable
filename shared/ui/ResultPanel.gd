@@ -23,6 +23,12 @@ const ATRASO := 0.9
 const FADE := 0.25
 const LARGURA := 600.0
 
+## Deitado: parte da largura da tela, o minimo legivel, e a largura abaixo da
+## qual os dois botoes nao cabem lado a lado.
+const FATIA_DEITADO := 0.30
+const LARGURA_MIN := 380.0
+const LARGURA_FILA := 520.0
+
 var _veu: Control = null
 var _card: PanelContainer = null
 var _titulo: Label = null
@@ -30,6 +36,7 @@ var _mensagem: Label = null
 var _degrau: Label = null
 var _btn_primario: Button = null
 var _btn_menu: Button = null
+var _fila: BoxContainer = null
 
 var _pendente: int = 0
 var _mostrando: bool = false
@@ -44,6 +51,12 @@ func _ready() -> void:
 	layer = 90
 	_montar()
 	_esconder_agora()
+	get_viewport().size_changed.connect(_ao_girar)
+
+
+func _ao_girar() -> void:
+	if _mostrando:
+		_posicionar()
 
 
 func _montar() -> void:
@@ -95,22 +108,24 @@ func _montar() -> void:
 	_degrau.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_degrau)
 
-	var fila := UIKit.hbox(12)
-	col.add_child(fila)
+	_fila = BoxContainer.new()
+	_fila.add_theme_constant_override("separation", 12)
+	_fila.mouse_filter = Control.MOUSE_FILTER_PASS
+	col.add_child(_fila)
 
 	_btn_menu = UIKit.botao(tr("BTN_MENU"), UIKit.FONTE_CORPO)
 	_btn_menu.name = "BtnMenu"
 	_btn_menu.custom_minimum_size = Vector2(150, UIKit.TOQUE_MIN)
 	TableStyle.style_button(_btn_menu)
 	UIKit.conectar_toque(_btn_menu, func() -> void: menu_pressed.emit())
-	fila.add_child(_btn_menu)
+	_fila.add_child(_btn_menu)
 
 	_btn_primario = UIKit.botao("", UIKit.FONTE_SECAO)
 	_btn_primario.name = "BtnPrimario"
 	_btn_primario.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	TableStyle.style_button(_btn_primario, true)
 	UIKit.conectar_toque(_btn_primario, func() -> void: primary_pressed.emit())
-	fila.add_child(_btn_primario)
+	_fila.add_child(_btn_primario)
 
 
 ## Anuncia o fim da partida e, passado `ATRASO`, mostra o cartao.
@@ -171,18 +186,33 @@ func _preencher(won: bool, draw: bool, level: int, delta: int, message: String, 
 		_degrau.visible = false
 
 
-## Em retrato o cartao fica no rodape: no meio ele cobria a posicao final, que e
-## o que a pessoa quer olhar. Deitado nao ha altura para isso, e ele centraliza.
+## O cartao sai de cima da posicao final, que e o que a pessoa quer olhar: em
+## retrato vai para o rodape; deitado, para a direita, onde sobra mesa.
 func _posicionar() -> void:
 	var tela := get_viewport().get_visible_rect().size
+	var recorte := JogosSafeArea.insets(get_viewport())
 	var em_pe := tela.y > tela.x
-	var ancora := 1.0 if em_pe else 0.5
-	var folga := -(24.0 + JogosSafeArea.insets(get_viewport()).w) if em_pe else 0.0
+	var largura := LARGURA if em_pe else clampf(tela.x * FATIA_DEITADO, LARGURA_MIN, LARGURA)
+	var ancora := 0.5 if em_pe else 1.0
+	var direita := largura * 0.5 if em_pe else -(24.0 + recorte.z)
+	_card.custom_minimum_size.x = largura
+	_card.anchor_left = ancora
+	_card.anchor_right = ancora
+	_card.offset_left = direita - largura
+	_card.offset_right = direita
+	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH if em_pe else Control.GROW_DIRECTION_BEGIN
+
+	ancora = 1.0 if em_pe else 0.5
+	var folga := -(24.0 + recorte.w) if em_pe else 0.0
 	_card.anchor_top = ancora
 	_card.anchor_bottom = ancora
 	_card.offset_top = folga
 	_card.offset_bottom = folga
 	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN if em_pe else Control.GROW_DIRECTION_BOTH
+
+	# Empilhados, o principal vem em cima.
+	_fila.vertical = largura < LARGURA_FILA
+	_fila.move_child(_btn_primario, 0 if _fila.vertical else 1)
 
 
 func _revelar() -> void:

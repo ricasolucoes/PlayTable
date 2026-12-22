@@ -7,7 +7,7 @@
     "weekly_quests": true,
     "streaks": true,
     "social_challenges": false,
-    "friends": false,
+    "friends": true,
     "new_rewards": true,
     "leagues": true,
     "collections": true,

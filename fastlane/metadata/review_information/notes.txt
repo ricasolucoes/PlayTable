@@ -19,8 +19,8 @@ The app functions the same worldwide. The only variation is the selected interfa
 The casino contains simulated gambling with virtual coins only, with no real-money gambling or wagering. Earn 10 coins in classic games, open Casino and accept the notice to access the games. Coins cannot be purchased, transferred or redeemed. The app includes Noto fonts under the SIL Open Font License 1.1; source code is MIT-licensed. No authorization credentials are needed.
 
 Additional review answers
-- Accounts: none; there is no registration, login, profile, or deletion flow, so no demo credentials are needed.
-- No user-generated content; players cannot publish, contact, report, or block users.
+- Accounts: none is required to play. The optional Friends feature (Profile > Friends > Turn on friends) creates an anonymous per-device account with no email, password or typed name, so no demo credentials are needed. Delete it in Profile > Friends > Delete account.
+- No user-generated content: there is no text entry between players, no images and no chat. Friends are added only by exchanging a code, names are assigned at random by the server, and players can remove or block anyone on their list. Friends can see online status and invite each other to a game room.
 - Paid content: none; there are no in-app purchases, subscriptions, ads, or paywalls.
 - Business model: general consumer app, not restricted to a business or employee group.
 - For Guideline 2.3.7, we replaced the menu screenshots with actual gameplay in all three languages and removed pricing references from the promotional text.

@@ -54,7 +54,8 @@ var _seen: Dictionary = {}
 
 
 static func enabled() -> bool:
-	return OS.get_environment("PLAYTABLE_FRIENDS") == "1" or LiveOpsManager.is_feature_enabled("friends")
+	var forced := OS.get_environment("PLAYTABLE_FRIENDS")
+	return forced == "1" if forced != "" else LiveOpsManager.is_feature_enabled("friends")
 
 
 static func api_base() -> String:

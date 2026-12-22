@@ -193,3 +193,20 @@ func test_a_demonstracao_automatica_nao_conta_como_vitoria() -> void:
 	assert_eq(DifficultyManager.get_level("hanoi"), 1, "a escada nao anda com a demonstracao")
 	assert_false(jogo.is_auto_solving, "a demonstracao termina")
 	assert_true(jogo.game_over, "e a partida fica fechada ate reiniciar")
+
+
+func test_o_cartao_sai_do_centro_da_mesa_nas_duas_orientacoes() -> void:
+	for tela: Vector2i in [Vector2i(720, 1280), Vector2i(1280, 720), Vector2i(2276, 1280)]:
+		var janela := SubViewport.new()
+		janela.size = tela
+		add_child_autofree(janela)
+		var painel := ResultPanel.new()
+		janela.add_child(painel)
+		painel.present_now(true, false, 4, 1, "Vitória das brancas por captura total")
+		await wait_process_frames(3)
+		var cartao := painel._card.get_global_rect()
+		assert_true(Rect2(Vector2.ZERO, tela).encloses(cartao), "cabe inteiro em %s: %s" % [tela, cartao])
+		var centro := Vector2(tela) * 0.5
+		assert_false(cartao.has_point(centro), "deixa o centro livre em %s" % tela)
+		if tela.x > tela.y:
+			assert_gt(cartao.position.x, tela.x * 0.65, "encosta à direita em %s" % tela)

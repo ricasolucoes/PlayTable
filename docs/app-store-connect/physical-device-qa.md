@@ -36,7 +36,8 @@ same signed IPA/TestFlight build on physical iPhone and iPad hardware.
 - The app launches without a crash on every supported physical device tested.
 - All 22 games open; at minimum, the recorded flow covers one board game, one
   card game, settings, and the network lobby.
-- No registration, login, account deletion, UGC, reporting/blocking, ads, IAP,
+- No mandatory registration or login. Friends is optional, and its account can
+  be deleted in Profile > Friends. No free text, ads, IAP,
   or paywall appears.
 - The Local Network permission prompt appears only when the local multiplayer
   feature first needs it, and the explanatory text identifies PlayTable's

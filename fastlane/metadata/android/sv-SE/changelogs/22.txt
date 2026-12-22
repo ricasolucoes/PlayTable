@@ -1,0 +1,1 @@
+Lägg till vänner med kod, se vem som är online och bjud in till ett rum. 27 spel har nu onlinematcher. Startsida, katalog och profil har ny design med sökning och favoriter.

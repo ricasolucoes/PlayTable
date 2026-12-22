@@ -82,8 +82,8 @@ func _press(host: Node, id: String) -> void:
 
 
 func test_desligado_nao_aparece_nem_chama_o_servidor() -> void:
-	OS.set_environment("PLAYTABLE_FRIENDS", "")
-	assert_false(FriendsService.enabled(), "a flag nasce desligada")
+	OS.set_environment("PLAYTABLE_FRIENDS", "0")
+	assert_false(FriendsService.enabled(), "a flag desliga tudo")
 	var screen := await _mount(PROFILE)
 	assert_null(screen.find_child("Aba_friends", true, false))
 	await FriendsService.beat()

@@ -1,0 +1,1 @@
+Kodla arkadaş ekle, kimin çevrimiçi olduğunu gör ve odaya davet et. Artık 27 oyunda çevrimiçi maç var. Ana ekran, katalog ve profil yenilendi; arama ve favoriler eklendi.

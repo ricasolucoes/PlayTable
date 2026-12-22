@@ -1,4 +1,3 @@
-Tras actualizar, comprueba que se conservan el saldo y el historial. Con el Casino desbloqueado, prueba los 12 juegos nuevos y confirma que el saldo de PT no cambia. En Basta, pasa el dispositivo entre los participantes. En Dados del mentiroso, comprueba que los dados ajenos permanezcan ocultos hasta el desafío. En Dragón contra Tigre, comprueba que las cartas se giren sin desplazarse.
-En Batalla Naval, arrastra un barco hasta el borde del mapa. En combate, ajusta la mira antes de soltar y comprueba que el disparo alcance la última casilla elegida.
-En Ajedrez, juega contra la máquina y en pareja, deshaz una jugada y abre el historial. Alterna entre Texas Hold’em y Video Poker. En Solitario y Spider, arrastra una secuencia y cancela el gesto. Comprueba que las cartas vuelven a su columna.
-En Damas, intenta mover una ficha bloqueada cuando hay una captura obligatoria. Termina una partida de dos jugadores y revisa el resultado y el botón para volver a jugar.
+Agrega amigos por código, mira quién está en línea e invítalos a una sala. Ahora 27 juegos tienen partidas en línea. Inicio, catálogo y perfil renovados, con búsqueda y favoritos.
+
+Prueba: activa Amigos en Perfil en dos dispositivos, intercambia los códigos, abre una sala por internet y envía una invitación. Luego bloquea, desbloquea y borra la cuenta. Revisa también el desplazamiento del perfil y una partida con caída de señal.

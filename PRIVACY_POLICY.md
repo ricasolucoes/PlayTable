@@ -1,6 +1,6 @@
 # Política de Privacidade — PlayTable
 
-**Última atualização em 20 de dezembro de 2026**
+**Última atualização em 22 de dezembro de 2026**
 **Desenvolvedor / Organização:** [Rica Soluções](https://github.com/ricasolucoes)  
 **Repositório:** [https://github.com/ricasolucoes/PlayTable](https://github.com/ricasolucoes/PlayTable)
 
@@ -37,6 +37,18 @@ Ao abrir o cassino com o aviso do simulador aceito, o aplicativo usa uma credenc
 
 O aplicativo envia por HTTPS os resultados dos jogos clássicos necessários para calcular moedas, incluindo pontuações, fases, recordes, conquistas e objetivos premiados. Também envia a data e a versão do aceite e, na primeira sincronização, o histórico da carteira. O servidor da Rica Soluções mantém esses registros, as movimentações de moedas virtuais e as seleções e resultados do simulador para conferir o saldo, evitar duplicações e sincronizar as mesas. O simulador online requer internet. Apagar os dados do aplicativo pode impedir o acesso à carteira anterior.
 
+### 2.4 Amigos (opcional)
+
+O recurso Amigos só cria uma conta quando você toca em **Ativar amigos**. O servidor da Rica Soluções guarda:
+* um identificador e um código de amigo gerados por ele;
+* um nome sorteado, que você não digita, e o avatar escolhido no aplicativo;
+* o resumo criptográfico do segredo que identifica este aparelho;
+* seus amigos, pedidos e bloqueios, com as datas.
+
+Enquanto o aplicativo está aberto, seus amigos veem que você está online e qual jogo está jogando. Essa informação e os convites ficam só na memória do servidor e somem em até dois minutos. O apelido do perfil não é enviado. Não há mensagens, texto livre nem busca por nome: a amizade exige trocar um código.
+
+Em **Perfil › Amigos › Apagar conta**, a conta, as amizades, os pedidos e os bloqueios são apagados do servidor na hora. As cópias de segurança podem conservá-los por mais algum tempo.
+
 ---
 
 ## 3. Serviços Opcionais de Terceiros
@@ -58,7 +70,7 @@ serviço externo. Os três jogos de rede também podem usar opcionalmente o
 RicaGames (`https://games.ricasolucoes.com.br/api/v1`) para criar/entrar em uma
 sala temporária e o WebSocket retornado para retransmitir jogadas. O serviço
 recebe apenas o código da sala e os dados técnicos necessários à partida; não há
-conta PlayTable, publicidade, perfil social ou conteúdo publicado pelo jogador.
+publicidade nem conteúdo publicado pelo jogador, e jogar em sala não exige conta.
 O modo solo e o multiplayer local continuam funcionando quando esse serviço
 está indisponível.
 
@@ -67,10 +79,11 @@ está indisponível.
 ## 4. Privacidade de Crianças (COPPA e Política para Famílias da Google Play)
 
 O PlayTable é adequado para todas as faixas etárias, incluindo crianças e famílias:
-* Não coletamos dados de crianças;
+* Os jogos funcionam sem conta e sem dado pessoal. O recurso Amigos é opcional e guarda só os itens da seção 2.4;
+* Recomendamos que responsáveis decidam se crianças podem ativar Amigos;
 * Não há compras no app (*In-App Purchases*);
 * Não há anúncios direcionados ou comportamentais;
-* Não há bate-papo aberto, fóruns ou interação social direta que exponha menores de idade.
+* Não há bate-papo, fóruns nem texto livre entre jogadores. Quem tem Amigos ativo pode bloquear qualquer pessoa da lista.
 
 ---
 
@@ -101,7 +114,7 @@ Em caso de dúvidas, sugestões ou solicitações relacionadas a esta Política 
 
 # Privacy Policy — PlayTable (English Version)
 
-**Last updated on December 20, 2026**
+**Last updated on December 22, 2026**
 **Developer / Organization:** [Rica Soluções](https://github.com/ricasolucoes)  
 **Repository:** [https://github.com/ricasolucoes/PlayTable](https://github.com/ricasolucoes/PlayTable)
 
@@ -118,11 +131,17 @@ When you open the casino after accepting the simulator notice, the app uses a cr
 
 Over HTTPS, the app sends classic game results needed to calculate rewards, including scores, levels, records, achievements and completed objectives. It also sends the notice version and acceptance time and, during the first sync, the wallet history. The Rica Soluções server keeps these records, virtual coin transactions, simulator selections and results to reconcile balances, prevent duplicates and synchronize the tables. The online simulator requires an internet connection. Clearing app data may prevent access to your previous wallet.
 
+### 1.2 Friends (optional)
+
+Friends creates an account only when you tap **Turn on friends**. The Rica Soluções server stores a generated identifier and friend code, a randomly assigned name, your chosen avatar, a cryptographic hash of this device's secret, and your friends, requests and blocks with their dates. While the app is open, your friends can see that you are online and which game you are playing. That status and room invites stay in server memory only and expire within two minutes. Your profile nickname is not sent. There is no messaging, free text or name search: adding a friend requires exchanging a code.
+
+**Profile › Friends › Delete account** immediately removes the account, friendships, requests and blocks from the server. Backups may retain them for some time.
+
 ### 2. Third-Party Services
 Android builds may optionally integrate with **Google Play Games Services (PGS v2)** for achievements, leaderboards, and cloud progress, governed by [Google's Privacy Policy](https://policies.google.com/privacy). The iOS build does not require Game Center or any account. The optional PlayTable multiplayer relay uses the RicaGames service at `https://games.ricasolucoes.com.br/api/v1` for temporary room setup and live match relay. Classic games remain available offline without signing in.
 
 ### 3. Children's Privacy (COPPA)
-PlayTable does not knowingly collect any personal data from children under 13 (or applicable age in your jurisdiction). It is family-safe, ad-free, and contains no in-app purchases.
+Games work without an account or personal data. Friends is optional, stores only the items in section 1.2, and lets you block anyone on your list. We recommend that a parent or guardian decide whether a child may turn it on. We do not knowingly collect names, email addresses or other contact details from children. It is family-safe, ad-free, and contains no in-app purchases.
 
 ### 4. Contact
 For any questions regarding this policy, please open an issue at [https://github.com/ricasolucoes/PlayTable/issues](https://github.com/ricasolucoes/PlayTable/issues).

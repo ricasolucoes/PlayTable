@@ -7,11 +7,15 @@
 - [ ] **Overlay de vitória de 3 s com o Veo** — só se o orçamento do APK sobreviver ao lote acima; senão vai para `fastlane/` com `.gdignore`
 - [ ] **Os 70 ids vazios em `core/configs/play_games_ids.json`** — só o Play Console resolve
 
-## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.11.1...develop)
+## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.12.0...develop)
+
+---
+
+## [v0.12.0 (2026-12-22)](https://github.com/ricasolucoes/PlayTable/compare/v0.11.1...v0.12.0)
 
 ### ✨ Novidades
 
-- [x] **Amigos** (desligado no aplicativo até as fichas das lojas mudarem) — adicionar por código, aceitar, bloquear, ver quem está online e convidar para uma sala. O nome é sorteado e a conta pode ser apagada no aplicativo.
+- [x] **Amigos** — adicionar por código, aceitar, bloquear, ver quem está online e convidar para uma sala. O nome é sorteado e a conta pode ser apagada no aplicativo.
 - [x] **Video Poker separado do Poker** — o Video Poker passou para o Cassino, com cena, regras e fichas próprias. O Poker fica em Cartas e abre direto no Texas Hold’em.
 - [x] **Partidas online em 27 jogos** — de 2 a 6 aparelhos na mesma mesa, no Wi-Fi sem internet ou de qualquer lugar por código, sala aberta ou partida rápida. Quem perde o sinal volta para o mesmo lugar sem perder jogadas.
 - [x] **Mesa que continua** — nos jogos de várias pessoas, a partida segue quando alguém sai.

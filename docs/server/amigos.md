@@ -1,6 +1,6 @@
 # Amigos
 
-Recurso opcional, **desligado por padrão** (`features.friends` em `core/configs/liveops_config.json`). Para testar: `PLAYTABLE_FRIENDS=1`.
+Recurso opcional, ligado por `features.friends` em `core/configs/liveops_config.json` desde a 0.12.0. `PLAYTABLE_FRIENDS=0` ou `1` força o estado em teste.
 
 | Parte | Onde | Guarda |
 |---|---|---|
@@ -31,9 +31,10 @@ Servidores no ar desde 2026-12-22: migration aplicada, `playtable-rooms` novo e 
 
 O Nginx passa o endereço real em `/api/v1/players`, `/friends` e `/blocks`, porque criar conta tem limite de 30 por hora por endereço.
 
-Falta para ligar no aplicativo:
+Antes de promover para produção, conferir à mão, porque nenhum script preenche:
 
-1. Atualizar a política de privacidade, a ficha da App Store e o questionário do Google Play: passa a existir conta e interação entre pessoas, inclusive para o público infantil.
-2. Ligar `features.friends` e gerar os pacotes.
+1. Play Console: Segurança dos dados (conta, IDs, interações no app, exclusão), classificação etária e público-alvo.
+2. App Store Connect: privacidade do app e classificação etária.
+3. A política em `https://ricasolucoes.com.br/privacidade/`, igual a `PRIVACY_POLICY.md`.
 
 Para desligar no servidor, esvazie o segredo nos dois lugares e reinicie as salas sem partidas em andamento: a presença responde 503, e a lista de amigos continua.

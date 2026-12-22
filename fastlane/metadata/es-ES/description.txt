@@ -1,6 +1,6 @@
 PlayTable reúne 22 juegos clásicos de mesa, cartas y lógica en una sola app, sin anuncios y con partidas sin conexión.
 
-Juega a tu ritmo, sin cuenta, sin compras integradas y sin recopilar datos personales. La configuración, las estadísticas y los récords permanecen en tu dispositivo. El multijugador local funciona entre dispositivos conectados a la misma red Wi-Fi, sin servidor ni registro; esos tres juegos también ofrecen partidas opcionales por internet mediante un código de sala y el relay de PlayTable.
+Juega a tu ritmo, sin cuenta obligatoria y sin compras integradas. La configuración, las estadísticas y los récords permanecen en tu dispositivo. El multijugador local funciona entre dispositivos conectados a la misma red Wi-Fi, sin servidor ni registro; esos tres juegos también ofrecen partidas opcionales por internet mediante un código de sala y el relay de PlayTable.
 
 JUEGOS DE MESA Y LÓGICA
 • Damas, Batalla Naval, Buscaminas y Sudoku.

@@ -1,6 +1,6 @@
 PlayTable brings 22 classic board, card and logic games together in one app, with offline play and no ads.
 
-Play at your own pace with no account, no in-app purchases and no personal data collection. Settings, statistics and records stay on your device. Local multiplayer works between devices on the same Wi-Fi network with no server or sign-up; the same three games also offer optional internet matches through a room code and the PlayTable relay.
+Play at your own pace with no mandatory account and no in-app purchases. Settings, statistics and records stay on your device. Local multiplayer works between devices on the same Wi-Fi network with no server or sign-up; the same three games also offer optional internet matches through a room code and the PlayTable relay.
 
 BOARD AND LOGIC GAMES
 • Checkers, Battleship, Minesweeper and Sudoku.

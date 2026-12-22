@@ -1,6 +1,6 @@
 PlayTable reúne 22 jogos clássicos de tabuleiro, cartas e lógica em um só app, sem anúncios e com suporte a partidas offline.
 
-Jogue no seu ritmo, sem cadastro, sem compras dentro do app e sem coleta de dados pessoais. As configurações, estatísticas e recordes ficam no dispositivo. O multiplayer local funciona entre aparelhos na mesma rede Wi-Fi, sem servidor nem conta; os mesmos três jogos também oferecem partidas opcionais pela internet por código de sala, usando o relay do PlayTable.
+Jogue no seu ritmo, sem cadastro obrigatório e sem compras dentro do app. As configurações, estatísticas e recordes ficam no dispositivo. O multiplayer local funciona entre aparelhos na mesma rede Wi-Fi, sem servidor nem conta; os mesmos três jogos também oferecem partidas opcionais pela internet por código de sala, usando o relay do PlayTable.
 
 JOGOS DE TABULEIRO E LÓGICA
 • Damas, Batalha Naval, Campo Minado e Sudoku.
