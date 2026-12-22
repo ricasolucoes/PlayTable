@@ -3,20 +3,23 @@
 //!
 //! O servidor ordena e entrega. As regras ficam nos aparelhos, com o de quem
 //! abriu a sala respondendo pelas cadeiras da máquina.
+pub mod friends;
 pub mod hub;
 pub mod room;
 pub mod wire;
 
 use axum::{
     Router,
+    body::Bytes,
     extract::{
-        ConnectInfo, Query, State,
+        ConnectInfo, DefaultBodyLimit, Query, State,
         ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
+use friends::Friends;
 use futures_util::SinkExt;
 use hub::{Hub, Session};
 use room::Out;
@@ -28,7 +31,7 @@ use std::{
         Arc, Mutex, PoisonError,
         atomic::{AtomicUsize, Ordering::Relaxed},
     },
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tokio::{
     sync::{mpsc, watch},
@@ -51,6 +54,10 @@ pub struct Config {
     pub hellos_per_minute: u32,
     /// Só com o serviço em loopback atrás do proxy, que preenche o cabeçalho.
     pub trust_proxy: bool,
+    /// O mesmo segredo do RicaGames. Vazio desliga a presença dos amigos.
+    pub friends_secret: String,
+    pub max_people: usize,
+    pub friend_calls_per_minute: u32,
 }
 
 impl Default for Config {
@@ -61,6 +68,9 @@ impl Default for Config {
             links_per_ip: 256,
             hellos_per_minute: 240,
             trust_proxy: false,
+            friends_secret: String::new(),
+            max_people: 5_000,
+            friend_calls_per_minute: 1_200,
         }
     }
 }
@@ -73,6 +83,7 @@ struct Visitor {
 
 pub struct App {
     pub hub: Hub,
+    pub friends: Friends,
     config: Config,
     links: AtomicUsize,
     visitors: Mutex<HashMap<IpAddr, Visitor>>,
@@ -84,6 +95,11 @@ impl App {
     pub fn new(config: Config) -> Arc<Self> {
         Arc::new(Self {
             hub: Hub::new(config.max_rooms),
+            friends: Friends::new(
+                &config.friends_secret,
+                config.max_people,
+                config.friend_calls_per_minute,
+            ),
             config,
             links: AtomicUsize::new(0),
             visitors: Mutex::default(),
@@ -103,10 +119,7 @@ impl App {
 
     fn admit(self: &Arc<Self>, ip: IpAddr) -> Option<Link> {
         let minute = self.boot.elapsed().as_secs() / 60;
-        let mut visitors = self
-            .visitors
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut visitors = self.visitors.lock().unwrap_or_else(PoisonError::into_inner);
         if visitors.len() >= 65_536 {
             visitors.retain(|_, v| v.links > 0 || v.minute == minute);
         }
@@ -159,6 +172,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/health", get(health))
         .route("/api/v2/rooms", get(list))
         .route("/api/v2/rooms/play", get(play))
+        .route(
+            "/api/v2/friends",
+            post(friends_call).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
         .with_state(app)
 }
 
@@ -169,12 +186,14 @@ pub async fn keep_time(app: Arc<App>) {
     loop {
         clock.tick().await;
         app.hub.sweep(Instant::now());
+        app.friends.sweep(Instant::now());
     }
 }
 
 async fn health(State(app): State<Arc<App>>) -> Response {
     let mut status = app.hub.status();
     status["links"] = app.links().into();
+    status["friends"] = app.friends.online().into();
     status["uptime"] = app.boot.elapsed().as_secs().into();
     json(status.to_string().into(), "no-store")
 }
@@ -187,6 +206,24 @@ struct Wanted {
 
 async fn list(State(app): State<Arc<App>>, Query(wanted): Query<Wanted>) -> Response {
     json(app.hub.list(&wanted.game, Instant::now()), "no-store")
+}
+
+async fn friends_call(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let ip = address(&headers, peer, app.config.trust_proxy);
+    let unix = SystemTime::UNIX_EPOCH
+        .elapsed()
+        .map_or(u64::MAX, |d| d.as_secs());
+    match app.friends.call(&body, ip, Instant::now(), unix) {
+        Ok(answer) => json(answer.into(), "no-store"),
+        Err(no) => StatusCode::from_u16(no.status())
+            .expect("status")
+            .into_response(),
+    }
 }
 
 fn json(body: bytes::Bytes, cache: &'static str) -> Response {

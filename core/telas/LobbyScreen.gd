@@ -17,6 +17,7 @@ const PAGE := preload("res://core/telas/HubPage.gd")
 const SHEET := preload("res://core/telas/HubSheet.gd")
 const GAME_SHEET := preload("res://core/telas/GameSheet.gd")
 const AVATAR := preload("res://core/telas/AvatarBadge.gd")
+const FRIENDS := preload("res://core/telas/FriendsPanel.gd")
 const Glyph := TableGlyph.Kind
 
 ## O jogo e o tamanho da mesa sobrevivem à ida e volta da partida.
@@ -53,6 +54,9 @@ var _btn_copiar: Button = null
 var _presentes: VBoxContainer = null
 var _aviso_sala: Label = null
 var _btn_comecar: Button = null
+var _btn_convidar: Button = null
+## Código que veio de um convite aceito.
+var _entrar_em: String = ""
 var _espera: float = -1.0
 
 
@@ -61,6 +65,7 @@ func on_scene_args(args: Dictionary) -> void:
 	if GameCatalog.net_game(str(args.get("game_id", ""))) != null:
 		_jogo_escolhido = str(args["game_id"])
 		_lugares = 0
+	_entrar_em = str(args.get("join", ""))
 
 
 func _ready() -> void:
@@ -75,6 +80,8 @@ func _ready() -> void:
 	_escolher(_jogo_escolhido, false)
 	NetworkManager.start_scan()
 	_refrescar()
+	if _entrar_em != "":
+		NetworkManager.connect_online("", _entrar_em)
 
 
 func _exit_tree() -> void:
@@ -307,6 +314,8 @@ func _secao_sala() -> Array[Control]:
 	var coluna := UIKit.vbox(20)
 	coluna.add_child(_bloco([_presentes, _aviso_sala]))
 	coluna.add_child(_btn_comecar)
+	_btn_convidar = _botao("BtnConvidar", "FRIENDS_INVITE", _convidar)
+	coluna.add_child(_btn_convidar)
 	coluna.add_child(_botao("BtnCancelar", "NET_LEAVE_ROOM", _on_cancelar))
 	return [_bloco([topo, _rotulo_codigo, linha]), coluna]
 
@@ -368,7 +377,50 @@ func _refrescar_sala() -> void:
 		if not NetworkManager.is_host():
 			_aviso_sala.text += "\n" + tr("NET_WAIT_HOST")
 	_btn_comecar.visible = NetworkManager.can_start()
+	# O convite leva um código da internet; no Wi-Fi ele não serviria.
+	_btn_convidar.visible = internet and NetworkManager.in_lobby() and NetworkManager.room_code != "" \
+		and gente.size() < cap and FriendsService.enabled() and FriendsService.has_account()
 	_btn_comecar.text = tr("NET_START_NOW") % gente.size()
+
+
+func _convidar() -> void:
+	FriendsService.beat()
+	var folha := SHEET.new()
+	folha.name = "ConvidarAmigos"
+	folha.title = tr("FRIENDS_INVITE")
+	var lista := UIKit.vbox(14)
+	folha.content.add_child(lista)
+	var chamados := {}
+	var desenhar := func() -> void:
+		UI.clear(lista)
+		var perto := FriendsService.friends.filter(func(p: Dictionary) -> bool: return FriendsService.is_online(p["id"]))
+		if perto.is_empty():
+			lista.add_child(UI.paragraph(tr("FRIENDS_NONE_ONLINE"), UIKit.FONTE_CORPO))
+		for pessoa: Dictionary in perto:
+			var linha := UIKit.hbox(14)
+			linha.add_child(FRIENDS.face(pessoa["avatar"], 72, true))
+			var nome := UI.trimmed(pessoa["handle"])
+			nome.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			linha.add_child(nome)
+			var id: String = pessoa["id"]
+			var b := UI.button(tr(chamados.get(id, "FRIENDS_INVITE_ONE")), Callable())
+			b.name = "Convidar_" + id
+			b.disabled = chamados.has(id)
+			UI.connect_action(b, func() -> void:
+				b.disabled = true
+				var foi: bool = await FriendsService.invite(id, NetworkManager.room_code, NetworkManager.game_id)
+				chamados[id] = "FRIENDS_INVITED" if foi else "FRIENDS_NOT_ONLINE"
+				if is_instance_valid(b):
+					b.text = tr(chamados[id]))
+			linha.add_child(b)
+			lista.add_child(linha)
+	desenhar.call()
+	FriendsService.changed.connect(desenhar)
+	folha.closed.connect(func() -> void: FriendsService.changed.disconnect(desenhar))
+	folha.tree_exiting.connect(func() -> void:
+		if FriendsService.changed.is_connected(desenhar):
+			FriendsService.changed.disconnect(desenhar))
+	folha.open(self)
 
 
 ## Um lugar da mesa: quem sentou nele, ou livre.

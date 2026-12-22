@@ -35,6 +35,12 @@ async fn run() -> io::Result<()> {
         links_per_ip: setting("ROOMS_LINKS_PER_IP", default.links_per_ip),
         hellos_per_minute: setting("ROOMS_HELLOS_PER_MINUTE", default.hellos_per_minute),
         trust_proxy: setting("ROOMS_TRUST_PROXY", 0u8) == 1,
+        friends_secret: setting("FRIENDS_SECRET", String::new()),
+        max_people: setting("FRIENDS_MAX_PEOPLE", default.max_people),
+        friend_calls_per_minute: setting(
+            "FRIENDS_CALLS_PER_MINUTE",
+            default.friend_calls_per_minute,
+        ),
     });
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     println!("rooms listening on {}", listener.local_addr()?);

@@ -22,6 +22,7 @@ const PAGE := preload("res://core/telas/HubPage.gd")
 const SHEET := preload("res://core/telas/HubSheet.gd")
 const GAME_SHEET := preload("res://core/telas/GameSheet.gd")
 const AVATAR := preload("res://core/telas/AvatarBadge.gd")
+const FRIENDS := preload("res://core/telas/FriendsPanel.gd")
 const HOME := preload("res://core/telas/MainMenu.gd")
 const Glyph := TableGlyph.Kind
 
@@ -53,6 +54,10 @@ var _trilho: Panel
 var _conteudo: VBoxContainer
 
 
+func on_scene_args(args: Dictionary) -> void:
+	_aba = str(args.get("tab", _aba))
+
+
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_page = PAGE.new()
@@ -80,6 +85,8 @@ func _montar() -> void:
 	var options := []
 	for aba: Array in ABAS:
 		options.append([aba[0], tr(aba[1])])
+	if FriendsService.enabled():
+		options.insert(1, ["friends", tr("FRIENDS_TAB")])
 	_abas = UI.choices(options, _aba, _trocar_aba, "Aba_")
 	var tira := UI.strip(_abas)
 	_cabecalho = UIKit.vbox(18)
@@ -157,6 +164,7 @@ func _preencher() -> void:
 	UI.clear(_conteudo)
 	match _aba:
 		"overview": _aba_resumo()
+		"friends": _conteudo.add_child(FRIENDS.new(self))
 		"mastery": _aba_jogos()
 		"achievements": _aba_conquistas()
 		"quests": _aba_missoes()
@@ -268,6 +276,7 @@ func _editar() -> void:
 	var save := UI.button(tr("HUB_SAVE"), func() -> void:
 		PlayerProfile.set_nickname(field.text)
 		PlayerProfile.set_stat("avatar", chosen[0])
+		FriendsService.sync_avatar()
 		sheet.close_sheet()
 		_atualizar_cabecalho(), UI.Look.PRIMARY)
 	save.name = "BtnSalvar"

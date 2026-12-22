@@ -61,6 +61,7 @@ LeaderboardSync="*res://core/services/LeaderboardSync.gd"
 PlayGamesManager="*res://core/services/PlayGamesManager.gd"
 CloudSaveSync="*res://core/save/CloudSaveSync.gd"
 EngagementManager="*res://core/services/EngagementManager.gd"
+FriendsService="*res://core/services/FriendsService.gd"
 
 [editor_plugins]
 

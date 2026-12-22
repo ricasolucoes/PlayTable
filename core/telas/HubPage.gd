@@ -35,6 +35,7 @@ var _area := VBoxContainer.new()
 var _top_margin := MarginContainer.new()
 var _body_margin := MarginContainer.new()
 var _nav := Panel.new()
+var _call := MarginContainer.new()
 var _nav_box: BoxContainer
 var _nav_visible := true
 var _measured := Vector2.ZERO
@@ -52,6 +53,9 @@ func _init() -> void:
 	_area.mouse_filter = MOUSE_FILTER_PASS
 	_area.set_anchors_preset(PRESET_FULL_RECT)
 	add_child(_area)
+	_call.name = "Convite"
+	_call.visible = false
+	_area.add_child(_call)
 	_top_margin.mouse_filter = MOUSE_FILTER_PASS
 	_area.add_child(_top_margin)
 	top = UIKit.vbox(14)
@@ -84,6 +88,9 @@ func _ready() -> void:
 	_build_nav()
 	_place()
 	resized.connect(_place)
+	FriendsService.changed.connect(_show_invite)
+	NetworkManager.state_changed.connect(func(_state: int) -> void: _show_invite())
+	_show_invite()
 
 
 ## Refaz a navegação e as margens: idioma novo ou faixa do alto que mudou.
@@ -127,7 +134,7 @@ func _place() -> void:
 	_area.set_anchors_preset(PRESET_TOP_LEFT)
 	_area.position = area.position
 	_area.size = area.size
-	for margin: MarginContainer in [_top_margin, _body_margin]:
+	for margin: MarginContainer in [_top_margin, _body_margin, _call]:
 		margin.add_theme_constant_override("margin_left", _side())
 		margin.add_theme_constant_override("margin_right", _side())
 	_top_margin.add_theme_constant_override("margin_top", 20)
@@ -161,6 +168,39 @@ func _place_nav() -> void:
 		_nav_box.size = Vector2(size.x - 16, BAR)
 
 
+## O convite de um amigo aparece em qualquer tela fora da partida.
+func _show_invite() -> void:
+	UI.clear(_call)
+	_call.visible = not FriendsService.invites.is_empty() and NetworkManager.state in [
+		NetworkManager.State.OFFLINE, NetworkManager.State.ONLINE_UNAVAILABLE]
+	for item in _nav_box.get_children() if _nav_box != null else []:
+		item.queue_redraw()
+	if not _call.visible:
+		return
+	var entry: Dictionary = FriendsService.invites.back()
+	var panel := UI.surface(16, UI.RAISED)
+	var row := HFlowContainer.new()
+	row.mouse_filter = MOUSE_FILTER_PASS
+	row.add_theme_constant_override("h_separation", 12)
+	row.add_theme_constant_override("v_separation", 12)
+	panel.add_child(row)
+	var text := UI.paragraph(tr("FRIENDS_CALLS") % [entry["handle"],
+		GameCatalog.find_by_id(str(entry["game"])).display_name()], UIKit.FONTE_CORPO, UI.TEXT)
+	text.custom_minimum_size.x = 300
+	text.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(text)
+	var later := UI.button(tr("FRIENDS_LATER"), FriendsService.dismiss.bind(entry), UI.Look.QUIET)
+	later.name = "BtnAgoraNao"
+	row.add_child(later)
+	var go := UI.button(tr("NET_JOIN"), func() -> void:
+		FriendsService.dismiss(entry)
+		SceneManager.goto_scene(PLACES[2][3], {"args": {"join": str(entry["code"])}}), UI.Look.PRIMARY)
+	go.name = "BtnAceitarConvite"
+	row.add_child(go)
+	_call.add_theme_constant_override("margin_top", 16)
+	_call.add_child(panel)
+
+
 func _build_nav() -> void:
 	UI.clear(_nav)
 	_nav.add_theme_stylebox_override("panel", UI.box(Color("1b1518"), 0))
@@ -187,6 +227,8 @@ func _nav_item(id: String, text: String, glyph: TableGlyph.Kind, scene: String) 
 		TableGlyph.draw(item, glyph, Rect2(middle - 20, item.size.y * 0.5 - 40, 40, 40), ink)
 		item.draw_string(font, Vector2(0, item.size.y * 0.5 + 33), text, HORIZONTAL_ALIGNMENT_CENTER,
 			item.size.x, UIKit.FONTE_MIUDA, UI.TEXT if on else UI.MUTED)
+		if id == "profile" and FriendsService.waiting() > 0:
+			item.draw_circle(Vector2(middle + 22, item.size.y * 0.5 - 38), 9, TableStyle.RED, true, -1, true)
 		if on and wide:
 			item.draw_rect(Rect2(0, item.size.y * 0.22, 5, item.size.y * 0.56), UI.ACCENT)
 		elif on:

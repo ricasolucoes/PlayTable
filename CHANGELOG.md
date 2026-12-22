@@ -11,6 +11,7 @@
 
 ### ✨ Novidades
 
+- [x] **Amigos** (desligado até o servidor ser publicado) — adicionar por código, aceitar, bloquear, ver quem está online e convidar para uma sala. O nome é sorteado e a conta pode ser apagada no aplicativo.
 - [x] **Video Poker separado do Poker** — o Video Poker passou para o Cassino, com cena, regras e fichas próprias. O Poker fica em Cartas e abre direto no Texas Hold’em.
 - [x] **Partidas online em 27 jogos** — de 2 a 6 aparelhos na mesma mesa, no Wi-Fi sem internet ou de qualquer lugar por código, sala aberta ou partida rápida. Quem perde o sinal volta para o mesmo lugar sem perder jogadas.
 - [x] **Mesa que continua** — nos jogos de várias pessoas, a partida segue quando alguém sai.
@@ -37,6 +38,7 @@
 
 ### 🔧 Técnico
 
+- [x] **Serviço de amigos** (`core/services/FriendsService.gd`, `rust/rooms/src/friends.rs`) — presença e convites só em memória, com passe assinado pelo RicaGames. O protocolo das salas não mudou. Ver `docs/server/amigos.md`.
 - [x] **Peças compartilhadas da mesa** (`shared/table/`) — `TableRoom`, `TableSeat`, `TableStyle` e `TableGlyph`. As regras visuais estão em `docs/DIRECAO_VISUAL.md`.
 - [x] **Peças das telas fora da partida** (`core/telas/HubUI.gd`, `HubPage.gd`, `HubSheet.gd`) — botões, abas, superfícies, navegação e folha modal. O `test_hub` mede as telas em 12 resoluções e três idiomas.
 - [x] **Capas em segundo plano** — o cartão pede a arte quando chega perto da tela. O catálogo inteiro abre em 66 ms no Mac, contra 307 ms carregando tudo antes.

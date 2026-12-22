@@ -20,7 +20,7 @@
 
 ## 3. Autenticação e identidade
 
-- Não existe conta própria do PlayTable, e não vai existir: seria uma quarta camada de identidade em cima de três.
+- Não existe conta própria do PlayTable para jogar. A única exceção é a conta opcional de amigos, de um aparelho e sem dado pessoal: ver [amigos.md](amigos.md).
 - Jogador **logado no Play Games**: a identidade é o PGS Player. O cliente pede ao plugin um server auth code, troca por um token de curta duração em `POST /api/v1/auth/pgs`, e manda `Authorization: Bearer <token>` nas chamadas seguintes. O servidor valida o code contra o Google — o cliente nunca é fonte de verdade sobre quem é o jogador.
 - Jogador **convidado**: identidade é um id anônimo de instalação, gerado e guardado em `user://`. Não atravessa aparelho, não é recuperável e o contrato não promete que seja. Quem quiser progresso entre aparelhos entra no Play Games — é essa a troca, e ela precisa estar escrita.
 - Token expirado é resposta `401` e renovação silenciosa. `401` nunca vira tela de login: cai no caminho da seção 4.
