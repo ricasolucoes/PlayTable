@@ -7,9 +7,12 @@ use cozy_chess::{
 };
 
 pub fn gain(b: &Board, m: Move) -> i32 {
-    let victim = b.piece_on(m.to).unwrap_or(Pawn);
+    let captured = b.piece_on(m.to).map_or_else(
+        || i32::from(b.piece_on(m.from) == Some(Pawn) && m.from.file() != m.to.file()) * 100,
+        |p| VALUE[p as usize],
+    );
     let promotion = m.promotion.map_or(0, |p| VALUE[p as usize] - 100);
-    VALUE[victim as usize] + promotion - recapture(&after(b, m), m.to)
+    captured + promotion - recapture(&after(b, m), m.to)
 }
 
 fn recapture(b: &Board, to: Square) -> i32 {

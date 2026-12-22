@@ -13,8 +13,10 @@ rng = np.random.default_rng(91)
 # material and extreme imbalances to learn a positional residual.
 rows = []
 seen = set()
+
+
 def positions():
-    # Include complete self-play games from the paired arena before sampling.
+    # Add paired games to the random positions before shuffling and splitting.
     import chess.pgn
     for game in range(65000):
         if len(rows) >= 230000:
@@ -46,19 +48,19 @@ def random_positions(game):
         yield b
 
 for b in positions():
-        material = 0
-        features = []
-        for sq, p in b.piece_map().items():
-            value = [0,100,320,335,510,940,0][p.piece_type]
-            if value and b.is_attacked_by(not p.color, sq) and not b.is_attacked_by(p.color, sq):
-                break
-            material += value if p.color else -value
-            features.append(sq + (p.piece_type-1)*64 + (0 if p.color else 384))
-        else:
-            key = tuple(features)
-            if abs(material) < 400 and key not in seen:
-                rows.append((b.fen(), material, features))
-                seen.add(key)
+    material = 0
+    features = []
+    for sq, p in b.piece_map().items():
+        value = [0,100,320,335,510,940,0][p.piece_type]
+        if value and b.is_attacked_by(not p.color, sq) and not b.is_attacked_by(p.color, sq):
+            break
+        material += value if p.color else -value
+        features.append(sq + (p.piece_type-1)*64 + (0 if p.color else 384))
+    else:
+        key = tuple(features)
+        if abs(material) < 400 and key not in seen:
+            rows.append((b.fen(), material, features))
+            seen.add(key)
 random.shuffle(rows)
 print('positions',len(rows),flush=True)
 labels = []
@@ -98,4 +100,5 @@ for epoch in range(25):
 qw,qv = [np.clip(np.rint(t*256),-32767,32767).astype('<i2') for t in (w,v)]
 _,pred = predict(x[k:],qw/256,qv/256)
 print('holdout MAE cp, material vs network',100*np.abs(y[k:]).mean(),100*np.abs(pred-y[k:]).mean())
-Path(sys.argv[2]).write_bytes(qw.tobytes()+qv.tobytes())
+with Path(sys.argv[2]).open("xb") as stream:
+    stream.write(qw.tobytes() + qv.tobytes())

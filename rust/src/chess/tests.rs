@@ -19,7 +19,11 @@ fn mating_move(b: &Board) -> bool {
 
 #[test]
 fn book_is_legal_and_castles_in_uci() {
-    for line in OPENINGS {
+    for line in OPENINGS
+        .iter()
+        .copied()
+        .chain(include_str!("continuations.txt").lines())
+    {
         position(line);
     }
     let pos = position("e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6");
@@ -151,6 +155,34 @@ fn speculative_cache_requires_the_predicted_position() {
         p.finish(&b, &mut s);
         assert_eq!(s.table.len() == 8, hit);
     }
+}
+
+#[test]
+fn three_man_endings_and_symmetry() {
+    for (fen, promote) in [
+        ("8/P7/8/8/8/8/7k/5K2 w - - 0 1", "a7a8"),
+        ("5k2/7K/8/8/8/8/7p/8 b - - 0 1", "h2h1"),
+    ] {
+        let b: Board = fen.parse().unwrap();
+        let m = syzygy::pick(&b, &[]).unwrap();
+        assert!(m.to_string().starts_with(promote));
+        assert!(matches!(m.promotion, Some(Piece::Queen | Piece::Rook)));
+    }
+    let b: Board = "7k/8/5KQ1/8/8/8/8/8 w - - 99 54".parse().unwrap();
+    assert_eq!(
+        after(&b, syzygy::pick(&b, &[]).unwrap()).status(),
+        GameStatus::Won
+    );
+    let b: Board = "8/8/8/8/8/2k5/3R4/7K b - - 0 1".parse().unwrap();
+    assert_eq!(syzygy::pick(&b, &[]).unwrap().to_string(), "c3d2");
+    assert_eq!(syzygy::pick(&Board::default(), &[]), None);
+}
+
+#[test]
+fn fixed_parallel_search_is_legal() {
+    let b = position("e2e4 d7d6 g1f3");
+    let m = choose_timed(&b.to_string(), &[], 10, None, Some(50), 2).unwrap();
+    assert!(b.is_legal(util::parse_uci_move(&b, &m).unwrap()));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Piece-square network. Two perspectives share the same Q8 weights.
 use cozy_chess::{Board, Color, Move, Square};
 
-const NET: &[u8; 769 * 32] = include_bytes!("weights.bin");
+const NET: &[u8; 769 * 32] = include_bytes!("weights-v3.bin");
 const fn weights() -> [[i16; 16]; 769] {
     let mut rows = [[0; 16]; 769];
     let mut i = 0;

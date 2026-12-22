@@ -2,6 +2,7 @@
 mod eval;
 mod nnue;
 mod see;
+mod syzygy;
 use nnue::Acc;
 #[cfg(test)]
 mod tests;
@@ -39,9 +40,22 @@ pub fn choose_warm(
     fen: &str,
     previous: &[String],
     level: usize,
+    ponder: Option<Ponder>,
+) -> Option<String> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(2));
+    choose_timed(fen, previous, level, ponder, None, threads)
+}
+
+pub fn choose_timed(
+    fen: &str,
+    previous: &[String],
+    level: usize,
     mut ponder: Option<Ponder>,
+    fixed_ms: Option<u64>,
+    threads: usize,
 ) -> Option<String> {
     let board: Board = fen.parse().ok()?;
+    LEVELS.get(level)?;
     let history = previous
         .iter()
         .filter_map(|key| format!("{key} 0 1").parse::<Board>().ok())
@@ -53,7 +67,34 @@ pub fn choose_warm(
     {
         p.finish(&board, &mut search);
     }
-    let best = search.best(&board)?;
+    let mut helper = None;
+    if level == 10 {
+        search.adaptive = fixed_ms.is_none();
+        search.deadline = Instant::now() + Duration::from_millis(fixed_ms.unwrap_or(4800));
+        if threads > 1 && opening(&board).is_none() && board.occupied().len() > 3 {
+            let mut worker = Search::new(level, search.history.clone());
+            worker.deadline = search.deadline;
+            worker.adaptive = search.adaptive;
+            worker.alternate = true;
+            let copy = board.clone();
+            helper = std::thread::Builder::new()
+                .name("chess-search".into())
+                .spawn(move || {
+                    let m = worker.best(&copy)?;
+                    Some((m, worker.completed, worker.score))
+                })
+                .ok();
+        }
+    }
+    let mut best = search.best(&board)?;
+    if let Some((m, depth, score)) = helper.and_then(|h| h.join().ok().flatten())
+        && search.score < MATE - 100
+        && (score >= MATE - 100
+            || depth > search.completed
+            || (depth == search.completed && score > search.score + 60))
+    {
+        best = m;
+    }
     Some(util::display_uci_move(&board, best).to_string())
 }
 
@@ -163,6 +204,9 @@ struct Search {
     history: Vec<u64>,
     nodes: u64,
     completed: i32,
+    alternate: bool,
+    adaptive: bool,
+    score: i32,
     quiet: [[[i16; 64]; 6]; 2],
     stack: [Acc; MAX_PLY + 1],
     null_at: Option<usize>,
@@ -192,6 +236,9 @@ impl Search {
             history,
             nodes: 0,
             completed: 0,
+            alternate: false,
+            adaptive: false,
+            score: 0,
             quiet: [[[0; 64]; 6]; 2],
             stack: [Acc([[0; 16]; 2]); MAX_PLY + 1],
             null_at: None,
@@ -216,6 +263,11 @@ impl Search {
         {
             return None;
         }
+        if self.level == 10
+            && let Some(m) = syzygy::pick(board, &self.history)
+        {
+            return Some(m);
+        }
         if self.level >= 5
             && let Some(m) = opening(board)
         {
@@ -232,6 +284,12 @@ impl Search {
             roots.extend(group);
             false
         });
+        if self.alternate {
+            roots.reverse();
+        }
+        let start = Instant::now();
+        let hard = self.deadline;
+        let mut stable = 0;
         let mut best = *roots.first()?;
         self.history.push(key);
         let mut previous = 0;
@@ -255,7 +313,15 @@ impl Search {
                     let child = after(board, m);
                     self.stack[1] = self.stack[0].child(board, &child, m);
                     let beta = if noise == 0 { -alpha } else { INF };
-                    let Some(score) = self.search(&child, depth - 1, 1, -high, beta) else {
+                    // A sacrifice must survive an extra ply against all replies.
+                    let sacrifice = self.level == 10
+                        && depth >= 4
+                        && (tactical(board, m)
+                            || (m == best && board.piece_on(m.from) != Some(Piece::King)))
+                        && see::gain(board, m) < -80;
+                    let Some(score) =
+                        self.search(&child, depth - 1 + i32::from(sacrifice), 1, -high, beta)
+                    else {
                         break 'iteration;
                     };
                     let mut score = -score;
@@ -274,6 +340,25 @@ impl Search {
                 if alpha <= low || alpha >= high {
                     window = (window * 4).min(INF);
                     continue;
+                }
+                stable = if candidate == best && (previous - alpha).abs() < 24 {
+                    stable + 1
+                } else {
+                    0
+                };
+                self.score = alpha;
+                if self.adaptive {
+                    let critical = !board.checkers().is_empty()
+                        || (previous - alpha).abs() > 75
+                        || (tactical(board, candidate) && see::gain(board, candidate) < 0);
+                    let ms = if critical {
+                        4800
+                    } else if stable >= 3 {
+                        2300
+                    } else {
+                        3500
+                    };
+                    self.deadline = hard.min(start + Duration::from_millis(ms));
                 }
                 best = candidate;
                 previous = alpha;
@@ -375,6 +460,20 @@ impl Search {
             }
             threat = score < -MATE + 100;
         }
+        // Reverse futility is restricted to quiet non-PV nodes.
+        if self.level == 10
+            && (1..=3).contains(&depth)
+            && !check
+            && beta - alpha == 1
+            && beta.abs() < MATE - 100
+            && b.occupied().len() > 8
+            && self.completed > 0
+        {
+            let static_score = evaluate(b, self.stack[ply]);
+            if static_score >= beta + 120 * depth {
+                return Some(static_score);
+            }
+        }
         let killer = self.killers[ply];
         let mut moves = Vec::with_capacity(if leaf { 8 } else { 40 });
         b.generate_moves(|group| {
@@ -408,8 +507,12 @@ impl Search {
         self.history.push(id);
         for (i, &(_, m, noisy)) in moves.iter().enumerate() {
             let child = after(b, m);
-            let extend =
-                depth > 0 && self.completed > 0 && self.extensions[ply] < 2 && (check || threat);
+            // Preserve forcing checks on the horizon and tactical recaptures.
+            let forcing = self.level == 10 && depth == 1 && !child.checkers().is_empty() && noisy;
+            let extend = depth > 0
+                && self.completed > 0
+                && self.extensions[ply] < 2
+                && (check || threat || forcing);
             self.extensions[ply + 1] = self.extensions[ply] + u8::from(extend);
             self.stack[ply + 1] = self.stack[ply].child(b, &child, m);
             let d = depth - 1 + i32::from(extend);
@@ -423,8 +526,14 @@ impl Search {
                     && !check
                     && child.checkers().is_empty()
                     && killer != Some(m);
-                let probe =
-                    -self.search(&child, d - i32::from(reduce), ply + 1, -alpha - 1, -alpha)?;
+                let probe = -self.search(
+                    &child,
+                    d - i32::from(reduce)
+                        - i32::from(reduce && self.level == 10 && depth >= 6 && i >= 12 && !threat),
+                    ply + 1,
+                    -alpha - 1,
+                    -alpha,
+                )?;
                 if probe > alpha && (reduce || probe < beta) {
                     -self.search(&child, d, ply + 1, -beta, -alpha)?
                 } else {
@@ -515,10 +624,14 @@ const OPENINGS: &[&str] = &[
 ];
 
 fn opening(board: &Board) -> Option<Move> {
-    if board.fullmove_number() > 12 {
+    if board.fullmove_number() > 16 {
         return None;
     }
-    for line in OPENINGS {
+    for line in OPENINGS
+        .iter()
+        .copied()
+        .chain(include_str!("continuations.txt").lines())
+    {
         let mut pos = Board::default();
         for uci in line.split_whitespace() {
             let m = util::parse_uci_move(&pos, uci).ok()?;

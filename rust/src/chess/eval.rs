@@ -175,6 +175,11 @@ pub(super) fn evaluate(b: &Board, acc: super::nnue::Acc) -> i32 {
     let (theirs, d) = score(b, !us, phase);
     let mut value = ours - theirs + 8;
     for (side, attacked, protected) in [(us, d, a), (!us, a, d)] {
+        let holes = get_king_moves(b.king(side)) & attacked & !protected;
+        let danger = (holes.len() as i32).pow(2) * phase / 5;
+        let pinned = (b.pinned() & attacked & b.colors(side)).len() as i32;
+        let penalty = danger.min(95) + if side == us { pinned * 18 } else { 0 };
+        value += if side == us { -penalty } else { penalty };
         for sq in b.colors(side) & attacked & !protected {
             value += VALUE[b.piece_on(sq).unwrap() as usize] / if side == us { -12 } else { 6 };
         }
