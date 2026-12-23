@@ -1,6 +1,6 @@
-PlayTable brings 22 classic board, card and logic games together in one app, with offline play and no ads.
+PlayTable brings board, card, logic and party games together in one app, with offline play and no ads.
 
-Play at your own pace with no mandatory account and no in-app purchases. Settings, statistics and records stay on your device. Local multiplayer works between devices on the same Wi-Fi network with no server or sign-up; the same three games also offer optional internet matches through a room code and the PlayTable relay.
+Play at your own pace with no mandatory account and no in-app purchases. Settings, statistics and records stay on your device. Play 27 games over local Wi-Fi or online using a room.
 
 BOARD AND LOGIC GAMES
 • Checkers, Battleship, Minesweeper and Sudoku.
@@ -10,16 +10,21 @@ BOARD AND LOGIC GAMES
 
 CARD GAMES
 • Klondike Solitaire and Spider Solitaire.
-• Blackjack, Memory Match, Colors & Cards and Video Poker.
+• Texas Hold’em, Brazilian card games Truco, Buraco, Cacheta, Pife, Fodinha and Sete e Meio.
+• Memory Match and Colors & Cards.
+
+PARTY GAMES
+• Liar’s Dice, Dice Battle, Purrinha, Find the Ace and Stop.
 
 HIGHLIGHTS
 • Play solo against AI or pass-and-play with friends.
-• Local multiplayer for Tic-Tac-Toe, Connect Four and Reversi.
-• Optional internet matches for those three games using a room code.
+• Online matches in 27 games, with room codes and friend invitations.
+• Add friends by code, see who is online and invite them to a room.
+• Search games, save favorites and view your match history in your profile.
 • Phone and tablet-friendly interface.
 • Portuguese, English and Spanish with in-app language switching.
 • Open source, built with Godot.
 
 Take a table full of classics with you, even without an internet connection.
 
-The Casino includes six games with virtual coins that have no monetary value.
+The Casino includes simulated betting games with virtual chips that have no monetary value.

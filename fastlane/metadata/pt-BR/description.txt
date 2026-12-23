@@ -1,6 +1,6 @@
-PlayTable reúne 22 jogos clássicos de tabuleiro, cartas e lógica em um só app, sem anúncios e com suporte a partidas offline.
+PlayTable reúne jogos de tabuleiro, cartas, lógica e festa em um só app, sem anúncios e com suporte a partidas offline.
 
-Jogue no seu ritmo, sem cadastro obrigatório e sem compras dentro do app. As configurações, estatísticas e recordes ficam no dispositivo. O multiplayer local funciona entre aparelhos na mesma rede Wi-Fi, sem servidor nem conta; os mesmos três jogos também oferecem partidas opcionais pela internet por código de sala, usando o relay do PlayTable.
+Jogue no seu ritmo, sem cadastro obrigatório e sem compras dentro do app. As configurações, estatísticas e recordes ficam no dispositivo. Em 27 jogos, você pode jogar pela rede Wi-Fi local ou pela internet usando uma sala.
 
 JOGOS DE TABULEIRO E LÓGICA
 • Damas, Batalha Naval, Campo Minado e Sudoku.
@@ -10,16 +10,21 @@ JOGOS DE TABULEIRO E LÓGICA
 
 JOGOS DE CARTAS
 • Paciência Klondike e Paciência Spider.
-• Blackjack, Jogo da Memória, Jogo de Cores & Cartas e Vídeo Pôquer.
+• Texas Hold’em, Truco Paulista, Truco Mineiro, Buraco, Cacheta, Pife, Fodinha e Sete e Meio.
+• Jogo da Memória e Jogo de Cores & Cartas.
+
+JOGOS DE FESTA
+• Dados do Blefe, Batalha de Dados, Purrinha, Onde está o Ás? e Stop.
 
 DESTAQUES
 • Solo contra a inteligência artificial ou pass-and-play com amigos.
-• Multiplayer local em Jogo da Velha, Quatro em Linha e Reversi.
-• Partidas opcionais pela internet nesses três jogos, usando código de sala.
+• Partidas online em 27 jogos, com salas por código e convites de amigos.
+• Adicione amigos por código, veja quem está online e convide para uma sala.
+• Busque jogos, marque favoritos e consulte seu histórico no perfil.
 • Interface adaptada para celulares e tablets.
 • Português, inglês e espanhol, com troca de idioma no app.
 • Código aberto, desenvolvido com Godot.
 
 Jogue clássicos de mesa em qualquer lugar, até sem internet.
 
-O Cassino reúne seis jogos com moedas virtuais sem valor monetário.
+O Cassino reúne jogos de aposta simulada com fichas virtuais sem valor monetário.

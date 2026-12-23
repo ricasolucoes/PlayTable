@@ -1,6 +1,6 @@
-PlayTable reúne 22 juegos clásicos de mesa, cartas y lógica en una sola app, sin anuncios y con partidas sin conexión.
+PlayTable reúne juegos de mesa, cartas, lógica y fiesta en una sola app, sin anuncios y con partidas sin conexión.
 
-Juega a tu ritmo, sin cuenta obligatoria y sin compras integradas. La configuración, las estadísticas y los récords permanecen en tu dispositivo. El multijugador local funciona entre dispositivos conectados a la misma red Wi-Fi, sin servidor ni registro; esos tres juegos también ofrecen partidas opcionales por internet mediante un código de sala y el relay de PlayTable.
+Juega a tu ritmo, sin cuenta obligatoria y sin compras integradas. La configuración, las estadísticas y los récords permanecen en tu dispositivo. Puedes jugar 27 juegos por Wi-Fi local o por internet mediante una sala.
 
 JUEGOS DE MESA Y LÓGICA
 • Damas, Batalla Naval, Buscaminas y Sudoku.
@@ -10,16 +10,21 @@ JUEGOS DE MESA Y LÓGICA
 
 JUEGOS DE CARTAS
 • Solitario Klondike y Solitario Spider.
-• Blackjack, Juego de Memoria, Colores y Cartas y Video Poker.
+• Texas Hold’em, Truco Paulista, Truco Mineiro, Buraco, Cacheta, Pife, Fodinha y Sete e Meio.
+• Juego de Memoria y Colores y Cartas.
+
+JUEGOS DE FIESTA
+• Dados del Engaño, Batalla de Dados, Purrinha, ¿Dónde está el As? y Stop.
 
 CARACTERÍSTICAS
 • Juega en solitario contra la IA o por turnos con amigos.
-• Multijugador local para Tres en Línea, Cuatro en Línea y Reversi.
-• Partidas opcionales por internet para esos tres juegos mediante un código de sala.
+• Partidas en línea en 27 juegos, con códigos de sala e invitaciones de amigos.
+• Agrega amigos por código, mira quién está en línea e invítalos a una sala.
+• Busca juegos, guarda favoritos y consulta el historial en tu perfil.
 • Interfaz adaptada a teléfonos y tabletas.
 • Portugués, inglés y español con cambio de idioma dentro de la app.
 • Código abierto, desarrollado con Godot.
 
 Lleva contigo una mesa llena de clásicos, incluso sin conexión a internet.
 
-El Casino incluye seis juegos con monedas virtuales sin valor monetario.
+El Casino incluye juegos de apuestas simuladas con fichas virtuales sin valor monetario.
