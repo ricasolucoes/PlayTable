@@ -1,16 +1,16 @@
 PlayTable — App Review Information
 
 1. Screen recording
-The existing video is an earlier iPhone 11 / iOS 18.x walkthrough. A recording of the current build on physical devices is still required before submitting this version.
+The attached video was recorded in September 2026 on a physical iPhone 11 (iOS 18.x) with an earlier version, not with 0.12.0. It shows the catalog, Connect Four, Checkers and Battleship. The menus and tables were redesigned since then, and the video does not show internet rooms or Friends. Sections 3 and "Additional review answers" explain how to reach both.
 
 2. Purpose and target audience
 PlayTable includes board, card, logic and party games and a simulated casino. Solo games work offline without registration. Rules, AI opponents, local statistics, and settings run on the device.
 
 3. Setup and access
-Launch the app and choose Games. Select a game and one of its available modes. No account, credentials, sample files, or special setup is required for solo play. For local multiplayer, open Online, choose Wi-Fi, host on one device and join from another on the same network. Internet rooms are also available in 27 games through room codes.
+Launch the app and choose Games. Select a game and one of its available modes. No account, credentials, sample files, or special setup is required for solo play. For local multiplayer, open Online, choose Local network (Wi-Fi), host on one device and join from another on the same network. For an internet room, open Online, choose Over the internet and create a room on one device; enter its code on the other. 27 games support rooms.
 
 4. External services
-Single-player uses the bundled Godot runtime and local device storage. Local multiplayer uses the iOS local-network capability and no third-party service. Optional internet multiplayer uses RicaGames, operated by Sierra Tecnologia LTDA, at https://games.ricasolucoes.com.br/api/v1 to create or join a temporary room. Its WebSocket relays the match. Friends is optional and creates an anonymous per-device account. The iOS build uses no Google Play Games, ads, analytics, tracking, AI service, or payment processor.
+Single-player uses the bundled Godot runtime and local device storage. Local multiplayer uses the iOS local-network capability and no third-party service. Optional internet multiplayer uses RicaGames, operated by Sierra Tecnologia LTDA, at https://games.ricasolucoes.com.br to create or join a temporary room. Its WebSocket relays the match. Friends is optional and creates an anonymous per-device account. The iOS build uses no Google Play Games, ads, analytics, tracking, AI service, or payment processor.
 
 5. Regional differences
 The app functions the same worldwide. The only variation is the selected interface language: Brazilian Portuguese, English, or Spanish. Catalog, rules, price (free), privacy behavior, and features are the same worldwide. Local matches require the same Wi-Fi; internet matches require access to RicaGames.

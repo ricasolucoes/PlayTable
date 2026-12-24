@@ -49,7 +49,7 @@ class IOSReleaseConfigTests(unittest.TestCase):
             if "=" in line
         )
         self.assertEqual(values["VERSION_NAME"], "0.12.0")
-        self.assertEqual(values["BUILD_NUMBER"], "33")
+        self.assertEqual(values["BUILD_NUMBER"], "34")
 
     def test_android_and_ios_build_scripts_use_the_same_release(self):
         android = subprocess.check_output(
@@ -181,6 +181,9 @@ class IOSReleaseConfigTests(unittest.TestCase):
             self.assertIn(statement, notes_lower)
 
         self.assertIn("File.read", fastfile)
+        video = re.search(r"review_information/([\w.]+\.mp4)", fastfile).group(1)
+        self.assertTrue((ROOT / "fastlane/metadata/review_information" / video).is_file())
+        self.assertIn(video, notes)
         self.assertNotIn("PlayTable nao exige login.", fastfile)
 
     def test_ios_network_permissions_are_declared(self):

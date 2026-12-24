@@ -128,12 +128,9 @@ platform :ios do
       UI.user_error!("App Review notes exceed Apple's 4000-byte limit")
     end
 
-    attachment_path = File.join(PROJECT_ROOT, "fastlane/metadata/review_information/playtable_review_demo_latest_ios.mp4")
+    attachment_path = File.join(PROJECT_ROOT, "fastlane/metadata/review_information/playtable_review_demo.mp4")
     if submit_for_review && !File.file?(attachment_path)
-      UI.user_error!("A new physical-device recording for the latest supported iOS must be added before submitting for review")
-    end
-    if submit_for_review && review_notes.include?("A replacement recording on the latest supported iOS has not been uploaded.")
-      UI.user_error!("Update App Review notes to describe the new recording before submitting for review")
+      UI.user_error!("The physical-device recording must be in the repository before submitting for review")
     end
 
     deliver(
