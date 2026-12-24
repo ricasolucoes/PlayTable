@@ -354,6 +354,21 @@ Plans:
 Plans:
 - [ ] TBD (run /gsd-plan-phase 31 to break down)
 
+### Phase 32: Versão Web no Site da Rica Games
+
+**Goal:** Quem quiser joga o PlayTable no navegador, no site da Rica Games, sem instalar.
+**Requirements**: Exportar com o renderizador Compatibility e sem threads. O celular nativo continua sendo o principal. Rust na web é experimental no godot-rust (nightly, Emscripten, `std` recompilada; um panic derruba o jogo): <https://godot-rust.github.io/book/toolchain/export-web.html>. O crate `rust/` precisa rodar na web ou ter alternativa em GDScript.
+**Depends on:** Phase 31
+**Success Criteria**:
+  1. Partida completa em Chrome, Safari e Firefox, no computador e no celular.
+  2. Tamanho do download e tempo até o menu medidos, com meta definida antes de publicar.
+  3. O progresso continua lá depois de fechar e reabrir o navegador.
+  4. As salas online funcionam entre navegador e celular.
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 32 to break down)
+
 ---
 
 ## Estrutura Core e Menus
