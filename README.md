@@ -1,13 +1,13 @@
 # PlayTable
 
-Bem-vindo ao repositório do **PlayTable** — um aplicativo unificado, gratuito, open source, internacionalizado (i18n) e 100% livre de anúncios que reúne uma coleção de **23 minijogos clássicos de tabuleiro e cartas** em uma experiência polida para dispositivos móveis e desktop (Godot 4.7.2 Engine).
+Bem-vindo ao repositório do **PlayTable** — um aplicativo unificado, gratuito, open source, internacionalizado (i18n) e 100% livre de anúncios que reúne uma coleção de **35 jogos de tabuleiro, cartas e festa**, mais 7 simuladores de cassino com moeda fictícia, em uma experiência polida para dispositivos móveis e desktop (Godot 4.7.2 Engine).
 
 ---
 
 ## 🛡️ Nossos Princípios Fundamentais
 
 1. **100% Gratuito & Open Source:** Todo o código sob licença MIT. Livre para estudo, modificação e distribuição independente (F-Droid, GitHub Releases).
-2. **Offline First** — Os 23 clássicos funcionam localmente. Quatro deles também têm modo de rede opcional por código de sala.
+2. **Offline First** — Os 35 jogos funcionam localmente. 27 deles também têm modo de rede opcional por código de sala.
 3. **Internacionalização Nativa (i18n):** Suporte nativo a múltiplos idiomas (Português, Inglês, Espanhol) com troca dinâmica em tempo de execução.
 4. **Sem Anúncios (Zero Ads):** Zero propagandas, sem banners, sem intersticiais e sem SDKs de rastreamento.
 5. **Sem cadastro obrigatório.** Preferências e estatísticas dos clássicos ficam no aparelho. No teste interno das mesas compartilhadas, o servidor mantém a carteira e a atividade dos perfis provisionados.
@@ -21,7 +21,7 @@ Os 35 jogos de Tabuleiro, Cartas e Festa concedem moedas PlayTable nas builds co
 
 Cada jogo tem modo individual local. A Roleta Americana também aceita mesas de até seis pessoas quando o serviço está configurado. A preparação dos pacotes, os testes e os requisitos de distribuição estão descritos no [guia do Cassino](docs/server/cassino.md).
 
-## 🎮 Catálogo dos 23 Jogos Implementados
+## 🎮 Catálogo dos 35 Jogos Implementados
 
 ### 🎲 Jogos de Tabuleiro e Lógica (17 Jogos)
 | Jogo | Complexidade | Destaques | Localização |
@@ -82,7 +82,7 @@ Execute `scripts/build_casino.sh` antes de abrir o editor para usar o [motor de 
 /
 ├── core/                  # Sistemas comuns vitais do aplicativo
 │   ├── i18n/              # LocaleManager e catálogo de traduções (translations.csv)
-│   ├── telas/             # MainMenu, MenuTabuleiro (17 jogos) e MenuCartas (6 jogos)
+│   ├── telas/             # MainMenu, MenuTabuleiro (17 jogos), MenuCartas (13), festa (5) e cassino (7)
 │   ├── navegacao/         # SceneManager: Transições suaves entre telas/cenas
 │   ├── configs/           # Temas (Claro/Escuro), volume de sons, etc.
 │   └── save/              # SaveManager: Armazenamento e persistência local JSON
@@ -90,9 +90,11 @@ Execute `scripts/build_casino.sh` antes de abrir o editor para usar o [motor de 
 │   ├── pecas/             # Componentes de peões e peças
 │   └── theme/             # Tema global (MainTheme.tres)
 ├── games/                 # Módulos dos jogos isolados (Regras, IAs, Lógicas únicas)
+├── rust/                  # Extensão nativa: xadrez, cassino, jogos sociais e servidor de mesas
+│   └── rooms/             # Servidor de salas online, sem Godot
 └── tests/                 # Suíte GUT rodando contra o GDScript de produção
     ├── gdscript/unit/     # Um arquivo por jogo, mais núcleo e i18n
-    └── gdscript/integration/  # O catálogo instancia as 23 cenas de verdade
+    └── gdscript/integration/  # O catálogo instancia as cenas de verdade
 ```
 
 ---
