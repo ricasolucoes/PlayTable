@@ -143,6 +143,9 @@ platform :ios do
       skip_screenshots: false,
       overwrite_screenshots: true,
       submit_for_review: submit_for_review,
+      # A Apple nao deixa trocar capturas nem build de uma versao ja enviada:
+      # tira a anterior da fila antes de mandar a nova.
+      reject_if_possible: submit_for_review,
       automatic_release: ENV.fetch("IOS_AUTOMATIC_RELEASE", "true") == "true",
       force: true,
       run_precheck_before_submit: false,
