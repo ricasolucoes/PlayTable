@@ -12,6 +12,12 @@ const GAP := 16.0
 var _reviewing := false
 var _accept_failed := false
 var _grid: GridContainer
+## Tela que abriu o Cassino, para onde o Voltar leva.
+var _back := MAIN_MENU
+
+
+func on_scene_args(args: Dictionary) -> void:
+	_back = str(args.get("back", MAIN_MENU))
 
 
 func _ready() -> void:
@@ -85,7 +91,7 @@ func _refresh() -> void:
 			_grid.add_theme_constant_override("h_separation", 16)
 			_grid.add_theme_constant_override("v_separation", 16)
 			column.add_child(_grid)
-			for game in GameCatalog.get_casino_games():
+			for game in GameCatalog.get_casino_menu_games():
 				_grid.add_child(_game_card(game))
 		else:
 			column.add_child(_locked_card())
@@ -136,8 +142,8 @@ func _other_games() -> VBoxContainer:
 func _game_card(game: GameDefinition) -> Button:
 	var id := GameCatalog.game_id_of(game)
 	var config := WalletService.game_config(id)
-	# O Video Poker joga com as fichas da própria mesa e não tem aposta em PT.
-	var own_chips := config.is_empty() and id == "video_poker"
+	# Os dois pôqueres jogam com as fichas da própria mesa, sem aposta em PT.
+	var own_chips := config.is_empty() and id in ["poker", "video_poker"]
 	var available := game.is_implemented and (own_chips or not config.is_empty())
 	var line := tr("CASINO_UNAVAILABLE")
 	if available:
@@ -156,7 +162,7 @@ func _open_game(game: GameDefinition) -> void:
 	if not WalletService.can_play() or _reviewing:
 		_refresh()
 		return
-	SceneManager.goto_scene(game.scene_path)
+	SceneManager.goto_scene(game.scene_path, {"args": {"from_casino": true}})
 
 
 ## Chamado pelo painel de configurações. Rever o aviso não altera o aceite.
@@ -209,7 +215,7 @@ func _button(id: String, label: String, action: Callable, highlight: bool = fals
 
 
 func _exit_menu() -> void:
-	SceneManager.goto_scene(MAIN_MENU)
+	SceneManager.goto_scene(_back)
 
 
 func voltar_do_aparelho() -> bool:

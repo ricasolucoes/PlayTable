@@ -178,6 +178,8 @@ func test_lobby_registers_all_games_and_opens_the_new_scenes() -> void:
 		TranslationServer.set_locale(_locale)
 		await _tap("Btn_" + id)
 		assert_eq(_destination, game.scene_path)
+	await _tap("Btn_poker")
+	assert_eq(_destination, "res://games/poker/PokerGame.tscn")
 	await _mount("keno")
 	await _tap("Back")
 	assert_eq(_destination, MENU)

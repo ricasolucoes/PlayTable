@@ -9,6 +9,13 @@
 
 ## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.12.0...develop)
 
+### 🎨 Melhorias
+
+- [x] **Acesso ao Cassino** — as moedas ficam no topo do Início e abrem o Cassino com um toque. A tela Jogos ganhou a aba Cassino, e o Voltar retorna para ela.
+- [x] **Campo Minado por gestos** — um toque abre a casa; segurar ou tocar duas vezes põe e tira a bandeira.
+- [x] **Filtros do catálogo** — cada filtro ligado vira uma etiqueta fixa no topo, que sai com um toque. As opções mostram quantos jogos trazem, e o filtro não fica mais salvo ao fechar o aplicativo.
+- [x] **Texas Hold’em com nome próprio** — o Poker aparece como Texas Hold’em em Cartas e também no Cassino, separado do Video Poker. A busca encontra por “poker” e por “texas”.
+
 ---
 
 ## [v0.12.0 (2026-12-22)](https://github.com/ricasolucoes/PlayTable/compare/v0.11.1...v0.12.0)

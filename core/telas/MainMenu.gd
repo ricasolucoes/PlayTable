@@ -110,7 +110,7 @@ func _remontar() -> void:
 func _montar() -> void:
 	UI.clear(_page.top)
 	UI.clear(_page.body)
-	_page.top.add_child(_jogador())
+	_page.top.add_child(_topo())
 
 	var recent := PlayerProfile.recent_games(7)
 	var main := UIKit.vbox(32)
@@ -157,7 +157,21 @@ func _largura_principal() -> float:
 
 # ------------------------------------------------------------------- jogador
 
-## A faixa inteira é um botão: tocar no progresso leva ao progresso.
+## O jogador à esquerda; as moedas à direita, fixas no alto, abrem o Cassino.
+func _topo() -> Control:
+	var player := _jogador()
+	if not WalletService.is_healthy():
+		return player
+	var row := UIKit.hbox(16)
+	row.add_child(player)
+	var coins := CASINO_UI.door(self, _ir.bind(MENU_CASSINO))
+	UI.style(coins)
+	row.add_child(coins)
+	return row
+
+
+## A faixa inteira é um botão: tocar no progresso leva ao progresso. No telefone
+## a liga fica só no Perfil, para o nome caber ao lado das moedas.
 func _jogador() -> Button:
 	var r: Dictionary = EngagementManager.resumo()
 	var host := UI.pressable(_ir.bind(PERFIL), 0, Color(UI.SURFACE, 0.0))
@@ -181,14 +195,15 @@ func _jogador() -> Button:
 	middle.add_child(line)
 	row.add_child(middle)
 
-	var league := UIKit.vbox(4)
-	league.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	for part: Array in [[tr("LEAGUE_" + str(r["league"]).to_upper()), UI.FONT_SECTION, UI.TEXT],
-			[tr("PROFILE_ELO") % r["elo"], UIKit.FONTE_MIUDA, UI.MUTED]]:
-		var text := UI.label(part[0], part[1], part[2])
-		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		league.add_child(text)
-	row.add_child(league)
+	if _page.wide or not WalletService.is_healthy():
+		var league := UIKit.vbox(4)
+		league.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		for part: Array in [[tr("LEAGUE_" + str(r["league"]).to_upper()), UI.FONT_SECTION, UI.TEXT],
+				[tr("PROFILE_ELO") % r["elo"], UIKit.FONTE_MIUDA, UI.MUTED]]:
+			var text := UI.label(part[0], part[1], part[2])
+			text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			league.add_child(text)
+		row.add_child(league)
 	row.add_child(UI.icon(Glyph.NEXT, 28))
 	UI.fill(host, row, "%s, %s" % [nome_do_jogador(), tr("PROFILE_LEVEL") % r["level"]])
 	return host
@@ -348,15 +363,12 @@ func _porta_online() -> Button:
 	return host
 
 
-func _secao_cassino() -> Control:
+func _secao_cassino() -> Button:
 	var healthy := WalletService.is_healthy()
 	var locked := healthy and not WalletService.is_unlocked()
 	var title := tr("CASINO_LOCKED") if locked else tr("CASINO_TITLE")
-	# Na coluna lateral o saldo vai para baixo: ao lado não sobra largura.
-	var row: BoxContainer = UIKit.vbox(12) if _page.wide else UIKit.hbox(12)
 	var host := UI.pressable(_ir.bind(MENU_CASSINO), 20)
 	host.name = "BtnCassino"
-	row.add_child(host)
 
 	var inside := UIKit.hbox(20)
 	var wheel := CASINO_UI.wheel()
@@ -371,15 +383,11 @@ func _secao_cassino() -> Control:
 		(texts.get_child(-1) as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	else:
 		texts.add_child(UI.paragraph(tr("CASINO_UNAVAILABLE") if not healthy
-			else UI.counted("FILTER_COUNT_ONE", "FILTER_COUNT", GameCatalog.get_casino_games().size())))
+			else UI.counted("FILTER_COUNT_ONE", "FILTER_COUNT", GameCatalog.get_casino_menu_games().size())))
 	inside.add_child(texts)
+	inside.add_child(UI.icon(Glyph.NEXT, 28))
 	UI.fill(host, inside, title)
-	if healthy:
-		var balance := CASINO_UI.balance(self, not _page.wide)
-		UI.style(balance)
-		(balance.get_theme_stylebox("normal") as StyleBoxFlat).bg_color = UI.SURFACE
-		row.add_child(balance)
-	return row
+	return host
 
 
 # ------------------------------------------------------------------ desafios
@@ -500,10 +508,10 @@ func _ir(scene: String) -> void:
 	SceneManager.goto_scene(scene)
 
 
-## No topo da pilha, só a folha aberta e o histórico consomem o Voltar do
-## aparelho. Fora disso ele sai do aplicativo, de propósito.
+## No topo da pilha, só a folha aberta consome o Voltar do aparelho. Fora
+## disso ele sai do aplicativo, de propósito.
 func handle_back() -> bool:
-	return SHEET.dismiss(self) or CASINO_UI.dismiss_panel(self)
+	return SHEET.dismiss(self)
 
 
 func _unhandled_input(event: InputEvent) -> void:

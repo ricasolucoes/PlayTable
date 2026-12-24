@@ -128,6 +128,15 @@ static func get_casino_games() -> Array[GameDefinition]:
 	]
 
 
+## O que o MenuCassino mostra: os jogos de aposta e, antes deles, o Texas
+## Hold'em. Ele continua sendo de Cartas, com progresso e rede; aqui é só um
+## segundo caminho até a mesma mesa.
+static func get_casino_menu_games() -> Array[GameDefinition]:
+	var games: Array[GameDefinition] = [find_by_id("poker")]
+	games.append_array(get_casino_games())
+	return games
+
+
 ## Como cada categoria se divide no menu: título da seção e os gêneros dela.
 ## Gênero fora de toda seção cai na última, para jogo novo nunca sumir da lista.
 const SECTIONS := {

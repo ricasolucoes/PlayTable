@@ -317,3 +317,72 @@ func test_a_tecla_afunda_so_nas_casas_abertas_e_a_bandeira_finca() -> void:
 	jogo.restart_game()
 	assert_false(jogo.tray.is_open(0, 1), "campo novo, tecla de volta ao alto")
 	assert_true(jogo.flags_3d.is_empty(), "sem bandeira da partida anterior")
+
+
+# --------------------------------------------------------------- o toque
+
+func _campo_aberto() -> Node:
+	var jogo = add_child_autofree(GameScene.instantiate())
+	_minas_em(jogo.grid_data, [[0, 0]])
+	jogo.first_click = false
+	return jogo
+
+
+func _toca(jogo: Node, r: int, c: int) -> void:
+	jogo._begin_press(r, c)
+	jogo._release_press(r, c)
+
+
+func test_um_toque_abre_a_casa_depois_da_espera() -> void:
+	var jogo = _campo_aberto()
+	_toca(jogo, 0, 1)
+	assert_false(jogo.grid_data.get_cell(0, 1)["is_revealed"], "ainda pode vir o segundo toque")
+	await wait_seconds(jogo.DOUBLE_TAP_TIME + 0.15)
+	assert_true(jogo.grid_data.get_cell(0, 1)["is_revealed"], "um toque so abre")
+	assert_true(jogo.flags_3d.is_empty())
+
+
+func test_um_toque_na_mina_detona() -> void:
+	var jogo = _campo_aberto()
+	_toca(jogo, 0, 0)
+	await wait_seconds(jogo.DOUBLE_TAP_TIME + 0.15)
+	assert_true(jogo.game_over)
+	assert_false(jogo.game_won)
+
+
+func test_dois_toques_poem_e_tiram_a_bandeira() -> void:
+	var jogo = _campo_aberto()
+	for marcada in [true, false]:
+		_toca(jogo, 0, 0)
+		_toca(jogo, 0, 0)
+		assert_eq(jogo.grid_data.get_cell(0, 0)["is_flagged"], marcada)
+	await wait_seconds(jogo.DOUBLE_TAP_TIME + 0.15)
+	assert_false(jogo.game_over, "o primeiro toque nao abre a mina depois")
+
+
+func test_segurar_marca_sem_abrir_ao_soltar() -> void:
+	var jogo = _campo_aberto()
+	jogo._begin_press(0, 0)
+	await wait_seconds(jogo.HOLD_TIME + 0.15)
+	assert_true(jogo.grid_data.get_cell(0, 0)["is_flagged"], "marca com o dedo ainda na casa")
+	jogo._release_press(0, 0)
+	await wait_seconds(jogo.DOUBLE_TAP_TIME + 0.15)
+	assert_true(jogo.grid_data.get_cell(0, 0)["is_flagged"], "soltar nao desfaz")
+	assert_false(jogo.game_over)
+
+
+func test_toques_seguidos_em_casas_diferentes_abrem_as_duas() -> void:
+	var jogo = _campo_aberto()
+	_toca(jogo, 0, 1)
+	_toca(jogo, 1, 0)
+	assert_true(jogo.grid_data.get_cell(0, 1)["is_revealed"], "a primeira abre na hora")
+	await wait_seconds(jogo.DOUBLE_TAP_TIME + 0.15)
+	assert_true(jogo.grid_data.get_cell(1, 0)["is_revealed"])
+
+
+func test_reiniciar_descarta_o_toque_pendente() -> void:
+	var jogo = _campo_aberto()
+	_toca(jogo, 0, 1)
+	jogo.restart_game()
+	await wait_seconds(jogo.DOUBLE_TAP_TIME + 0.15)
+	assert_true(jogo.first_click, "o campo novo continua intocado")

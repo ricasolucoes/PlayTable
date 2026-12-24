@@ -147,6 +147,33 @@ static func balance(host: Node, compact: bool = false) -> Button:
 	return button
 
 
+## O saldo como porta do Cassino, para o topo do Início. Bloqueado, diz quanto
+## falta; o extrato continua no Perfil e dentro do Cassino.
+static func door(host: Node, action: Callable) -> Button:
+	var locked := not WalletService.is_unlocked()
+	var value := WalletService.format_balance()
+	if locked:
+		value = "%d/%d" % [WalletService.balance(), WalletService.UNLOCK_AT]
+	var button := UIKit.botao("")
+	button.name = "BtnMoedas"
+	button.accessibility_name = "%s. %s" % [host.tr("CASINO_LOCKED" if locked else "CASINO_TITLE"),
+		host.tr("CASINO_BALANCE") % value]
+	button.tooltip_text = button.accessibility_name
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	connect_action(button, action)
+	var row := UIKit.hbox(10)
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(coin_icon())
+	var amount := UIKit.rotulo(value, UIKit.FONTE_SECAO, UIKit.OURO)
+	amount.name = "Moedas"
+	row.add_child(amount)
+	button.custom_minimum_size.x = 94.0 + amount.get_combined_minimum_size().x
+	button.add_child(row)
+	UIKit.ignorar_toque_dos_filhos(button)
+	return button
+
+
 static func add_progress(column: VBoxContainer) -> void:
 	var goal := WalletService.UNLOCK_AT
 	var total := clampi(WalletService.balance(), 0, goal)

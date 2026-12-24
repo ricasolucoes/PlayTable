@@ -35,9 +35,9 @@ func before_each() -> void:
 	for key in ["favorite_games", "match_history", "nickname", "avatar", "equipped_card"]:
 		PlayerProfile.stats.erase(key)
 	PlayerProfile.per_game.clear()
-	_filters = [SaveManager.get_setting(GameMenu.CHAVE_MODO, 0), SaveManager.get_setting(GameMenu.CHAVE_PROGRESSO, 0)]
-	SaveManager.set_setting(GameMenu.CHAVE_MODO, 0)
-	SaveManager.set_setting(GameMenu.CHAVE_PROGRESSO, 0)
+	_filters = [GameMenu._saved_mode, GameMenu._saved_progress]
+	GameMenu._saved_mode = 0
+	GameMenu._saved_progress = 0
 	_destinations = []
 	SceneManager.scene_changing.connect(_note)
 	SceneManager.scene_swapper = func(scene: Node) -> void: scene.free()
@@ -49,8 +49,8 @@ func after_each() -> void:
 	PlayerProfile.stats = _stats
 	PlayerProfile.per_game = _per_game
 	CardArt2D.use_back(CollectionSystem.equipped("card"))
-	SaveManager.set_setting(GameMenu.CHAVE_MODO, _filters[0])
-	SaveManager.set_setting(GameMenu.CHAVE_PROGRESSO, _filters[1])
+	GameMenu._saved_mode = _filters[0]
+	GameMenu._saved_progress = _filters[1]
 	NetworkManager.leave()
 	TranslationServer.set_locale(_locale)
 
@@ -192,7 +192,8 @@ func test_filtro_encurta_a_lista_e_avisa() -> void:
 	assert_eq(_cards(screen).size(), GameCatalog.get_all_games().size())
 	screen._filtrar(GameDefinition.Mode.ONLINE, GameMenu.Progresso.TODOS)
 	assert_eq(_cards(screen).size(), GameCatalog.get_net_games().size())
-	assert_eq(int(SaveManager.get_setting(GameMenu.CHAVE_MODO, 0)), GameDefinition.Mode.ONLINE)
+	var again := await _mount(GAMES)
+	assert_eq(again.filtro_modo, GameDefinition.Mode.ONLINE, "voltar de uma partida mantém o filtro")
 	await _press(screen, "BtnFiltro")
 	assert_not_null(screen.get_node_or_null("FiltroOverlay"))
 	assert_true(screen.voltar_do_aparelho())
@@ -201,6 +202,43 @@ func test_filtro_encurta_a_lista_e_avisa() -> void:
 	screen.voltar_do_aparelho()
 	await _arrived()
 	assert_eq(_destinations, [HOME] as Array[String])
+
+
+func test_etiqueta_tira_so_o_proprio_filtro() -> void:
+	var screen := await _mount(GAMES)
+	assert_false(screen._chips.visible, "sem filtro não há faixa")
+	screen._filtrar(GameDefinition.Mode.ONLINE, GameMenu.Progresso.NUNCA)
+	await wait_process_frames(2)
+	assert_true(screen._page.top.is_ancestor_of(screen._chips), "fica no alto, fora da rolagem")
+	await _press(screen, "FiltroModo")
+	assert_eq([screen.filtro_modo, screen.filtro_progresso], [0, GameMenu.Progresso.NUNCA])
+	await _press(screen, "FiltroProgresso")
+	assert_false(screen._chips.visible)
+	assert_eq(_cards(screen).size(), GameCatalog.get_all_games().size())
+
+
+func test_folha_conta_os_jogos_e_nao_oferece_opcao_vazia() -> void:
+	var screen := await _mount(GAMES)
+	await _press(screen, "BtnFiltro")
+	var sheet: Control = screen.get_node("FiltroOverlay")
+	assert_true((sheet.find_child("Progresso_1", true, false) as Button).disabled, "perfil novo não jogou nada")
+	await _press(screen, "Modo_8")
+	var count := GameCatalog.get_net_games().size()
+	assert_eq((sheet.find_child("BtnVerJogos", true, false) as Button).text, tr("FILTER_SHOW") % count)
+	assert_eq(_cards(screen).size(), count, "a lista atrás já mudou")
+	await _press(screen, "BtnLimpar")
+	assert_eq(screen.filtro_modo, 0)
+
+
+func test_busca_escondida_pelo_filtro_oferece_limpar() -> void:
+	var screen := await _mount(GAMES)
+	screen._filtrar(GameDefinition.Mode.SOLO, GameMenu.Progresso.TODOS)
+	screen._search.text = "poker"
+	screen._montar_lista()
+	assert_eq(_cards(screen), [])
+	await wait_process_frames(2)
+	await _press(screen, "BtnLimparFiltros")
+	assert_eq(_cards(screen), ["poker"], "a busca continua e o jogo aparece")
 
 
 func test_pagina_do_jogo_favorita_e_abre() -> void:

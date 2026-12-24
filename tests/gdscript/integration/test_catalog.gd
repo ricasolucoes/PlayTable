@@ -124,6 +124,25 @@ func test_o_cassino_so_tem_jogos_de_aposta() -> void:
 	assert_eq(ids, ["roleta_americana", "keno", "baccarat", "caca_niqueis",
 		"roda_da_fortuna", "dragon_tiger", "video_poker"] as Array[String])
 	assert_eq(GameCatalog.categoria("poker"), &"cards", "o Hold'em fica em Cartas")
+	var menu := GameCatalog.get_casino_menu_games().map(GameCatalog.game_id_of)
+	assert_eq(menu, ["poker"] + ids, "e tambem abre pelo Cassino, ao lado do Video Poker")
+
+
+func test_o_holdem_volta_para_o_menu_de_onde_foi_aberto() -> void:
+	for origem in [[{}, BaseGame.MENU_CARTAS], [{"from_casino": true}, BaseGame.MENU_CASSINO]]:
+		var jogo: Node = load("res://games/poker/PokerGame.tscn").instantiate()
+		jogo.on_scene_args(origem[0])
+		add_child_autofree(jogo)
+		assert_eq(jogo.menu_scene_path, origem[1])
+
+
+func test_a_busca_acha_o_holdem_por_poker_e_por_texas() -> void:
+	var menu: GameMenu = add_child_autofree(load("res://core/telas/MenuJogos.tscn").instantiate())
+	menu.filtro_modo = 0
+	menu.filtro_progresso = GameMenu.Progresso.TODOS
+	for busca in ["poker", "texas", "Poker Texas Hold", "hold'em"]:
+		var ids := menu._jogos_filtrados(GameMenu._plain(busca)).map(GameCatalog.game_id_of)
+		assert_has(ids, "poker", busca)
 
 
 func test_cada_entrada_do_catalogo_tem_titulo_icone_e_descricao() -> void:

@@ -42,7 +42,22 @@ var _campo_montado: bool = false
 @onready var mode_box: BoxContainer = $UI/Controls/Mode
 @onready var btn_reset: Button = $UI/Controls/BtnReset
 @onready var btn_zoom: Button = $UI/Controls/Zoom
-var _pressed_cell := Vector2i(-1, -1)
+
+const NO_CELL := Vector2i(-1, -1)
+
+## Segurar a casa por este tempo marca a bandeira sem esperar o dedo subir.
+const HOLD_TIME := 0.35
+
+## Quanto o toque simples espera por um segundo antes de abrir a casa.
+const DOUBLE_TAP_TIME := 0.25
+
+var _pressed_cell := NO_CELL
+
+## Casa tocada uma vez, ainda sem saber se vem o segundo toque.
+var _tapped_cell := NO_CELL
+var _second_tap := false
+var _hold_timer: Timer
+var _tap_timer: Timer
 
 ## Cor de cada contagem, na convencao do Campo Minado desde sempre.
 ##
@@ -93,6 +108,8 @@ func _ready() -> void:
 	board_3d.cell_clicked.connect(_begin_press)
 	board_3d.cell_released.connect(_release_press)
 	get_window().focus_exited.connect(_cancel_press)
+	_hold_timer = _one_shot(HOLD_TIME, _on_hold)
+	_tap_timer = _one_shot(DOUBLE_TAP_TIME, _open_tapped)
 	$GameShell/ActionRail.hide()
 	$GameShell/ActionRail.set_meta("collapse_when_hidden", true)
 	env_3d.camera.margin = 1.025
@@ -180,6 +197,8 @@ func _start_new_game() -> void:
 	game_timer.stop()
 	_pintar_placar()
 	_cancel_press()
+	_tap_timer.stop()
+	_tapped_cell = NO_CELL
 	btn_restart.hide()
 	btn_reset.show()
 	_ending = 0.0
@@ -227,16 +246,9 @@ func _on_cell_clicked(r: int, c: int) -> void:
 	_origin = Vector2i(r, c)
 
 	if is_flag_mode:
-		if not cell["is_revealed"]:
-			cell["is_flagged"] = not cell["is_flagged"]
-			if AudioManager:
-				AudioManager.play_flag()
-			_update_flag_3d(r, c, cell["is_flagged"])
-			_update_header_mines()
-			_progress()
-			_check_win_condition()
+		_toggle_flag(r, c)
 		return
-		
+
 	if cell["is_flagged"]:
 		set_status(tr("MINES_BLOCKED"))
 		return
@@ -256,6 +268,20 @@ func _on_cell_clicked(r: int, c: int) -> void:
 	_sync_revealed_3d()
 	_progress()
 	_check_win_condition()
+
+func _toggle_flag(r: int, c: int) -> void:
+	var cell: Dictionary = grid_data.get_cell(r, c)
+	if game_over or game_won or cell["is_revealed"]:
+		return
+	_origin = Vector2i(r, c)
+	cell["is_flagged"] = not cell["is_flagged"]
+	if AudioManager:
+		AudioManager.play_flag()
+	_update_flag_3d(r, c, cell["is_flagged"])
+	_update_header_mines()
+	_progress()
+	_check_win_condition()
+
 
 func _update_flag_3d(r: int, c: int, is_flagged: bool, wait := 0.0) -> void:
 	var pos := Vector2i(r, c)
@@ -386,6 +412,7 @@ func _apresentar_resultado(message: String, player_won: bool, draw: bool, dupla:
 		super._apresentar_resultado(message, player_won, draw, dupla)
 
 func _on_btn_mode_pressed() -> void:
+	_open_tapped()
 	if game_over: return
 	is_flag_mode = not is_flag_mode
 	_update_mode()
@@ -433,26 +460,72 @@ func _progress() -> void:
 	else:
 		set_status(tr("MINES_PROGRESS") % [board_3d.revealed_count(), linhas * colunas - total_minas])
 
+func _one_shot(time: float, action: Callable) -> Timer:
+	var timer := Timer.new()
+	timer.one_shot = true
+	timer.wait_time = time
+	timer.timeout.connect(action)
+	add_child(timer)
+	return timer
+
+
 func _begin_press(r: int, c: int) -> void:
 	_cancel_press()
+	var second := _tapped_cell == Vector2i(r, c)
+	if second:
+		_tap_timer.stop()
+		_tapped_cell = NO_CELL
+	else:
+		# Tocar em outra casa não é toque duplo: a anterior abre já.
+		_open_tapped()
 	if game_over or grid_data.get_cell(r, c)["is_revealed"]:
 		return
+	_second_tap = second
 	_pressed_cell = Vector2i(r, c)
+	_hold_timer.start()
 	board_3d.set_cell_state(r, c, Board3D.CellState.SELECTED)
 	if not grid_data.get_cell(r, c)["is_flagged"]:
 		tray.press(r, c, true)
 
 func _cancel_press() -> void:
+	_hold_timer.stop()
+	_second_tap = false
 	if _pressed_cell.x >= 0:
 		board_3d.set_cell_state(_pressed_cell.x, _pressed_cell.y, Board3D.CellState.NORMAL)
 		tray.press(_pressed_cell.x, _pressed_cell.y, false)
-		_pressed_cell = Vector2i(-1, -1)
+		_pressed_cell = NO_CELL
 
 func _release_press(r: int, c: int) -> void:
 	var same := _pressed_cell == Vector2i(r, c)
+	var second := _second_tap
 	_cancel_press()
-	if same and board_3d.is_valid_cell(r, c):
-		_on_cell_clicked(r, c)
+	if not same:
+		return
+	if is_flag_mode or second:
+		_toggle_flag(r, c)
+		return
+	_tapped_cell = Vector2i(r, c)
+	_tap_timer.start()
+	# A tecla fica presa durante a espera: o toque já respondeu.
+	if not grid_data.get_cell(r, c)["is_flagged"]:
+		tray.press(r, c, true)
+
+
+func _on_hold() -> void:
+	var cell := _pressed_cell
+	_cancel_press()
+	if cell != NO_CELL:
+		_toggle_flag(cell.x, cell.y)
+		WalletService.vibrate()
+
+
+func _open_tapped() -> void:
+	_tap_timer.stop()
+	var cell := _tapped_cell
+	_tapped_cell = NO_CELL
+	if cell != NO_CELL:
+		_on_cell_clicked(cell.x, cell.y)
+
 
 func _input(event: InputEvent) -> void:
 	if _pressed_cell.x < 0:

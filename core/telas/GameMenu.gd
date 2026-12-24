@@ -22,6 +22,8 @@ const GAME_SHEET := preload("res://core/telas/GameSheet.gd")
 
 const ALL := &"all"
 const FAVORITES := &"favorites"
+## Tem tela própria, com carteira e aviso: a aba leva até ela.
+const CASINO := &"casino"
 const CATEGORIES := [
 	[ALL, "FILTER_ALL"], [FAVORITES, "HUB_FAVORITES"],
 	[&"board", "MENU_CAT_BOARD"], [&"cards", "MENU_CAT_CARDS"], [&"party", "MENU_CAT_PARTY"],
@@ -30,15 +32,16 @@ const CATEGORIES := [
 ## Menor cartão em que o nome mais longo ainda cabe no piso de 26 px.
 const CARD_WIDTH := 268.0
 
-## Onde a escolha do filtro sobrevive à partida. Voltar de um jogo instancia o
-## menu de novo; sem isto o filtro se desfaria toda vez que o jogador jogasse,
-## que é justamente quando ele acabou de usá-lo.
-const CHAVE_MODO := "menu_filtro_modo"
-const CHAVE_PROGRESSO := "menu_filtro_progresso"
+## A escolha do filtro sobrevive à partida, porque voltar de um jogo instancia o
+## menu de novo. Não vai para o disco: um filtro de ontem, esquecido, parece
+## jogo que sumiu do aplicativo.
+static var _saved_mode := 0
+static var _saved_progress := 0
+
+## Altura desenhada da etiqueta de filtro; o toque continua com a altura mínima.
+const CHIP_HEIGHT := 60.0
 
 ## Se o jogador já abriu aquele jogo alguma vez. `TODOS` não olha o perfil.
-## Guardado como `int` porque vai e volta do disco em JSON, onde tipo de enum
-## não sobrevive.
 enum Progresso { TODOS, JOGADOS, NUNCA }
 
 var category: StringName = ALL
@@ -54,6 +57,8 @@ var _page: PAGE
 var _search: LineEdit
 var _filter: Button
 var _tabs: HBoxContainer
+## Os filtros ligados, no alto e fora da rolagem. Some quando não há nenhum.
+var _chips: HBoxContainer
 ## Espera a digitação parar antes de remontar dezenas de cartões.
 var _typing: Timer
 
@@ -124,7 +129,15 @@ func _montar_topo() -> void:
 	var options := []
 	for entry: Array in CATEGORIES:
 		options.append([entry[0], tr(entry[1])])
+	if WalletService.is_available():
+		options.append([CASINO, tr("CASINO_TITLE")])
 	_tabs = UI.choices(options, category, _on_category, "Categoria_")
+	if not _page.wide:
+		# Por extenso, a última aba sairia da tela do telefone.
+		var favorites := _tabs.get_node("Categoria_favorites") as Button
+		TableGlyph.apply(favorites, TableGlyph.Kind.STAR, tr("HUB_FAVORITES"))
+		favorites.custom_minimum_size.x = UIKit.TOQUE_MIN
+		favorites.size_flags_horizontal = Control.SIZE_FILL
 	var strip := UI.strip(_tabs)
 	if _page.wide:
 		var line := UIKit.hbox(40)
@@ -137,6 +150,9 @@ func _montar_topo() -> void:
 	else:
 		_page.top.add_child(row)
 		_page.top.add_child(strip)
+	_chips = UIKit.hbox(10)
+	_chips.name = "FiltrosAtivos"
+	_page.top.add_child(_chips)
 
 
 func _on_search(_text: String) -> void:
@@ -144,6 +160,10 @@ func _on_search(_text: String) -> void:
 
 
 func _on_category(id: StringName) -> void:
+	if id == CASINO:
+		UI.select(_tabs, category)
+		SceneManager.goto_scene(BaseGame.MENU_CASSINO, {"args": {"back": menu_scene_path}})
+		return
 	category = id
 	_search.text = ""
 	UI.select(_tabs, category)
@@ -160,9 +180,7 @@ func _montar_lista() -> void:
 	# A busca olha o catálogo inteiro: quem digita o nome não sabe a categoria.
 	UI.select(_tabs, ALL if query != "" else category)
 	var games := _jogos_filtrados(query)
-	_atualizar_filtro()
-	if _filtros_ativos() > 0:
-		_page.body.add_child(_resumo(games.size()))
+	_atualizar_filtro(games.size())
 	if games.is_empty():
 		_page.body.add_child(_vazio(query))
 		return
@@ -191,34 +209,43 @@ func _secoes(games: Array[GameDefinition], query: String) -> Array[Dictionary]:
 	return out
 
 
-func _jogos_filtrados(query: String) -> Array[GameDefinition]:
+func _jogos_filtrados(query: String, modo := filtro_modo, progresso := filtro_progresso) -> Array[GameDefinition]:
 	var source := GameCatalog.get_all_games() if query != "" else list_games()
 	var out: Array[GameDefinition] = []
 	for game in source:
-		if query != "" and not _plain(game.display_name() + " " + tr(game.genre)).contains(query):
+		if query != "" and not _matches(game, query):
 			continue
-		if filtro_modo != 0 and not game.has_mode(filtro_modo):
+		if modo != 0 and not game.has_mode(modo):
 			continue
-		if not _passa_no_progresso(game):
+		if not _passa_no_progresso(game, progresso):
 			continue
 		out.append(game)
 	return out
 
 
+## Cada palavra vale em qualquer ordem: "poker texas" acha "Texas Hold’em".
+func _matches(game: GameDefinition, query: String) -> bool:
+	var text := _plain(game.display_name() + " " + tr(game.genre))
+	for word in query.split(" ", false):
+		if not text.contains(word):
+			return false
+	return true
+
+
 ## Sem acento e em minúsculas: "domino" acha "Dominó".
 static func _plain(text: String) -> String:
 	var out := text.strip_edges().to_lower()
-	var from := "áàâãäéèêëíìîïóòôõöúùûüçñ"
-	var to := "aaaaaeeeeiiiiooooouuuucn"
+	var from := "áàâãäéèêëíìîïóòôõöúùûüçñ’"
+	var to := "aaaaaeeeeiiiiooooouuuucn'"
 	for i in from.length():
 		out = out.replace(from[i], to[i])
 	return out
 
 
-func _passa_no_progresso(game: GameDefinition) -> bool:
-	if filtro_progresso == Progresso.TODOS:
+func _passa_no_progresso(game: GameDefinition, progresso: int) -> bool:
+	if progresso == Progresso.TODOS:
 		return true
-	return _ja_jogou(game) == (filtro_progresso == Progresso.JOGADOS)
+	return _ja_jogou(game) == (progresso == Progresso.JOGADOS)
 
 
 ## Lê `per_game` direto em vez de chamar `PlayerProfile.game_stats()`: aquele
@@ -242,28 +269,42 @@ func _create_game_card(game: GameDefinition) -> Button:
 	return card
 
 
-## Sem isto a tela ficaria vazia e sem explicação, e o jogador não teria por
-## onde desfazer.
+## Sem isto a tela ficaria vazia e sem explicação. Se a culpa é do filtro, o
+## botão que o desfaz vem junto.
 func _vazio(query: String) -> Control:
+	var filtered := _filtros_ativos() > 0
+	var text := tr("FILTER_EMPTY")
 	if query != "":
-		return UI.empty(tr("HUB_NO_RESULTS") % _search.text.strip_edges())
-	if category == FAVORITES and _filtros_ativos() == 0:
-		return UI.empty(tr("HUB_FAVORITES_EMPTY"))
-	return UI.empty(tr("FILTER_EMPTY"))
+		text = tr("FILTER_NO_RESULTS" if filtered else "HUB_NO_RESULTS") % _search.text.strip_edges()
+	elif category == FAVORITES and not filtered:
+		text = tr("HUB_FAVORITES_EMPTY")
+	var panel := UI.empty(text)
+	if filtered:
+		var column := UIKit.vbox(20)
+		var line := panel.get_child(0)
+		panel.remove_child(line)
+		column.add_child(line)
+		var clear := UI.button(tr("FILTER_CLEAR"), _filtrar.bind(0, Progresso.TODOS), UI.Look.PRIMARY)
+		clear.name = "BtnLimparFiltros"
+		clear.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		column.add_child(clear)
+		panel.add_child(column)
+	return panel
 
 
 # ------------------------------------------------------------------ o filtro
 
 func _ler_filtro_salvo() -> void:
-	filtro_modo = int(SaveManager.get_setting(CHAVE_MODO, 0))
-	filtro_progresso = int(SaveManager.get_setting(CHAVE_PROGRESSO, Progresso.TODOS))
+	filtro_modo = _saved_mode
+	filtro_progresso = _saved_progress
 
 
 func _filtrar(modo: int, progresso: int) -> void:
 	filtro_modo = modo
 	filtro_progresso = progresso
-	SaveManager.set_setting(CHAVE_MODO, filtro_modo)
-	SaveManager.set_setting(CHAVE_PROGRESSO, filtro_progresso)
+	_saved_mode = modo
+	_saved_progress = progresso
+	_page.scroll.scroll_vertical = 0
 	_montar_lista()
 
 
@@ -271,25 +312,56 @@ func _filtros_ativos() -> int:
 	return int(filtro_modo != 0) + int(filtro_progresso != Progresso.TODOS)
 
 
-func _atualizar_filtro() -> void:
+## Uma etiqueta por filtro ligado, com quantos jogos restaram. Tocar nela tira
+## só aquele filtro.
+func _atualizar_filtro(count: int) -> void:
 	var on := _filtros_ativos() > 0
-	UI.style(_filter, UI.Look.PRIMARY if on else UI.Look.PLAIN)
+	UI.style(_filter)
+	if on:
+		_filter.add_theme_color_override("font_color", UI.ACCENT)
 	_filter.queue_redraw()
-
-
-## Diz que a lista está encurtada e por quê. Um filtro que sobrevive à partida
-## sem aparecer na tela vira "sumiram jogos do meu aplicativo".
-func _resumo(count: int) -> Control:
-	var parts := PackedStringArray()
+	UI.clear(_chips)
+	_chips.visible = on
 	if filtro_modo != 0:
-		parts.append(tr(_chave_do_modo(filtro_modo)))
+		_chips.add_child(_chip("FiltroModo", tr(_chave_do_modo(filtro_modo)),
+			func() -> void: _filtrar(0, filtro_progresso)))
 	if filtro_progresso != Progresso.TODOS:
-		parts.append(tr("FILTER_PLAYED" if filtro_progresso == Progresso.JOGADOS else "FILTER_UNPLAYED"))
-	parts.append(UI.counted("FILTER_COUNT_ONE", "FILTER_COUNT", count))
+		_chips.add_child(_chip("FiltroProgresso", tr(_chave_do_progresso(filtro_progresso)),
+			func() -> void: _filtrar(filtro_modo, Progresso.TODOS)))
+	var total := UI.trimmed(UI.counted("FILTER_COUNT_ONE", "FILTER_COUNT", count), UIKit.FONTE_MIUDA, UI.MUTED)
+	total.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	total.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_chips.add_child(total)
+
+
+func _chip(id: String, text: String, action: Callable) -> Button:
+	var chip := UI.button("", action, UI.Look.QUIET)
+	chip.name = id
+	chip.accessibility_name = tr("FILTER_REMOVE") % text
+	chip.set_meta("allow_overlay", true)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		chip.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	var plate := UI.box(UI.RAISED, UI.RADIUS_SMALL)
+	var plate_down := UI.box(UI.PRESSED, UI.RADIUS_SMALL)
+	chip.draw.connect(func() -> void:
+		chip.draw_style_box(plate_down if chip.button_pressed else plate,
+			Rect2(0, (chip.size.y - CHIP_HEIGHT) * 0.5, chip.size.x, CHIP_HEIGHT)))
 	var row := UIKit.hbox(12)
-	row.add_child(UI.trimmed(" · ".join(parts), UIKit.FONTE_CORPO, UI.MUTED))
-	row.add_child(UI.button(tr("FILTER_CLEAR"), _filtrar.bind(0, Progresso.TODOS)))
-	return row
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(UI.label(text, UIKit.FONTE_MIUDA))
+	row.add_child(UI.icon(TableGlyph.Kind.CLOSE, 24, UI.MUTED))
+	chip.add_child(row)
+	chip.custom_minimum_size.x = row.get_combined_minimum_size().x + 36
+	UIKit.ignorar_toque_dos_filhos(chip)
+	return chip
+
+
+func _chave_do_progresso(progresso: int) -> String:
+	match progresso:
+		Progresso.JOGADOS: return "FILTER_PLAYED"
+		Progresso.NUNCA: return "FILTER_UNPLAYED"
+	return "FILTER_ALL"
 
 
 func _chave_do_modo(modo: int) -> String:
@@ -301,41 +373,65 @@ func _chave_do_modo(modo: int) -> String:
 	return "FILTER_ALL"
 
 
+## Cada opção diz quantos jogos traz com o outro filtro como está, e a que não
+## traz nenhum não se escolhe. A lista atrás já muda a cada toque.
 func _abrir_filtro() -> void:
 	var sheet := SHEET.new()
 	sheet.name = "FiltroOverlay"
 	sheet.title = tr("BTN_FILTERS")
+	var clear := UI.button(tr("FILTER_CLEAR"), Callable())
+	clear.name = "BtnLimpar"
+	var done := UI.button("", sheet.close_sheet, UI.Look.PRIMARY)
+	done.name = "BtnVerJogos"
+	var options: Array[Button] = []
+	var refresh := func() -> void:
+		for option in options:
+			_atualizar_opcao(option)
+		var count := _jogos_filtrados(_plain(_search.text)).size()
+		done.text = UI.counted("FILTER_SHOW_ONE", "FILTER_SHOW", count) if count > 0 else tr("FILTER_CLOSE")
+		clear.disabled = _filtros_ativos() == 0
 	var modes := [0, GameDefinition.Mode.SOLO, GameDefinition.Mode.AI,
 		GameDefinition.Mode.VERSUS, GameDefinition.Mode.ONLINE]
-	sheet.content.add_child(_opcoes("FILTER_MODE",
-		modes.map(func(mode: int) -> Array: return [mode, _chave_do_modo(mode)]),
-		filtro_modo, func(value: int) -> void: _filtrar(value, filtro_progresso)))
-	sheet.content.add_child(_opcoes("FILTER_PROGRESS", [
-		[Progresso.TODOS, "FILTER_ALL"], [Progresso.JOGADOS, "FILTER_PLAYED"], [Progresso.NUNCA, "FILTER_UNPLAYED"],
-	], filtro_progresso, func(value: int) -> void: _filtrar(filtro_modo, value)))
-	var done := UI.button(tr("FILTER_CLOSE"), sheet.close_sheet, UI.Look.PRIMARY)
-	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sheet.footer.add_child(done)
+	for group: Array in [["FILTER_MODE", "Modo_", modes],
+			["FILTER_PROGRESS", "Progresso_", [Progresso.TODOS, Progresso.JOGADOS, Progresso.NUNCA]]]:
+		var column := UIKit.vbox(12)
+		column.add_child(UI.label(tr(group[0]), UIKit.FONTE_CORPO, UI.MUTED))
+		var grid := UI.grid(2, 10)
+		column.add_child(grid)
+		sheet.content.add_child(column)
+		var by_mode: bool = group[1] == "Modo_"
+		for value: int in group[2]:
+			var option := UI.button("", func() -> void:
+				_filtrar(value if by_mode else filtro_modo, filtro_progresso if by_mode else value)
+				refresh.call())
+			option.name = group[1] + str(value)
+			option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			option.set_meta(&"by_mode", by_mode)
+			option.set_meta(&"value", value)
+			grid.add_child(option)
+			options.append(option)
+	UI.connect_action(clear, func() -> void:
+		_filtrar(0, Progresso.TODOS)
+		refresh.call())
+	for button: Button in [clear, done]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sheet.footer.add_child(button)
+	refresh.call()
 	sheet.open(self)
 
 
-func _opcoes(title: String, options: Array, current: int, action: Callable) -> Control:
-	var column := UIKit.vbox(12)
-	column.add_child(UI.label(tr(title), UIKit.FONTE_CORPO, UI.MUTED))
-	var grid := UI.grid(2, 10)
-	column.add_child(grid)
-	var texts := options.map(func(option: Array) -> Array: return [option[0], tr(option[1])])
-	# As opções nascem numa fileira e passam para a grade de duas colunas.
-	var row := UI.choices(texts, current, func(value: int) -> void:
-		UI.select(grid, value)
-		action.call(value))
-	for item in row.get_children():
-		row.remove_child(item)
+func _atualizar_opcao(option: Button) -> void:
+	var value: int = option.get_meta(&"value")
+	var by_mode: bool = option.get_meta(&"by_mode")
+	var on := value == (filtro_modo if by_mode else filtro_progresso)
+	var count := _jogos_filtrados(_plain(_search.text), value if by_mode else filtro_modo,
+		filtro_progresso if by_mode else value).size()
+	option.text = "%s · %d" % [tr(_chave_do_modo(value) if by_mode else _chave_do_progresso(value)), count]
+	option.disabled = count == 0 and not on
+	UI.style(option)
+	if on:
 		for state in ["normal", "hover"]:
-			(item.get_theme_stylebox(state) as StyleBoxFlat).bg_color = UI.RAISED
-		grid.add_child(item)
-	row.free()
-	return column
+			option.add_theme_stylebox_override(state, UI.ring(option.get_theme_stylebox(state), UI.ACCENT))
 
 
 # ------------------------------------------------------------------ navegação

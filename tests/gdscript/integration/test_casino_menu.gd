@@ -4,6 +4,7 @@ extends GutTest
 ## de cenas é interceptada para o Voltar não destruir o próprio runner.
 const MAIN := "res://core/telas/MainMenu.tscn"
 const MENU := "res://core/telas/MenuCassino.tscn"
+const GAMES := "res://core/telas/MenuJogos.tscn"
 const PROFILE := "res://core/telas/PerfilScreen.tscn"
 const ROULETTE := "res://games/roleta_americana/RouletteGame.tscn"
 const CLASSIC := preload("res://games/jogo_da_velha/TicTacToeGame.tscn")
@@ -121,21 +122,32 @@ func test_category_and_balance_keep_the_classic_catalog_intact() -> void:
 	assert_eq(progress.value, 7.0)
 	assert_eq(progress.max_value, 10.0)
 	assert_eq(progress.accessibility_name, "7/10 moedas — 70% concluído")
-	var balance := _button(main, "BtnSaldo")
-	assert_true(balance.tooltip_text.contains("PlayTable"))
-	assert_true(balance.accessibility_name.contains("7"))
-	await _tap(main, "BtnSaldo")
-	assert_true(main.has_node("CasinoPanel"))
-	assert_true(main.handle_back())
-	await wait_process_frames(2)
+	assert_eq(main.find_child("Moedas", true, false).text, "7/10")
+	assert_true(_button(main, "BtnMoedas").accessibility_name.contains("7/10"))
 	assert_false(main.handle_back(), "o Voltar no topo continua a cargo do Android")
+	await _tap(main, "BtnMoedas")
+	assert_eq(_destinations, [MENU] as Array[String], "as moedas do topo abrem o Cassino")
 	await _tap(main, "BtnCassino")
-	assert_eq(_destinations, [MENU] as Array[String])
+	assert_eq(_destinations, [MENU, MENU] as Array[String])
 	var profile := await _mount(PROFILE)
 	assert_eq(profile.find_child("Saldo", true, false).text, "7")
 	await _tap(profile, "BtnSaldo")
 	assert_true(profile.has_node("CasinoPanel"))
 	assert_true(profile.voltar_do_aparelho())
+
+
+func test_games_tab_opens_the_casino_and_back_returns() -> void:
+	var games := await _mount(GAMES)
+	var tab := _button(games, "Categoria_casino")
+	assert_true(tab.get_global_rect().end.x <= 720.0, "a aba aparece sem correr a fileira")
+	await _tap(games, "Categoria_casino")
+	assert_eq(_destinations, [MENU] as Array[String])
+	assert_eq(games.category, GameMenu.ALL)
+	var menu: Node = autofree((load(MENU) as PackedScene).instantiate())
+	menu.on_scene_args({"back": GAMES})
+	menu._exit_menu()
+	await wait_until(func(): return not SceneManager.is_navigating(), 3.0)
+	assert_eq(_destinations, [MENU, GAMES] as Array[String])
 
 
 func test_locked_notice_back_accept_and_reopen() -> void:
@@ -198,11 +210,11 @@ func test_unlock_notification_and_progress_are_updated_once() -> void:
 	_earn(1)
 	assert_signal_emitted_with_parameters(WalletService, "coins_earned", [1, true])
 	assert_eq(toast._title.text, tr("CASINO_UNLOCKED"))
-	assert_eq(main.find_child("Saldo", true, false).text, "10")
+	assert_eq(main.find_child("Moedas", true, false).text, "10")
 	assert_null(main.find_child("ProgressoCassino", true, false))
 	_earn(1)
 	assert_signal_emitted_with_parameters(WalletService, "coins_earned", [1, false])
-	assert_eq(main.find_child("Saldo", true, false).text, "11")
+	assert_eq(main.find_child("Moedas", true, false).text, "11")
 
 
 func test_menu_layout_in_all_states() -> void:

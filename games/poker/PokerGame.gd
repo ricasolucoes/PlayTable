@@ -5,10 +5,16 @@ extends BaseGame
 const Holdem := preload("res://games/poker/HoldemTable.gd")
 
 var holdem := Holdem.new()
+var _from_casino := false
+
+
+## O Hold'em abre por Cartas e pelo Cassino; o Voltar leva para onde se veio.
+func on_scene_args(args: Dictionary) -> void:
+	_from_casino = args.get("from_casino", false)
 
 
 func _ready() -> void:
-	menu_scene_path = MENU_CARTAS
+	menu_scene_path = MENU_CASSINO if _from_casino else MENU_CARTAS
 	holdem.started.connect(_start_holdem)
 	holdem.changed.connect(_sync_holdem)
 	holdem.completed.connect(_finish_holdem)
