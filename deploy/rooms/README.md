@@ -1,6 +1,6 @@
 # Publicar as salas online
 
-O serviço `rust/rooms` guarda as salas na memória. Não usa banco, Redis nem disco, e não depende do Laravel. Fica na máquina de `games.ricasolucoes.com.br`, ao lado do relay v1, que continua atendendo os aplicativos antigos em `/api/v1/rooms`.
+O serviço `rust/rooms` guarda as salas na memória. Não usa banco, Redis nem disco, e não depende do RicaGames. Fica na máquina de `games.ricasolucoes.com.br`. As salas v1 e o relay foram desligados em 2026-12-24.
 
 ## Compilar
 

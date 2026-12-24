@@ -4,7 +4,7 @@ Recurso opcional, ligado por `features.friends` em `core/configs/liveops_config.
 
 | Parte | Onde | Guarda |
 |---|---|---|
-| Conta, pedidos, bloqueios | RicaGames, `FriendController` | tabelas `players`, `friendships`, `player_blocks` |
+| Conta, pedidos, bloqueios | RicaGames, `rust/src/http/handlers/players.rs` | tabelas `players`, `friendships`, `player_blocks` |
 | Online e convites | `rust/rooms/src/friends.rs` | só memória, 50 s e 2 min |
 | Aplicativo | `core/services/FriendsService.gd`, `core/telas/FriendsPanel.gd` | o segredo da conta, no aparelho |
 
@@ -27,7 +27,7 @@ A última vai para o servidor de salas com o `ticket` da situação: a lista de 
 
 ## Publicação
 
-Servidores no ar desde 2026-12-22: migration aplicada, `playtable-rooms` novo e as regras do Nginx de `deploy/rooms/`. O `FRIENDS_SECRET` está no `.env` do RicaGames e em `/etc/playtable-rooms.env`; os dois precisam ser iguais. O `.env` pertence ao grupo `www-data`: `sed -i` troca o grupo e derruba o site.
+Servidores no ar desde 2026-12-22: migration aplicada, `playtable-rooms` novo e as regras do Nginx de `deploy/rooms/`. O `FRIENDS_SECRET` está em `/etc/ricagames.env` e em `/etc/playtable-rooms.env`; os dois precisam ser iguais.
 
 O Nginx passa o endereço real em `/api/v1/players`, `/friends` e `/blocks`, porque criar conta tem limite de 30 por hora por endereço.
 
