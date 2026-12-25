@@ -954,8 +954,7 @@ func _desfazer() -> void:
 # --------------------------------------------------------------- rede
 
 func _on_net_peer_left() -> void:
-	# Sair da sala depois do mate ou empate preserva o resultado da partida.
-	if game_over or not em_rede:
+	if not em_rede:
 		return
 	panel.hide()
 	_promo_pendente.clear()

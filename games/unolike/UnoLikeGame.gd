@@ -25,6 +25,8 @@ var is_player_turn: bool = true
 var ai_level: int = DifficultyManager.DEFAULT_LEVEL
 var waiting_color_pick: bool = false
 var pending_wild4: bool = false
+## Sem rede só se joga contra a máquina; o cartão de queda lê isto.
+var vs_ai: bool = true
 
 const Vista := preload("res://games/unolike/UnoMesaVista.gd")
 const CartaNaMao := preload("res://games/unolike/UnoCartaNaMao.gd")

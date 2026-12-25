@@ -484,7 +484,8 @@ func _make_move(col: int, player_id: int) -> void:
 	var is_board_full := ConnectFourRules.is_full(board)
 	
 	var landed := func():
-		if not _same_round(round_id):
+		# A sala pode ter acabado com a ficha no ar.
+		if not _same_round(round_id) or game_over:
 			return
 		is_animating = false
 		if has_won:

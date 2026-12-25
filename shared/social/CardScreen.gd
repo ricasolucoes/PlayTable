@@ -105,6 +105,9 @@ func _layout() -> void:
 func act(action: String) -> bool:
 	if action == "restart":
 		restart()
+		# Em rede isto só pede: a mesa nova chega por `_on_net_restart()`.
+		if net_active():
+			return true
 	elif not play(action):
 		return false
 	if action in ["restart", "next", "sort", "discard"]:

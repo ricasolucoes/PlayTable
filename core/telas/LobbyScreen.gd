@@ -528,7 +528,10 @@ func _linha_sala(info: Dictionary, entrar: Callable) -> Button:
 	return host
 
 
-func _on_state_changed(_estado: int) -> void:
+func _on_state_changed(estado: int) -> void:
+	# Tentar a internet parou a procura no Wi-Fi, que é o que sobra sem servidor.
+	if estado == NetworkManager.State.ONLINE_UNAVAILABLE:
+		NetworkManager.start_scan()
 	_refrescar()
 
 

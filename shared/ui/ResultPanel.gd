@@ -150,9 +150,14 @@ func present_now(won: bool, draw: bool, level: int, delta: int, message: String 
 	_revelar()
 
 
-func present_disconnect(message: String, against_ai: bool) -> void:
+## `resultado` é o da partida que já tinha acabado, `[mensagem, vitória, empate,
+## dupla]`; vazio quando a saída foi no meio dela.
+func present_disconnect(message: String, against_ai: bool, resultado: Array = []) -> void:
 	_pendente += 1
-	_preencher(false, false, 0, 0, message, true)
+	if resultado.is_empty():
+		_preencher(false, false, 0, 0, message, true)
+	else:
+		_preencher(resultado[1], resultado[2], 0, 0, "%s\n%s" % [resultado[0], message], resultado[3])
 	_btn_primario.text = tr("NET_PLAY_AI" if against_ai else "NET_PLAY_LOCAL")
 	_revelar()
 

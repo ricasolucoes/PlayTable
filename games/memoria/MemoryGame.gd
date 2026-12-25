@@ -502,12 +502,16 @@ func _encerrar_em_rede() -> void:
 
 
 func _handle_game_won() -> void:
-	var melhor: int = pairs_by_seat.max()
+	# Em rede quem saiu não vence, nem no retrato.
+	var disputam: Array[int] = []
+	for i in pairs_by_seat.size():
+		if not em_rede or mesa.is_human(i):
+			disputam.append(i)
+	var lideres := MemoryRules.leaders(pairs_by_seat, disputam)
 	for i: int in _seats:
 		_seats[i].active = false
-		_seats[i].winner = pairs_by_seat[i] == melhor and pairs_by_seat.count(melhor) == 1
-		_seats[i].react(0 if pairs_by_seat.count(melhor) > 1 and pairs_by_seat[i] == melhor
-			else (1 if pairs_by_seat[i] == melhor else -1), 0.2)
+		_seats[i].winner = lideres.size() == 1 and lideres[0] == i
+		_seats[i].react(-1 if i not in lideres else (0 if lideres.size() > 1 else 1), 0.2)
 	if em_rede:
 		_encerrar_em_rede()
 		_deixar_so_o_cartao()

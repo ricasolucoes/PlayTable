@@ -193,6 +193,7 @@ func start_online(owner_game: BaseGame) -> void:
 	felt.me = me
 	felt.clear()
 	_closed = false
+	_pause = 0.0
 	_name_people()
 	_deal_online()
 
@@ -238,11 +239,11 @@ func _deal_online() -> void:
 	_sync()
 
 
-## Enquanto a mesa distribui, vira a rua ou mostra a última ação, a próxima
-## jogada espera na fila.
+## Enquanto a mesa distribui, vira a rua, mostra a última ação ou o resultado da
+## mão, o que chega espera na fila: o relógio do anfitrião não apressa este.
 func busy() -> bool:
 	return online and not _closed and (felt.dealing or (not game.finished and game.actor < 0)
-		or (_waiting and _countdown > 0))
+		or (_waiting and _countdown > 0) or (game.finished and _pause > 0))
 
 
 func receive(payload: Dictionary) -> void:

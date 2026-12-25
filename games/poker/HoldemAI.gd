@@ -4,8 +4,9 @@ const Rank := preload("res://games/poker/HoldemRank.gd")
 
 ## Perfis por assento. Variações de cautela, frequência de blefe e agressividade.
 const CAUTION := [0.0, 0.05, -0.04, 0.01, 0.07]
-const BLUFF := [0.0, 0.035, 0.105, 0.07, 0.025]
-const ATTACK := [0.0, 0.37, 0.65, 0.53, 0.44]
+## O assento 0 é da máquina quando quem abriu a sala sai.
+const BLUFF := [0.05, 0.035, 0.105, 0.07, 0.025]
+const ATTACK := [0.45, 0.37, 0.65, 0.53, 0.44]
 
 var _rng := RandomNumberGenerator.new()
 var _cards := Deck.create_standard_52(true).cards

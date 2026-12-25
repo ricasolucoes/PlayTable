@@ -185,7 +185,14 @@ func _process(_delta: float) -> void:
 		_error()
 
 
-func _error() -> void:
+## O aplicativo voltou do fundo: a espera acumulada sem rede não vale mais.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and _request.is_empty():
+		_retry_ms = 900
+		_next = 0
+
+
+func _error(code: int = 0) -> void:
 	if _request.has("bluff"):
 		# O servidor valida id e versão juntos. Mesmo que a resposta se perca
 		# depois da jogada, repetir a intenção original não a aplica duas vezes.
@@ -196,6 +203,12 @@ func _error() -> void:
 		_bluff_retry_ms = mini(BLUFF_RETRY_LIMIT_MS, _bluff_retry_ms * 2)
 		bluff_retrying.emit()
 		return
+	# A saída que se perdeu no caminho deixaria a aposta valendo. Repetir é
+	# seguro: o servidor confere a mesa e o jogo. Recusa definitiva não volta.
+	if _request.get("action") == "leave" and _departure.is_empty() and code not in [400, 401, 404, 409, 422]:
+		_departure = {"action":"leave", "table":_request.table}
+		if _request.has("game"):
+			_departure.game = _request.game
 	_request = {}
 	_edits.clear()
 	_failed = true
@@ -221,12 +234,14 @@ func _completed(result: int, code: int, _headers: PackedStringArray, bytes: Pack
 		_play = {}
 		_request = {}
 		_next = 0
+		# Sem isto a revisão velha ficaria aqui, e toda jogada seria recusada.
+		_fetch_requested = true
 		round_done.emit({"error": "Rejected"})
 		return
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		if not _failed and (not _request.has("bluff") or _bluff_retry_ms == BLUFF_RETRY_MS):
 			Log.warn("casino", "sync_failed", {"http":code, "result":result})
-		_error()
+		_error(code)
 		return
 	var data: Variant = WalletService._decode(bytes.get_string_from_utf8())
 	if _request.action == "install" and data is Dictionary and data.get("resume") is int:

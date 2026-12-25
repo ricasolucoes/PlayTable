@@ -141,6 +141,9 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_RESUMED:
 		if _hub != null and OS.get_name() == "iOS":
 			_hub.relisten()
+			# A escuta por UDP cai junto, e a sala sumiria da lista dos outros.
+			if _beacon != null:
+				_beacon.announce(_announcement)
 		if _link != null:
 			_link.refresh()
 
@@ -433,7 +436,13 @@ func _on_presence(seat: int, on: bool) -> void:
 
 func _on_ended(reason: String) -> void:
 	if is_active():
-		end_reason_key = REASONS.get(reason, "NET_CONNECTION_LOST")
+		var why: String = REASONS.get(reason, "NET_CONNECTION_LOST")
+		if not _inbox.is_empty():
+			# Atrás das jogadas que já chegaram: a que decide a partida pode ainda
+			# estar esperando a animação da anterior.
+			_inbox.append({"ended": why})
+			return
+		end_reason_key = why
 		_table_over()
 	elif transport == Transport.RELAY and reason in ["unavailable", "busy", "rate"]:
 		_close_all()
@@ -521,12 +530,16 @@ func request_restart() -> void:
 		return
 	if is_host():
 		var seed_value := maxi(1, randi())
-		# O aviso sai antes de abrir aqui: a máquina pode jogar já na abertura,
-		# e a jogada dela não pode chegar aos outros antes da rodada.
+		# Volta pela ordem da sala, também para cá: se alguém sai neste instante,
+		# a saída cai do mesmo lado da rodada em todos os aparelhos.
 		if _link != null:
-			_link.send({"k": "round", "r": round_number + 1, "s": seed_value})
-		_open_round(round_number + 1, seed_value)
+			_link.send({"k": "round", "r": round_number + 1, "s": seed_value}, Wire.EVERYONE)
+		else:
+			_open_round(round_number + 1, seed_value)
 	elif _link != null:
+		# Se o anfitrião sair sem abrir, o pedido vale para quem o substituir,
+		# que pode ser este aparelho.
+		_again = true
 		_link.send({"k": "again", "r": round_number}, host_seat)
 
 
@@ -561,7 +574,7 @@ func _on_seat_left(seat: int, new_host: int) -> void:
 
 
 func _deliver() -> void:
-	if _again and _inbox.is_empty() and is_instance_valid(_table) and _table.game_over:
+	if _again and is_host() and _inbox.is_empty() and is_instance_valid(_table) and _table.game_over:
 		_again = false
 		request_restart()
 		return
@@ -569,7 +582,10 @@ func _deliver() -> void:
 		if not is_instance_valid(_table) or _table.net_busy():
 			return
 		var item: Dictionary = _inbox.pop_front()
-		if item.has("left"):
+		if item.has("ended"):
+			end_reason_key = item["ended"]
+			_table_over()
+		elif item.has("left"):
 			_drop_player(item["left"], item["host"])
 		elif item.has("round"):
 			if item["from"] == host_seat and item["round"] == round_number + 1:
@@ -585,7 +601,10 @@ func _drop_player(seat: int, new_host: int) -> void:
 		return
 	players[seat - 1]["gone"] = true
 	players[seat - 1]["on"] = false
+	var old_host := host_seat
 	host_seat = new_host
+	if _again and new_host != old_host and not is_host() and _link != null:
+		_link.send({"k": "again", "r": round_number}, host_seat)
 	var def := GameCatalog.net_game(game_id)
 	if def != null and def.net_bots:
 		players_changed.emit()

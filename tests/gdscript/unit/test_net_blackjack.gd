@@ -221,3 +221,13 @@ func test_as_maos_dos_outros_cabem_e_sao_legiveis_no_telefone() -> void:
 			for carta: Control in jogo.stage._hands[lado]:
 				assert_true(mao.grow(1.0).encloses(Rect2(jogo.stage.global_position + carta.spot.position, carta.spot.size)))
 		NetworkManager.leave()
+
+
+func test_a_sala_que_cai_no_meio_devolve_o_botao_de_recomecar() -> void:
+	var jogo := await _partida(1, [[10, 5], [10, 6], [10, 7]])
+	assert_false(jogo.btn_restart.visible)
+	NetworkManager._on_ended("host_left")
+	await wait_process_frames(3)
+	assert_true(jogo.game_over)
+	assert_true(jogo.btn_restart.visible, "da para jogar contra a banca")
+	assert_true(jogo.btn_hit.disabled and jogo.btn_stand.disabled)

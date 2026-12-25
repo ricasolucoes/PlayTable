@@ -298,6 +298,7 @@ func _dice_spot(index: int, total: int) -> Vector3:
 
 
 func _lancar_dados() -> void:
+	var round_id := _round_serial
 	var valores: Array = [dice_roll_result["d1"], dice_roll_result["d2"]]
 	var dupla: bool = valores[0] == valores[1]
 	for tween in _dice_tweens:
@@ -325,6 +326,8 @@ func _lancar_dados() -> void:
 		die.roll(valores[i], 0.70 + i * 0.10)
 	if WalletService.animations_enabled():
 		await dice_nodes[1].roll_finished
+		if not _same_round(round_id):
+			return
 	if dupla and not dice_roll_result.is_empty():
 		for i in 4:
 			dice_nodes[i].set_value_immediate(valores[0])

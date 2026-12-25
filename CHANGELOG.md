@@ -9,6 +9,16 @@
 
 ## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.13.0...develop)
 
+### 🐛 Correções
+
+- [x] **Revanche em rede** — a rodada nova abre na mesma ordem em todos os aparelhos, mesmo se alguém sai naquele instante. Se quem abriu a sala sai, o pedido passa para quem fica no lugar.
+- [x] **Fim de partida em rede** — a última jogada não se perde quando a sala fecha, e o resultado continua na tela depois que o adversário sai.
+- [x] **Procura no Wi-Fi** — continua quando a internet não responde.
+- [x] **Texas Hold’em em rede** — a mão seguinte espera o resultado terminar de aparecer em cada aparelho, e a máquina que assume o primeiro lugar também aumenta a aposta.
+- [x] **21 em rede** — a queda da sala no meio da rodada devolve o botão de jogar de novo.
+- [x] **Memória, Gamão, Damas e Quatro em Linha em rede** — retrato do vencedor, dados e jogadas soltas depois da queda.
+- [x] **Mesas do Cassino** — a saída é reenviada se a rede falhar, e uma jogada recusada atualiza o saldo antes da próxima.
+
 ---
 
 ## [v0.13.0 (2026-12-24)](https://github.com/ricasolucoes/PlayTable/compare/v0.12.0...v0.13.0)

@@ -161,3 +161,18 @@ func test_uma_pessoa_quebrada_nao_encerra_a_partida_em_rede() -> void:
 	assert_false(game.table_over())
 	game.seats[1].stack = Rules.START * Rules.COUNT
 	assert_true(game.table_over())
+
+
+## O relógio do anfitrião pode estar adiantado: a mão seguinte não atropela o
+## resultado que ainda está na tela daqui.
+func test_a_mao_seguinte_espera_a_pausa_do_resultado() -> void:
+	var scene := _open(2, 2)
+	var holdem: Control = scene.holdem
+	_settle(holdem)
+	holdem.game.finished = true
+	holdem.felt.dealing = false
+	holdem._waiting = false
+	holdem._pause = 1.0
+	assert_true(scene.net_busy(), "mostrando quem ganhou")
+	holdem._pause = 0.0
+	assert_false(scene.net_busy())

@@ -20,6 +20,8 @@ var right_end: int = -1
 
 var is_player_turn: bool = true
 var consecutive_passes: int = 0
+## Sem rede só se joga contra a máquina; o cartão de queda lê isto.
+var vs_ai: bool = true
 var selected_tile_idx: int = -1
 
 ## Degrau de 1 a 10 do DifficultyManager. Vira a chance de a IA largar a

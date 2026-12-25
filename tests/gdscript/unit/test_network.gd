@@ -150,6 +150,93 @@ func test_so_o_anfitriao_abre_rodada() -> void:
 	assert_eq([NetworkManager.round_number, NetworkManager.round_seed], [2, 7])
 
 
+## No Wi-Fi a sala fecha com quem a abriu. A última jogada dessa pessoa pode
+## ainda estar esperando a animação da mesa daqui.
+func test_a_sala_que_fecha_nao_engole_a_ultima_jogada() -> void:
+	NetworkManager._test_activate("reversi", 2)
+	var mesa := MesaOcupada.new()
+	add_child_autofree(mesa)
+	NetworkManager.attach(mesa)
+	watch_signals(NetworkManager)
+	NetworkManager._on_message(1, {"k": "m", "r": 1, "p": {"i": 7}})
+	NetworkManager._on_ended("host_left")
+	await wait_process_frames(2)
+	assert_signal_not_emitted(NetworkManager, "peer_left", "a mesa ainda anima")
+	mesa.ocupada = false
+	await wait_process_frames(2)
+	assert_eq(mesa.recebidas, [7], "a jogada que ja tinha chegado entra")
+	assert_signal_emit_count(NetworkManager, "peer_left", 1)
+	assert_false(NetworkManager.is_active())
+
+
+class LinkFalsa extends "res://core/net/RoomLink.gd":
+	var enviados: Array = []
+
+	func send(payload: Dictionary, to: int = Wire.OTHERS) -> void:
+		enviados.append([to, payload])
+
+
+## A pessoa 3 sai no instante em que o anfitrião toca em jogar de novo. A sala
+## ordenou a saída antes, e a rodada só abre aqui quando volta por ela.
+func test_a_rodada_nova_abre_no_anfitriao_pela_ordem_da_sala() -> void:
+	NetworkManager._test_activate("ludo", 1, 3)
+	var link := LinkFalsa.new()
+	NetworkManager._link = link
+	var mesa := MesaOcupada.new()
+	add_child_autofree(mesa)
+	mesa.ocupada = false
+	NetworkManager.attach(mesa)
+	var ordem: Array = []
+	var saiu := func(seat: int) -> void: ordem.append("saiu %d" % seat)
+	var abriu := func() -> void: ordem.append("rodada")
+	NetworkManager.player_left.connect(saiu)
+	NetworkManager.restart_received.connect(abriu)
+	NetworkManager.request_restart()
+	NetworkManager.request_restart()
+	assert_eq(NetworkManager.round_number, 1, "ainda nao abriu")
+	assert_eq(link.enviados[0][0], 255, "o aviso volta para ca tambem")
+	NetworkManager._on_seat_left(3, 1)
+	for envio: Array in link.enviados:
+		NetworkManager._on_message(1, envio[1])
+	await wait_process_frames(2)
+	NetworkManager.player_left.disconnect(saiu)
+	NetworkManager.restart_received.disconnect(abriu)
+	assert_eq(ordem, ["saiu 3", "rodada"], "dois toques abrem uma rodada so")
+	assert_eq(NetworkManager.round_seed, link.enviados[0][1]["s"])
+
+
+func test_o_pedido_de_revanche_passa_para_o_novo_anfitriao() -> void:
+	for lugar: int in [2, 3]:
+		NetworkManager._test_activate("ludo", lugar, 3)
+		var link := LinkFalsa.new()
+		NetworkManager._link = link
+		var mesa := MesaOcupada.new()
+		add_child_autofree(mesa)
+		mesa.ocupada = false
+		mesa.game_over = true
+		NetworkManager.attach(mesa)
+		NetworkManager.request_restart()
+		await wait_process_frames(2)
+		assert_eq(link.enviados.map(func(e: Array) -> Array: return [e[0], e[1]["k"]]), [[1, "again"]])
+		NetworkManager._on_seat_left(1, 2)
+		await wait_process_frames(3)
+		assert_eq([link.enviados[1][0], link.enviados[1][1]["k"]],
+			[255, "round"] if lugar == 2 else [2, "again"], "lugar %d" % lugar)
+		assert_eq(link.enviados.size(), 2, "uma vez so")
+
+
+func test_quem_sai_depois_do_fim_nao_apaga_a_vitoria() -> void:
+	NetworkManager._test_activate("jogo_da_velha", 1)
+	var jogo = add_child_autofree(VelhaScene.instantiate())
+	jogo.finish_game("Venci", true, {"mode": "online"})
+	NetworkManager._on_seat_left(2, 1)
+	await wait_process_frames(3)
+	assert_true(jogo.result_panel.is_showing())
+	assert_eq(jogo.result_panel.title_text(), tr("WIN_TITLE"))
+	assert_string_contains(jogo.result_panel._mensagem.text, "Venci")
+	assert_ne(jogo.result_panel.primary_text(), tr("BTN_RESTART"), "nao ha mais revanche em rede")
+
+
 class MesaOcupada extends BaseGame:
 	var ocupada := true
 	var recebidas: Array = []
@@ -232,6 +319,22 @@ func test_servidor_fora_do_ar_derruba_so_o_online() -> void:
 	# O que precisa continuar de pe: a rede local nao depende de servidor nenhum.
 	assert_true(NetworkManager.host("reversi"), "a sala na rede local abre do mesmo jeito")
 	NetworkManager.leave()
+	_expect_refused_socket()
+	OS.set_environment("PLAYTABLE_API", antes)
+
+
+func test_sem_servidor_a_procura_no_wifi_continua() -> void:
+	var antes := OS.get_environment("PLAYTABLE_API")
+	OS.set_environment("PLAYTABLE_API", "http://127.0.0.1:45999/api/v2")
+	var tela = add_child_autofree(load("res://core/telas/LobbyScreen.tscn").instantiate())
+	await wait_process_frames(2)
+	assert_not_null(NetworkManager._beacon, "a tela procura salas ao abrir")
+	NetworkManager.connect_online("jogo_da_velha")
+	while NetworkManager.state == NetworkManager.State.JOINING:
+		await wait_frames(1)
+	assert_eq(NetworkManager.state, NetworkManager.State.ONLINE_UNAVAILABLE)
+	assert_not_null(NetworkManager._beacon, "e volta a procurar quando a internet falha")
+	assert_true(tela.is_inside_tree())
 	_expect_refused_socket()
 	OS.set_environment("PLAYTABLE_API", antes)
 

@@ -772,7 +772,8 @@ func _on_peca_solta(_from_id: Variant, to: Variant) -> void:
 		return
 	piece.set_lift(0.0)
 	board_3d.alvo = -1
-	if to != null:
+	# A partida pode ter acabado com a peça no dedo: o outro saiu da sala.
+	if to != null and not game_over:
 		var destino: Vector2i = to
 		for vm in valid_moves:
 			if vm["to"] == destino:

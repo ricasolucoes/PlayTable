@@ -125,6 +125,15 @@ func _start_new_game() -> void:
 		_set_actions_disabled(game_over)
 
 
+## Este jogo não usa o cartão de fim, então a queda da sala precisa devolver o
+## botão que recomeça, agora contra a banca daqui.
+func _on_net_peer_left() -> void:
+	super()
+	_moving = false
+	_set_actions_disabled(true)
+	btn_restart.show()
+
+
 func _set_actions_disabled(value: bool) -> void:
 	btn_hit.disabled = value
 	btn_stand.disabled = value

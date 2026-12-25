@@ -61,6 +61,9 @@ var game_id: String = ""
 ## Trava para o resultado nao ser contado duas vezes na mesma partida: varios
 ## jogos chamam `finish_game()` de mais de um caminho de fim.
 var _result_reported: bool = false
+
+## O que `finish_game()` disse nesta rodada: mensagem, vitória, empate, dupla.
+var _ultimo_resultado: Array = []
 var _round_serial := 0
 var _restart_dialog: ConfirmationDialog
 
@@ -270,10 +273,13 @@ func _on_net_peer_left() -> void:
 	game_over = true
 	var motivo: String = NetworkManager.end_reason_key
 	var aviso := tr(motivo) if motivo != "" else tr("NET_OPPONENT_LEFT") % net_opponent_name()
-	set_status(aviso)
-	if result_panel != null and uses_result_panel:
+	var com_cartao := result_panel != null and uses_result_panel
+	if _ultimo_resultado.is_empty() or not com_cartao:
+		set_status(aviso)
+	if com_cartao:
 		# Após a saída a cena volta ao modo local que manteve durante a partida.
-		result_panel.present_disconnect(aviso, "vs_ai" in self and bool(get("vs_ai")))
+		# Quem sai depois do fim não apaga o resultado de quem ficou.
+		result_panel.present_disconnect(aviso, "vs_ai" in self and bool(get("vs_ai")), _ultimo_resultado)
 
 
 ## O botao principal do cartao: recomecar no degrau em que a escada ficou. Se
@@ -793,6 +799,7 @@ func _on_restart_pressed() -> void:
 func _begin_round() -> void:
 	_round_serial += 1
 	_result_reported = false
+	_ultimo_resultado = []
 	var notices := get_node_or_null("RewardToast") as RewardToast
 	if notices:
 		notices.clear_round_notices()
@@ -874,6 +881,7 @@ func finish_game(message: String, player_won: bool = false, extra: Dictionary = 
 	var dupla := str(extra.get("mode", "")) in ["versus", "pass_play"]
 	if AudioManager != null and not player_won and not draw and not dupla:
 		AudioManager.play_lose()
+	_ultimo_resultado = [message, player_won, draw, dupla]
 	_apresentar_resultado(message, player_won, draw, dupla)
 
 
