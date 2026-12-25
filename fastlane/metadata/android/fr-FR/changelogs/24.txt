@@ -1,0 +1,1 @@
+En ligne : le premier joueur alterne à chaque revanche, le résultat reste affiché quand quelqu’un part et les joueurs inactifs quittent la table. Les Dames ont désormais des parties nulles et le Backgammon oblige à jouer les deux dés. Corrections aux tables du Casino. Pour jouer en ligne, tout le salon doit avoir cette version.

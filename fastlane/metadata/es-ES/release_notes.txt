@@ -1,1 +1,1 @@
-Agrega amigos por código, mira quién está en línea e invítalos a una sala. Ahora 27 juegos tienen partidas en línea. Inicio, catálogo y perfil renovados, con búsqueda y favoritos.
+En línea: quien empieza se alterna en la revancha, el resultado sigue en pantalla cuando alguien sale y quien deja de jugar sale de la mesa. Las Damas ahora tienen empate y el Backgammon obliga a usar los dos dados. Correcciones en las mesas del Casino. Para jugar en línea, todos en la sala necesitan esta versión.

@@ -1,0 +1,1 @@
+Online: pemain pertama bergantian saat tanding ulang, hasil tetap tampil ketika ada yang keluar, dan pemain yang berhenti bermain meninggalkan meja. Dam kini bisa seri, dan Backgammon mewajibkan kedua dadu dipakai. Perbaikan meja Kasino. Untuk bermain online, semua orang di ruang memerlukan versi ini.

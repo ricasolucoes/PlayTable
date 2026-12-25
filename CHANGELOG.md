@@ -7,9 +7,26 @@
 - [ ] **Overlay de vitória de 3 s com o Veo** — só se o orçamento do APK sobreviver ao lote acima; senão vai para `fastlane/` com `.gdignore`
 - [ ] **Os 70 ids vazios em `core/configs/play_games_ids.json`** — só o Play Console resolve
 
-## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.13.0...develop)
+## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.14.0...develop)
+
+---
+
+## [v0.14.0 (2026-12-25)](https://github.com/ricasolucoes/PlayTable/compare/v0.13.0...v0.14.0)
+
+### 🎨 Melhorias
+
+- [x] **Quem começa** — alterna a cada revanche nos jogos de duas pessoas em rede.
+- [x] **Pessoa parada** — quem passa 3 minutos sem tocar na tela na própria vez é avisado e deixa a mesa.
+- [x] **Cartão de resultado** — tocar fora dele mantém o botão de jogar de novo.
+- [x] **Regras em rede** — Blefe, Stop e Batalha de Dados explicam como a partida em rede funciona.
 
 ### 🐛 Correções
+
+- [x] **Damas** — só perde por falta de jogada quem está na vez, e vinte lances de dama de cada lado sem captura empatam.
+- [x] **Gamão** — quem pode usar os dois dados é obrigado a usar; se só um cabe, tem de ser o maior.
+- [x] **Truco** — a resposta a um pedido não vale para o pedido seguinte.
+- [x] **Dica em rede** — não aparece mais em Buraco, Cacheta e Pife.
+- [x] **Partidas acumuladas** — muitas partidas do mesmo jogo sem abrir o Cassino não travam mais as mesas.
 
 - [x] **Revanche em rede** — a rodada nova abre na mesma ordem em todos os aparelhos, mesmo se alguém sai naquele instante. Se quem abriu a sala sai, o pedido passa para quem fica no lugar.
 - [x] **Fim de partida em rede** — a última jogada não se perde quando a sala fecha, e o resultado continua na tela depois que o adversário sai.
@@ -18,6 +35,11 @@
 - [x] **21 em rede** — a queda da sala no meio da rodada devolve o botão de jogar de novo.
 - [x] **Memória, Gamão, Damas e Quatro em Linha em rede** — retrato do vencedor, dados e jogadas soltas depois da queda.
 - [x] **Mesas do Cassino** — a saída é reenviada se a rede falhar, e uma jogada recusada atualiza o saldo antes da próxima.
+
+### 🔧 Técnico
+
+- [x] **Salas:** protocolo 3. O servidor atende também a versão 2, em salas separadas.
+- [x] **Serviço do cassino:** encerra e reabre depois de falha persistente de gravação.
 
 ---
 

@@ -1,0 +1,1 @@
+Çevrim içi: rövanşta başlayan oyuncu sırayla değişir, biri ayrılınca sonuç ekranda kalır, oynamayı bırakan masadan çıkar. Damada artık beraberlik var, tavlada iki zarı da kullanmak zorunlu. Casino masalarında düzeltmeler. Çevrim içi oynamak için odadaki herkeste bu sürüm olmalı.

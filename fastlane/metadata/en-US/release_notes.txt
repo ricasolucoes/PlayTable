@@ -1,1 +1,1 @@
-Add friends by code, see who is online and invite them to a room. 27 games now have online matches. Home, catalog and profile have a new look, with search and favorites.
+Online play: who starts now alternates in rematches, the result stays on screen when someone leaves, and players who stop playing leave the table. Checkers now has draws, and Backgammon requires using both dice. Fixes for Casino tables. To play online, everyone in the room needs this version.
