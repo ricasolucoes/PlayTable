@@ -2,8 +2,9 @@ extends Control
 
 ## Escolher com quem jogar: pela internet ou no mesmo Wi-Fi.
 ##
-## A tela tem dois momentos. Fora de uma sala, mostra o jogo, o tamanho da mesa
-## e as portas de entrada, uma aba para a internet e outra para o Wi-Fi. Dentro
+## A tela tem dois momentos. Fora de uma sala, mostra as salas abertas de todos
+## os jogos, uma aba para a internet e outra para o Wi-Fi; os jogos só aparecem
+## na folha do filtro e na de novo jogo. Dentro
 ## de uma, mostra quem já chegou, os lugares livres e o código ou endereço para
 ## chamar os outros. Quando a partida começa o `NetworkManager` troca de cena.
 ##
@@ -30,7 +31,17 @@ var _sala: VBoxContainer = null
 var _capa_jogo: TextureRect = null
 var _nome_jogo: Label = null
 var _fatos_jogo: Label = null
+## Os jogos, para filtrar a lista ou para abrir uma partida.
 var _escolha: SHEET = null
+var _filtrando := false
+var _todos: Button = null
+## Tamanho da mesa e como abrir a partida do jogo escolhido.
+var _novo: SHEET = null
+var _abrir_internet: VBoxContainer = null
+var _abrir_wifi: VBoxContainer = null
+## Só mostra salas deste jogo; vazio mostra todas.
+var _filtro := ""
+var _btn_filtro: Button = null
 var _grade: GridContainer = null
 var _linha_lugares: VBoxContainer = null
 var _botoes_lugares: HBoxContainer = null
@@ -41,8 +52,8 @@ var _porta: String = "internet"
 var _internet: Control = null
 var _wifi: Control = null
 var _online_status: Label = null
-var _lista_publica: VBoxContainer = null
-var _lista_salas: VBoxContainer = null
+var _lista_publica: GridContainer = null
+var _lista_salas: GridContainer = null
 var _endereco: LineEdit = null
 var _codigo: LineEdit = null
 var _chips: Dictionary = {}   # game_id -> Button
@@ -60,10 +71,11 @@ var _entrar_em: String = ""
 var _espera: float = -1.0
 
 
-## A página do jogo abre esta tela já com ele escolhido.
+## Quem vem da página de um jogo vê as salas dele, com o filtro à mostra.
 func on_scene_args(args: Dictionary) -> void:
 	if GameCatalog.net_game(str(args.get("game_id", ""))) != null:
 		_jogo_escolhido = str(args["game_id"])
+		_filtro = _jogo_escolhido
 		_lugares = 0
 	_entrar_em = str(args.get("join", ""))
 
@@ -78,6 +90,7 @@ func _ready() -> void:
 	NetworkManager.players_changed.connect(_refrescar)
 	NetworkManager.failed.connect(_on_failed)
 	_escolher(_jogo_escolhido, false)
+	_filtrar(_filtro)
 	NetworkManager.start_scan()
 	_refrescar()
 	if _entrar_em != "":
@@ -113,25 +126,33 @@ func _montar() -> void:
 	_sala.name = "Sala"
 	_page.body.add_child(_sala)
 
-	var jogo := _secao_jogo()
-	var portas := UIKit.vbox(20)
-	portas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_abas = UI.choices([["internet", tr("NET_ONLINE_TITLE")], ["wifi", tr("NET_LAN_TITLE")]],
 		_porta, _abrir_porta, "Porta_")
-	portas.add_child(UI.strip(_abas))
+	_procurar.add_child(UI.strip(_abas))
+	var acoes := UIKit.hbox(12)
+	acoes.add_child(_botao("BtnNovoJogo", "NET_NEW_GAME", _novo_jogo, UI.Look.PRIMARY))
+	_btn_filtro = _botao("BtnFiltro", "NET_FILTER", _abrir_escolha.bind(true))
+	_btn_filtro.clip_text = true
+	_btn_filtro.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	acoes.add_child(_btn_filtro)
+	for b: Button in acoes.get_children():
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_procurar.add_child(acoes)
 	_internet = _secao_online()
-	portas.add_child(_internet)
+	_procurar.add_child(_internet)
 	_wifi = _secao_lan()
-	portas.add_child(_wifi)
+	_procurar.add_child(_wifi)
 	var sala := _secao_sala()
 	var dispor := func() -> void:
-		_dispor(_procurar, jogo, portas)
 		_dispor(_sala, sala[0], sala[1])
+		for lista: GridContainer in [_lista_publica, _lista_salas]:
+			lista.columns = 2 if _page.wide else 1
 		if _grade != null:
 			_grade.columns = _colunas_escolha()
 	dispor.call()
 	_page.layout_changed.connect(dispor)
 	_montar_escolha()
+	_montar_novo()
 	_abrir_porta(_porta)
 
 
@@ -180,7 +201,13 @@ func _bloco(filhos: Array) -> PanelContainer:
 	return painel
 
 
-func _secao_jogo() -> Control:
+## O jogo escolhido, o tamanho da mesa e os botões que abrem a partida.
+func _montar_novo() -> void:
+	_novo = SHEET.new()
+	_novo.name = "NovoJogo"
+	_novo.title = tr("NET_NEW_GAME")
+	_novo.keep = true
+	add_child(_novo)
 	_capa_jogo = UI.cover(null, Vector4.ONE * UI.RADIUS_SMALL)
 	_capa_jogo.custom_minimum_size.y = 250
 	_nome_jogo = UI.trimmed("", UI.FONT_SECTION)
@@ -193,7 +220,9 @@ func _secao_jogo() -> Control:
 	textos.add_child(_fatos_jogo)
 	var linha := UIKit.hbox(12)
 	linha.add_child(textos)
-	linha.add_child(_botao("BtnTrocar", "NET_CHANGE_GAME", func() -> void: _escolha.open(self)))
+	linha.add_child(_botao("BtnTrocar", "NET_CHANGE_GAME", func() -> void:
+		_novo.close_sheet()
+		_abrir_escolha(false)))
 
 	_linha_lugares = UIKit.vbox(10)
 	_linha_lugares.add_child(UI.label(tr("NET_SEATS"), UIKit.FONTE_MIUDA, UI.MUTED))
@@ -201,7 +230,15 @@ func _secao_jogo() -> Control:
 	_botoes_lugares.name = "Lugares"
 	_linha_lugares.add_child(_botoes_lugares)
 	_dica_maquina = UI.paragraph(tr("NET_FILL_BOTS"))
-	return _bloco([_capa_jogo, linha, _linha_lugares, _dica_maquina])
+
+	_abrir_internet = UIKit.vbox(12)
+	_abrir_internet.add_child(_botao("BtnQuick", "NET_QUICK_MATCH", _on_quick, UI.Look.PRIMARY))
+	_abrir_internet.add_child(_botao("BtnPublicHost", "NET_PUBLIC_ROOM", _on_online_host.bind(true)))
+	_abrir_internet.add_child(_botao("BtnOnlineHost", "NET_ONLINE_HOST", _on_online_host.bind(false)))
+	_abrir_wifi = UIKit.vbox(12)
+	_abrir_wifi.add_child(_botao("BtnHost", "NET_HOST", _on_host, UI.Look.PRIMARY))
+	for bloco: Control in [_capa_jogo, linha, _linha_lugares, _dica_maquina, _abrir_internet, _abrir_wifi]:
+		_novo.content.add_child(bloco)
 
 
 ## A escolha do jogo fica pronta e escondida: trocar não derruba a tela.
@@ -212,11 +249,13 @@ func _montar_escolha() -> void:
 	_escolha.keep = true
 	_escolha.span = 1080
 	add_child(_escolha)
+	_todos = _botao("BtnTodos", "NET_ALL_GAMES", _filtrar.bind(""))
+	_escolha.content.add_child(_todos)
 	_grade = UI.grid(_colunas_escolha())
 	_escolha.content.add_child(_grade)
 	for def in GameCatalog.get_net_games():
 		var id := GameCatalog.game_id_of(def)
-		var chip := CARD.build_for(def, _pessoas(def), _escolher.bind(id, true), 130)
+		var chip := CARD.build_for(def, _pessoas(def), _tocou_jogo.bind(id), 130)
 		chip.name = "Jogo_" + id
 		_grade.add_child(chip)
 		_chips[id] = chip
@@ -233,24 +272,14 @@ func _pessoas(def: GameDefinition) -> String:
 
 func _secao_online() -> Control:
 	var coluna := UIKit.vbox(20)
-	coluna.add_child(_botao("BtnQuick", "NET_QUICK_MATCH", _on_quick, UI.Look.PRIMARY))
 	_online_status = UI.paragraph("", UIKit.FONTE_CORPO, TableStyle.RED)
 	_online_status.name = "OnlineStatus"
 	coluna.add_child(_online_status)
 
-	# Lado a lado quando os dois nomes cabem; senão, um embaixo do outro.
-	var criar := HFlowContainer.new()
-	criar.mouse_filter = Control.MOUSE_FILTER_PASS
-	criar.add_theme_constant_override("h_separation", 12)
-	criar.add_theme_constant_override("v_separation", 12)
-	for b: Button in [_botao("BtnPublicHost", "NET_PUBLIC_ROOM", _on_online_host.bind(true)),
-			_botao("BtnOnlineHost", "NET_ONLINE_HOST", _on_online_host.bind(false))]:
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		criar.add_child(b)
 	var campo := _campo("Codigo", "NET_ONLINE_CODE_HINT", _on_online_join, "BtnOnlineJoin")
 	_codigo = campo[1]
 	_codigo.max_length = 5
-	coluna.add_child(_bloco([criar, campo[0]]))
+	coluna.add_child(campo[0])
 
 	var titulo := UIKit.hbox(12)
 	titulo.add_child(UI.trimmed(tr("NET_PUBLIC_ROOMS"), UI.FONT_SECTION))
@@ -258,7 +287,7 @@ func _secao_online() -> Control:
 	atualizar.name = "BtnAtualizar"
 	titulo.add_child(atualizar)
 	coluna.add_child(titulo)
-	_lista_publica = UIKit.vbox(12)
+	_lista_publica = UI.grid(1, 12)
 	_lista_publica.name = "SalasPublicas"
 	coluna.add_child(_lista_publica)
 	return coluna
@@ -267,15 +296,14 @@ func _secao_online() -> Control:
 func _secao_lan() -> Control:
 	var coluna := UIKit.vbox(20)
 	coluna.add_child(UI.paragraph(tr("NET_LAN_HINT")))
-	coluna.add_child(_botao("BtnHost", "NET_HOST", _on_host, UI.Look.PRIMARY))
-	_lista_salas = UIKit.vbox(12)
+	_lista_salas = UI.grid(1, 12)
 	_lista_salas.name = "Salas"
 	coluna.add_child(_lista_salas)
 	var campo := _campo("Endereco", "NET_ADDRESS_HINT", _on_join, "BtnJoin")
 	_endereco = campo[1]
 	_endereco.placeholder_text = "%s (192.168.1.5)" % tr("NET_ADDRESS")
 	_endereco.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
-	coluna.add_child(_bloco([campo[0]]))
+	coluna.add_child(campo[0])
 	return coluna
 
 
@@ -284,6 +312,8 @@ func _abrir_porta(id: String) -> void:
 	UI.select(_abas, id)
 	_internet.visible = id == "internet"
 	_wifi.visible = id == "wifi"
+	_abrir_internet.visible = _internet.visible
+	_abrir_wifi.visible = _wifi.visible
 
 
 ## O cartão com o jogo e o código, e a coluna com os lugares e as ações.
@@ -453,7 +483,12 @@ func _destino() -> String:
 	return NetworkManager.room_code
 
 
-func _on_rooms_changed(salas: Array) -> void:
+func _no_filtro(salas: Array) -> Array:
+	return salas.filter(func(s: Dictionary) -> bool: return _filtro == "" or str(s["game_id"]) == _filtro)
+
+
+func _on_rooms_changed(todas: Array) -> void:
+	var salas := _no_filtro(todas)
 	UI.clear(_lista_salas)
 	# A aba conta as salas do Wi-Fi: quem está na outra porta fica sabendo.
 	(_abas.get_node("Porta_wifi") as Button).text = tr("NET_LAN_TITLE") \
@@ -464,10 +499,11 @@ func _on_rooms_changed(salas: Array) -> void:
 		_lista_salas.add_child(_linha_sala(info, NetworkManager.join.bind(str(info["ip"]))))
 
 
-func _on_public_rooms(salas: Array) -> void:
+func _on_public_rooms(todas: Array) -> void:
+	var salas := _no_filtro(todas)
 	UI.clear(_lista_publica)
 	if salas.is_empty():
-		_lista_publica.add_child(UI.paragraph(tr("NET_NO_PUBLIC_ROOMS")))
+		_lista_publica.add_child(UI.paragraph(tr("NET_NO_ROOMS" if _filtro == "" else "NET_NO_PUBLIC_ROOMS")))
 	for info in salas:
 		_lista_publica.add_child(_linha_sala(info, NetworkManager.connect_online.bind("", str(info["code"]))))
 
@@ -482,8 +518,8 @@ func _linha_sala(info: Dictionary, entrar: Callable) -> Button:
 	var textos := UIKit.vbox(0)
 	textos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	textos.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	textos.add_child(UI.trimmed(str(info["name"])))
-	textos.add_child(UI.trimmed(def.display_name(), UIKit.FONTE_MIUDA, UI.MUTED))
+	textos.add_child(UI.trimmed(def.display_name()))
+	textos.add_child(UI.trimmed(str(info["name"]), UIKit.FONTE_MIUDA, UI.MUTED))
 	linha.add_child(textos)
 	linha.add_child(UI.label("%d / %d" % [info["players"], info["cap"]], UIKit.FONTE_CORPO, UI.TEXT))
 	linha.add_child(UI.icon(Glyph.NEXT, 28))
@@ -500,9 +536,44 @@ func _on_failed(reason_key: String) -> void:
 	_status.text = tr(reason_key)
 	NetworkManager.start_scan()
 	_refrescar()
+	_buscar_publicas()
 
 
 # -------------------------------------------------------------------- ações
+
+## Com um jogo no filtro, o novo jogo já é ele.
+func _novo_jogo() -> void:
+	if _filtro == "":
+		_abrir_escolha(false)
+	else:
+		_escolher(_filtro, true)
+		_novo.open(self)
+
+
+func _abrir_escolha(filtrar: bool) -> void:
+	_filtrando = filtrar
+	_todos.visible = filtrar
+	_escolha.title = tr("NET_FILTER" if filtrar else "NET_PICK_GAME")
+	_escolha.open(self)
+
+
+func _tocou_jogo(id: String) -> void:
+	if _filtrando:
+		_filtrar(id)
+		return
+	_escolher(id, true)
+	_escolha.close_sheet()
+	_novo.open(self)
+
+
+func _filtrar(id: String) -> void:
+	_filtro = id
+	_escolha.close_sheet()
+	_btn_filtro.text = tr("NET_FILTER") if id == "" else GameCatalog.net_game(id).display_name()
+	_btn_filtro.accessibility_name = tr("NET_FILTER") + ("" if id == "" else ": " + _btn_filtro.text)
+	_on_rooms_changed(NetworkManager.rooms())
+	_buscar_publicas()
+
 
 func _escolher(id: String, tocou: bool) -> void:
 	var def := GameCatalog.net_game(id)
@@ -512,8 +583,6 @@ func _escolher(id: String, tocou: bool) -> void:
 	_nome_jogo.text = def.display_name()
 	_fatos_jogo.text = _pessoas(def)
 	_capa_jogo.texture = CARD.art_of(def)
-	if tocou:
-		_escolha.close_sheet()
 	_linha_lugares.visible = def.net_max > def.net_min
 	_dica_maquina.visible = def.net_bots
 	UI.clear(_botoes_lugares)
@@ -526,7 +595,6 @@ func _escolher(id: String, tocou: bool) -> void:
 		(b.get_theme_stylebox("normal") as StyleBoxFlat).bg_color = UI.RAISED
 		_botoes_lugares.add_child(b)
 	linha.free()
-	_buscar_publicas()
 
 
 func _on_lugares(n: int) -> void:
@@ -537,11 +605,12 @@ func _on_lugares(n: int) -> void:
 func _buscar_publicas() -> void:
 	UI.clear(_lista_publica)
 	_lista_publica.add_child(UI.paragraph(tr("HUB_LOOKING")))
-	NetworkManager.fetch_public_rooms(_jogo_escolhido)
+	NetworkManager.fetch_public_rooms(_filtro)
 
 
 func _on_quick() -> void:
 	_status.text = ""
+	_novo.close_sheet()
 	NetworkManager.quick_match(_jogo_escolhido, _lugares)
 
 
@@ -549,6 +618,7 @@ func _on_quick() -> void:
 ## com o código.
 func _on_online_host(publica: bool) -> void:
 	_status.text = ""
+	_novo.close_sheet()
 	NetworkManager.connect_online(_jogo_escolhido, "", _lugares, publica)
 
 
@@ -560,6 +630,7 @@ func _on_online_join() -> void:
 
 func _on_host() -> void:
 	_status.text = ""
+	_novo.close_sheet()
 	NetworkManager.host(_jogo_escolhido, _lugares)
 
 
@@ -573,6 +644,7 @@ func _on_cancelar() -> void:
 	NetworkManager.leave()
 	NetworkManager.start_scan()
 	_refrescar()
+	_buscar_publicas()
 
 
 func _on_voltar() -> void:

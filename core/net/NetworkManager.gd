@@ -330,16 +330,16 @@ func _go_online(p_game_id: String, hello: Dictionary) -> void:
 	_open_link(api_base().replace("http", "ws") + "/rooms/play", hello)
 
 
-## Pede a lista de salas públicas do jogo; sai em `public_rooms_changed`. Sem
-## servidor a lista vem vazia e nada mais acontece.
-func fetch_public_rooms(p_game_id: String) -> void:
+## Pede a lista de salas públicas, de todos os jogos ou de um só; sai em
+## `public_rooms_changed`. Sem servidor a lista vem vazia e nada mais acontece.
+func fetch_public_rooms(p_game_id := "") -> void:
 	if _http == null:
 		_http = HTTPRequest.new()
 		_http.timeout = LIST_TIMEOUT
 		add_child(_http)
 		_http.request_completed.connect(_on_list)
 	_http.cancel_request()
-	_http.request("%s/rooms?game=%s" % [api_base(), p_game_id.uri_encode()])
+	_http.request(api_base() + "/rooms" + ("" if p_game_id == "" else "?game=" + p_game_id.uri_encode()))
 
 
 func _on_list(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:

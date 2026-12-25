@@ -17,7 +17,7 @@ O que isso não protege: um aplicativo modificado pode ler as mãos dos outros, 
 
 | Chamada | Para quê |
 |---|---|
-| `GET /api/v2/rooms?game=<id>` | salas públicas com vaga, `{"rooms":[{"code","game","host","players","cap"}]}` |
+| `GET /api/v2/rooms` | salas públicas com vaga de todos os jogos, as mais novas primeiro, até 200; `?game=<id>` traz só as de um, `{"rooms":[{"code","game","host","players","cap"}]}` |
 | `GET /api/v2/rooms/play` (WebSocket) | abrir, encontrar, jogar e voltar |
 | `GET /health` | contagens, só para a máquina do servidor |
 

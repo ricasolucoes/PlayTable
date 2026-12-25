@@ -356,6 +356,9 @@ func test_pagina_do_jogo_leva_o_jogo_para_a_sala() -> void:
 	view.add_child(lobby)
 	await wait_process_frames(3)
 	assert_eq(lobby._nome_jogo.text, GameCatalog.find_by_id("ludo").display_name())
+	assert_eq(lobby._filtro, "ludo", "a lista mostra as salas dele")
+	await _press(lobby, "BtnNovoJogo")
+	assert_true(lobby._novo.visible, "e o novo jogo já é ele")
 	assert_not_null(lobby.find_child("Lugares4", true, false))
 	await _press(lobby, "Lugares2")
 	assert_eq(lobby._lugares, 2)
@@ -364,12 +367,35 @@ func test_pagina_do_jogo_leva_o_jogo_para_a_sala() -> void:
 func test_salas_fecham_sem_deixar_nos_soltos() -> void:
 	var lobby := await _mount(LOBBY)
 	assert_true(lobby.is_ancestor_of(lobby._grade), "a escolha de jogo nasce dentro da tela")
-	await _press(lobby, "BtnTrocar")
+	await _press(lobby, "BtnNovoJogo")
+	assert_false(lobby._todos.visible, "novo jogo é de um jogo só")
 	await _press(lobby, "Jogo_reversi")
 	assert_false(lobby._escolha.visible, "escolher fecha a folha")
+	assert_true(lobby._novo.visible)
 	assert_eq(lobby._nome_jogo.text, GameCatalog.find_by_id("reversi").display_name())
 	await _press(lobby, "BtnTrocar")
 	assert_true(lobby._escolha.visible, "e ela reabre")
+	assert_false(lobby._novo.visible)
+
+
+func test_online_abre_com_as_salas_de_todos_os_jogos() -> void:
+	var lobby := await _mount(LOBBY)
+	var salas := [{"code": "AAAAA", "game_id": "ludo", "name": "Ana", "players": 1, "cap": 4},
+		{"code": "BBBBB", "game_id": "damas", "name": "Bia", "players": 1, "cap": 2}]
+	assert_false(lobby._escolha.visible or lobby._novo.visible)
+	lobby._on_public_rooms(salas)
+	assert_eq(lobby._lista_publica.get_child_count(), 2)
+	await _press(lobby, "BtnFiltro")
+	assert_true(lobby._todos.visible)
+	await _press(lobby, "Jogo_ludo")
+	assert_false(lobby._escolha.visible or lobby._novo.visible, "filtrar volta para a lista")
+	lobby._on_public_rooms(salas)
+	assert_eq(lobby._lista_publica.get_child_count(), 1)
+	assert_eq(lobby._btn_filtro.text, GameCatalog.find_by_id("ludo").display_name())
+	await _press(lobby, "BtnFiltro")
+	await _press(lobby, "BtnTodos")
+	lobby._on_public_rooms(salas)
+	assert_eq(lobby._lista_publica.get_child_count(), 2)
 
 
 func test_dentro_da_sala_so_se_sai_pelo_botao() -> void:

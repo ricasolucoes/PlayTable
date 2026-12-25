@@ -191,6 +191,7 @@ func test_a_sala_de_espera_instancia_e_lista_os_jogos() -> void:
 	assert_not_null(lobby.find_child("BtnHost", true, false), "tem o botao de criar sala")
 	assert_not_null(lobby.find_child("Jogo_reversi", true, false), "tem o chip do Reversi")
 	assert_not_null(lobby.find_child("Jogo_xadrez", true, false), "tem o chip do Xadrez")
+	assert_false(lobby._escolha.visible or lobby._novo.visible, "os jogos so aparecem no filtro e em novo jogo")
 	assert_not_null(lobby.find_child("BtnOnlineHost", true, false), "tem a porta da internet")
 
 

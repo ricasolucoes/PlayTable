@@ -22,7 +22,7 @@ use std::{
 /// Sem O/0 nem I/1, que se confundem quando o código é ditado.
 const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LEN: usize = 5;
-const LIST_LIMIT: usize = 50;
+const LIST_LIMIT: usize = 200;
 const LIST_AGE: Duration = Duration::from_secs(1);
 
 type Shared = Arc<Mutex<Room>>;
@@ -203,10 +203,11 @@ impl Hub {
         found
     }
 
-    /// Salas públicas com vaga. A resposta pronta vale por um segundo, então
+    /// Salas públicas com vaga, as mais novas primeiro. Sem jogo, vêm as de
+    /// todos. A resposta pronta vale por um segundo, então
     /// mil telas atualizando custam uma varredura.
     pub fn list(&self, game: &str, now: Instant) -> Bytes {
-        if !valid_game(game) {
+        if !(game.is_empty() || valid_game(game)) {
             return Bytes::from_static(br#"{"rooms":[]}"#);
         }
         if let Some((at, body)) = lock(&self.lists).get(game)
@@ -216,19 +217,22 @@ impl Hub {
         }
         let rooms: Vec<Shared> = {
             let directory = lock(&self.directory);
-            let codes = directory.open.get(game).into_iter().flatten();
-            codes
+            let open = directory.open.iter();
+            open.filter(|(id, _)| game.is_empty() || *id == game)
+                .flat_map(|(_, codes)| codes)
                 .filter_map(|c| directory.rooms.get(c).cloned())
                 .collect()
         };
-        let list: Vec<Value> = rooms
+        let mut list: Vec<(Instant, Value)> = rooms
             .iter()
             .filter_map(|r| {
                 let room = lock(r);
-                (room.joinable() && room.online() > 0).then(|| room.summary())
+                (room.joinable() && room.online() > 0).then(|| (room.opened, room.summary()))
             })
-            .take(LIST_LIMIT)
             .collect();
+        list.sort_by_key(|(opened, _)| std::cmp::Reverse(*opened));
+        list.truncate(LIST_LIMIT);
+        let list: Vec<Value> = list.into_iter().map(|(_, room)| room).collect();
         let body = Bytes::from(json!({ "rooms": list }).to_string());
         let mut lists = lock(&self.lists);
         if lists.len() >= 256 {

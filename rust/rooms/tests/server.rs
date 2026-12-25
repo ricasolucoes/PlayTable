@@ -278,6 +278,16 @@ async fn the_list_shows_only_public_tables_with_room() {
     assert!(page.contains(code.as_str().unwrap()));
     assert!(!page.contains(hidden.as_str().unwrap()));
     assert!(!page.contains("token"));
+    let mut other = Phone::open(
+        at,
+        json!({"op":"create","v":2,"game":"damas","name":"Bia","seats":2,"public":true}),
+    )
+    .await;
+    let newer = other.control("room").await["code"].clone();
+    let page = get(at, "/api/v2/rooms").await;
+    let place = |code: &serde_json::Value| page.find(code.as_str().unwrap());
+    assert!(place(&newer).is_some() && place(&newer) < place(&code), "{page}");
+    assert!(place(&hidden).is_none());
     assert!(get(at, "/api/v2/rooms?game=%2e%2e").await.contains(r#"{"rooms":[]}"#));
 }
 
