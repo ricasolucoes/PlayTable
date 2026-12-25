@@ -7,10 +7,17 @@
 - [ ] **Overlay de vitória de 3 s com o Veo** — só se o orçamento do APK sobreviver ao lote acima; senão vai para `fastlane/` com `.gdignore`
 - [ ] **Os 70 ids vazios em `core/configs/play_games_ids.json`** — só o Play Console resolve
 
-## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.12.0...develop)
+## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.13.0...develop)
+
+---
+
+## [v0.13.0 (2026-12-24)](https://github.com/ricasolucoes/PlayTable/compare/v0.12.0...v0.13.0)
 
 ### 🎨 Melhorias
 
+- [x] **Apostas no Texas Hold’em** — atalhos de valor (2×, 3× e 4× antes do flop; ⅓, ½ e o pote depois) e All-in com o total. Segurar − ou + corre o valor, e o controle deslizante ficou do tamanho do dedo.
+- [x] **Política de privacidade** — link nos ajustes do menu principal.
+- [x] **Salas de todos os jogos** — a tela Online abre com todas as salas públicas. Os jogos aparecem só em Filtrar e em Novo jogo.
 - [x] **Acesso ao Cassino** — as moedas ficam no topo do Início e abrem o Cassino com um toque. A tela Jogos ganhou a aba Cassino, e o Voltar retorna para ela.
 - [x] **Campo Minado por gestos** — um toque abre a casa; segurar ou tocar duas vezes põe e tira a bandeira.
 - [x] **Filtros do catálogo** — cada filtro ligado vira uma etiqueta fixa no topo, que sai com um toque. As opções mostram quantos jogos trazem, e o filtro não fica mais salvo ao fechar o aplicativo.

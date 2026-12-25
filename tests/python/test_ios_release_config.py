@@ -48,8 +48,8 @@ class IOSReleaseConfigTests(unittest.TestCase):
             for line in result.stdout.splitlines()
             if "=" in line
         )
-        self.assertEqual(values["VERSION_NAME"], "0.12.0")
-        self.assertEqual(values["BUILD_NUMBER"], "34")
+        self.assertEqual(values["VERSION_NAME"], "0.13.0")
+        self.assertEqual(values["BUILD_NUMBER"], "35")
 
     def test_android_and_ios_build_scripts_use_the_same_release(self):
         android = subprocess.check_output(
@@ -61,7 +61,7 @@ class IOSReleaseConfigTests(unittest.TestCase):
         )
         version, code = android.split()
         self.assertEqual(version, dict(row.split("=", 1) for row in ios.splitlines())["VERSION_NAME"])
-        self.assertEqual(code, "22")
+        self.assertEqual(code, "23")
         self.assertIn(f"## [v{version} (", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
 
     def test_touch_input_is_explicitly_emulated_for_ios_controls(self):
