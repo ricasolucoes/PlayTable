@@ -31,7 +31,7 @@ Os limites por endereço dependem de `X-Real-IP` trazer o jogador, e não a bord
 
 Reiniciar encerra as partidas em andamento. Os aparelhos recebem o código 1012, tentam voltar e, como a sala não existe mais, mostram que a conexão se perdeu. Veja `playing` no `/health` e escolha um horário vazio.
 
-Mudança de contrato ou de regra de jogo aumenta `PROTOCOL` em `core/net/RoomWire.gd` e em `rust/rooms/src/wire.rs`. O aplicativo antigo passa a receber `version` e avisa que os aparelhos precisam da mesma versão.
+Mudança de contrato ou de regra de jogo aumenta `PROTOCOL` em `core/net/RoomWire.gd` e em `rust/rooms/src/wire.rs`. Mantenha `OLDEST_PROTOCOL` na versão que ainda está nas lojas; o que for mais antigo recebe `version` e avisa que os aparelhos precisam da mesma versão.
 
 ## Reverter
 

@@ -101,20 +101,20 @@ impl Phone {
     }
 
     fn resume(&self, seen: u32) -> Value {
-        json!({"op":"resume","v":2,"code":self.room["code"],"token":self.room["token"],"seen":seen})
+        json!({"op":"resume","v":3,"code":self.room["code"],"token":self.room["token"],"seen":seen})
     }
 }
 
 fn create(seats: usize) -> Value {
-    json!({"op":"create","v":2,"game":"ludo","name":"Ana","seats":seats})
+    json!({"op":"create","v":3,"game":"ludo","name":"Ana","seats":seats})
 }
 
 fn join(room: &Value, name: &str) -> Value {
-    json!({"op":"join","v":2,"code":room["code"],"name":name})
+    json!({"op":"join","v":3,"code":room["code"],"name":name})
 }
 
 fn quick(seats: usize) -> Value {
-    json!({"op":"quick","v":2,"game":"ludo","name":"Q","seats":seats})
+    json!({"op":"quick","v":3,"game":"ludo","name":"Q","seats":seats})
 }
 
 async fn get(at: SocketAddr, path: &str) -> String {
@@ -135,7 +135,10 @@ async fn eight_phones_share_one_table() {
     for i in 1..8 {
         // O código vale em minúsculas e com espaço em volta.
         let mut hello = join(&room, &format!("P{i}"));
-        hello["code"] = json!(format!(" {} ", room["code"].as_str().unwrap().to_lowercase()));
+        hello["code"] = json!(format!(
+            " {} ",
+            room["code"].as_str().unwrap().to_lowercase()
+        ));
         let mut phone = Phone::open(at, hello).await;
         phone.control("room").await;
         phones.push(phone);
@@ -226,20 +229,36 @@ async fn refusals_name_the_reason() {
     guest.started().await;
     let cases = [
         (join(&room, "Late"), "room_started"),
-        (json!({"op":"join","v":2,"code":"ZZZZZ","name":"x"}), "room_not_found"),
-        (json!({"op":"join","v":1,"code":"ZZZZZ","name":"x"}), "version"),
+        (
+            json!({"op":"join","v":3,"code":"ZZZZZ","name":"x"}),
+            "room_not_found",
+        ),
+        (
+            json!({"op":"join","v":1,"code":"ZZZZZ","name":"x"}),
+            "version",
+        ),
         (create(9), "bad_request"),
         (create(1), "bad_request"),
-        (json!({"op":"create","v":2,"game":"../etc","name":"x","seats":2}), "bad_request"),
+        (
+            json!({"op":"create","v":3,"game":"../etc","name":"x","seats":2}),
+            "bad_request",
+        ),
         (json!({"op":"explode"}), "bad_request"),
-        (json!({"op":"resume","v":2,"code":room["code"],"token":"x","seen":0}), "room_not_found"),
+        (
+            json!({"op":"resume","v":3,"code":room["code"],"token":"x","seen":0}),
+            "room_not_found",
+        ),
     ];
     for (hello, code) in cases {
         let mut phone = Phone::open(at, hello.clone()).await;
         let Message::Close(Some(end)) = phone.next().await else {
             panic!("fechamento esperado: {hello}")
         };
-        assert_eq!((u16::from(end.code), end.reason.as_str()), (1008, code), "{hello}");
+        assert_eq!(
+            (u16::from(end.code), end.reason.as_str()),
+            (1008, code),
+            "{hello}"
+        );
     }
 }
 
@@ -269,26 +288,33 @@ async fn the_list_shows_only_public_tables_with_room() {
     let hidden = hidden.control("room").await["code"].clone();
     let mut open = Phone::open(
         at,
-        json!({"op":"create","v":2,"game":"ludo","name":"Ana","seats":4,"public":true}),
+        json!({"op":"create","v":3,"game":"ludo","name":"Ana","seats":4,"public":true}),
     )
     .await;
     let code = open.control("room").await["code"].clone();
-    let page = get(at, "/api/v2/rooms?game=ludo").await;
+    let page = get(at, "/api/v2/rooms?v=3&game=ludo").await;
     assert!(page.starts_with("HTTP/1.1 200"), "{page}");
     assert!(page.contains(code.as_str().unwrap()));
     assert!(!page.contains(hidden.as_str().unwrap()));
     assert!(!page.contains("token"));
     let mut other = Phone::open(
         at,
-        json!({"op":"create","v":2,"game":"damas","name":"Bia","seats":2,"public":true}),
+        json!({"op":"create","v":3,"game":"damas","name":"Bia","seats":2,"public":true}),
     )
     .await;
     let newer = other.control("room").await["code"].clone();
-    let page = get(at, "/api/v2/rooms").await;
+    let page = get(at, "/api/v2/rooms?v=3").await;
     let place = |code: &serde_json::Value| page.find(code.as_str().unwrap());
-    assert!(place(&newer).is_some() && place(&newer) < place(&code), "{page}");
+    assert!(
+        place(&newer).is_some() && place(&newer) < place(&code),
+        "{page}"
+    );
     assert!(place(&hidden).is_none());
-    assert!(get(at, "/api/v2/rooms?game=%2e%2e").await.contains(r#"{"rooms":[]}"#));
+    assert!(
+        get(at, "/api/v2/rooms?v=3&game=%2e%2e")
+            .await
+            .contains(r#"{"rooms":[]}"#)
+    );
 }
 
 #[tokio::test]
@@ -313,7 +339,9 @@ async fn a_flood_ends_only_the_flooder() {
     let end = timeout(Duration::from_secs(10), async {
         loop {
             match guest.ws.next().await {
-                None | Some(Err(Error::ConnectionClosed | Error::Protocol(_) | Error::Io(_))) => break,
+                None | Some(Err(Error::ConnectionClosed | Error::Protocol(_) | Error::Io(_))) => {
+                    break;
+                }
                 _ => {}
             }
         }
@@ -389,4 +417,29 @@ async fn a_ping_before_the_hello_is_not_a_bad_request() {
         room: Value::Null,
     };
     assert_eq!(phone.control("room").await["seat"], 1);
+}
+
+/// A versão que ainda está nas lojas joga entre si durante a atualização.
+#[tokio::test]
+async fn versions_play_side_by_side_and_never_mix() {
+    let (at, _) = server(Config::default()).await;
+    let open = |v: u32| json!({"op":"quick","v":v,"game":"ludo","name":"Q","seats":4});
+    let mut old = Phone::open(at, open(2)).await;
+    let old_code = old.control("room").await["code"].clone();
+    let mut new = Phone::open(at, open(3)).await;
+    let new_code = new.control("room").await["code"].clone();
+    assert_ne!(old_code, new_code);
+    let mut again = Phone::open(at, open(2)).await;
+    assert_eq!(again.control("room").await["code"], old_code);
+    let has = |page: &str, code: &Value| page.contains(code.as_str().unwrap());
+    let page = get(at, "/api/v2/rooms").await;
+    assert!(has(&page, &old_code) && !has(&page, &new_code));
+    let page = get(at, "/api/v2/rooms?v=3").await;
+    assert!(has(&page, &new_code) && !has(&page, &old_code));
+    let crossed = json!({"op":"join","v":2,"code":new_code,"name":"x"});
+    let mut phone = Phone::open(at, crossed).await;
+    let Message::Close(Some(end)) = phone.next().await else {
+        panic!("fechamento esperado")
+    };
+    assert_eq!(end.reason.as_str(), "version");
 }

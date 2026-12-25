@@ -137,10 +137,7 @@ fn a_repeated_move_is_ignored_and_a_gap_is_refused() {
         Err(Refusal::Desync)
     );
     for bad in [mv(3, 2, b"x"), mv(0, 2, b""), Bytes::from_static(b"\0\x02")] {
-        assert_eq!(
-            room.forward(g[0].pass, bad, now),
-            Err(Refusal::BadRequest)
-        );
+        assert_eq!(room.forward(g[0].pass, bad, now), Err(Refusal::BadRequest));
     }
 }
 
@@ -169,7 +166,8 @@ fn coming_back_replays_exactly_what_was_missed() {
     room.lost(g[1].pass, now);
     assert_eq!(g[0].controls().last().unwrap()["on"], false);
     room.forward(g[0].pass, mv(0, 2, b"2"), now).unwrap();
-    room.forward(g[0].pass, mv(3, 3, b"not yours"), now).unwrap();
+    room.forward(g[0].pass, mv(3, 3, b"not yours"), now)
+        .unwrap();
     room.forward(g[2].pass, mv(2, 1, b"3"), now).unwrap();
 
     let (tx, rx) = channel(4);
@@ -389,9 +387,11 @@ fn a_departure_is_replayed_in_its_place_among_the_moves() {
         .unwrap()
         .to_owned();
     room.lost(g[2].pass, now);
-    room.forward(g[1].pass, mv(0, 1, b"last words"), now).unwrap();
+    room.forward(g[1].pass, mv(0, 1, b"last words"), now)
+        .unwrap();
     room.leave(g[1].pass, now);
-    room.forward(g[0].pass, mv(0, 1, b"for seat 2"), now).unwrap();
+    room.forward(g[0].pass, mv(0, 1, b"for seat 2"), now)
+        .unwrap();
     let (tx, rx) = channel(4);
     let pass = room.resume(&token, 0, 9, tx, now).unwrap();
     let mut back = Guest { pass, rx };

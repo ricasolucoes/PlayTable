@@ -541,8 +541,10 @@ impl Wallet {
         if proof.index != self.state.reports.len() {
             return Err(Error::Stale);
         }
+        // O ritmo já foi conferido no aparelho, na hora da partida. Aqui chegam
+        // juntas as de vários dias, e recusar travaria também as mesas.
         self.begin(proof.result.game.clone());
-        self.finish(proof.result)
+        self.record(proof.result, now(), false)
     }
 
     pub fn finish(&mut self, result: Match) -> Result<()> {
@@ -550,6 +552,10 @@ impl Wallet {
     }
 
     fn finish_at(&mut self, result: Match, at: u64) -> Result<()> {
+        self.record(result, at, true)
+    }
+
+    fn record(&mut self, result: Match, at: u64, paced: bool) -> Result<()> {
         let (game, revision) = self.match_started.take().ok_or(Error::Stale)?;
         if result.game != game
             || revision != self.status().revision
@@ -582,7 +588,7 @@ impl Wallet {
             .filter(|t| t.kind == "game_reward" && t.source == game)
             .take(20)
             .count();
-        if recent == 20 {
+        if paced && recent == 20 {
             return Err(Error::Rate);
         }
         let points = self.state.remainder + result.points;

@@ -60,7 +60,13 @@ async fn measure(at: SocketAddr, tables: usize, seats: usize, seconds: usize, ra
     for batch in 0..tables.div_ceil(25) {
         let mut jobs = vec![];
         for _ in (batch * 25)..((batch + 1) * 25).min(tables) {
-            jobs.push(tokio::spawn(table(at, seats, seconds, rate, report.clone())));
+            jobs.push(tokio::spawn(table(
+                at,
+                seats,
+                seconds,
+                rate,
+                report.clone(),
+            )));
         }
         for job in jobs {
             job.await.unwrap();
@@ -97,9 +103,9 @@ async fn table(
     for i in 0..seats {
         let (mut ws, _) = connect_async(&url).await.unwrap();
         let hello = if i == 0 {
-            json!({"op":"create","v":2,"game":"load","name":"h","seats":seats})
+            json!({"op":"create","v":3,"game":"load","name":"h","seats":seats})
         } else {
-            json!({"op":"join","v":2,"code":code,"name":"g"})
+            json!({"op":"join","v":3,"code":code,"name":"g"})
         };
         ws.send(Message::text(hello.to_string())).await.unwrap();
         while code.is_empty() {
@@ -128,7 +134,9 @@ async fn table(
         }
         drop(got);
         // Começo espalhado: mesas de verdade não jogam todas no mesmo instante.
-        let spread = std::process::id() as u64 ^ at.port() as u64 ^ code.bytes().fold(7, |a, b| a * 31 + b as u64);
+        let spread = std::process::id() as u64
+            ^ at.port() as u64
+            ^ code.bytes().fold(7, |a, b| a * 31 + b as u64);
         tokio::time::sleep(Duration::from_millis(spread % 1000)).await;
         let mut clock = tokio::time::interval(Duration::from_millis(1000 / rate as u64));
         let mut worst = vec![];

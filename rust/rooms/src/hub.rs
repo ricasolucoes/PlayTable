@@ -5,7 +5,7 @@
 //! no caminho de uma jogada.
 use crate::{
     room::{Pass, Room, Tx},
-    wire::{Hello, MAX_SEATS, PROTOCOL, Refusal, clean_name, valid_game},
+    wire::{Hello, MAX_SEATS, OLDEST_PROTOCOL, PROTOCOL, Refusal, clean_name, valid_game},
 };
 use bytes::Bytes;
 use rand::seq::IndexedRandom;
@@ -37,7 +37,7 @@ struct Directory {
 
 pub struct Hub {
     directory: Mutex<Directory>,
-    lists: Mutex<HashMap<String, (Instant, Bytes)>>,
+    lists: Mutex<HashMap<(u32, String), (Instant, Bytes)>>,
     max_rooms: usize,
     links: AtomicU64,
     pub moves: AtomicU64,
@@ -68,7 +68,8 @@ impl Hub {
     }
 
     pub fn enter(&self, hello: Hello, tx: Tx, now: Instant) -> Result<Session, Refusal> {
-        if hello.version() != PROTOCOL {
+        let version = hello.version();
+        if !(OLDEST_PROTOCOL..=PROTOCOL).contains(&version) {
             return Err(Refusal::Version);
         }
         let link = self.links.fetch_add(1, Relaxed);
@@ -84,6 +85,7 @@ impl Hub {
                 check(&game, seats, min)?;
                 self.create(link, clean_name(&name), tx, now, |code| {
                     let mut room = Room::new(code, game, seats, min, now);
+                    room.version = version;
                     room.public = public;
                     room
                 })
@@ -97,35 +99,40 @@ impl Hub {
             } => {
                 check(&game, seats, min)?;
                 let name = clean_name(&name);
-                if let Some(session) = self.seat_in_open(&game, seats, &name, link, &tx, now) {
+                if let Some(session) =
+                    self.seat_in_open(&game, version, seats, &name, link, &tx, now)
+                {
                     return Ok(session);
                 }
                 self.create(link, name, tx, now, |code| {
-                    Room::new(code, game, seats, min, now).quick()
+                    let mut room = Room::new(code, game, seats, min, now).quick();
+                    room.version = version;
+                    room
                 })
             }
             Hello::Join { code, name, .. } => {
-                let room = self.find(&code)?;
+                let room = self.find(&code, version)?;
                 let pass = lock(&room).join(clean_name(&name), link, tx, now)?;
                 Ok(Session { room, pass })
             }
             Hello::Resume {
                 code, token, seen, ..
             } => {
-                let room = self.find(&code)?;
+                let room = self.find(&code, version)?;
                 let pass = lock(&room).resume(&token, seen, link, tx, now)?;
                 Ok(Session { room, pass })
             }
         }
     }
 
-    fn find(&self, code: &str) -> Result<Shared, Refusal> {
+    fn find(&self, code: &str, version: u32) -> Result<Shared, Refusal> {
         let code = code.trim().to_ascii_uppercase();
-        lock(&self.directory)
-            .rooms
-            .get(&code)
-            .cloned()
-            .ok_or(Refusal::NotFound)
+        let room = lock(&self.directory).rooms.get(&code).cloned();
+        let room = room.ok_or(Refusal::NotFound)?;
+        if lock(&room).version != version {
+            return Err(Refusal::Version);
+        }
+        Ok(room)
     }
 
     fn create(
@@ -165,9 +172,11 @@ impl Hub {
     }
 
     /// Partida rápida: a sala pública mais antiga do jogo com o mesmo tamanho.
+    #[allow(clippy::too_many_arguments)]
     fn seat_in_open(
         &self,
         game: &str,
+        version: u32,
         seats: usize,
         name: &str,
         link: u64,
@@ -187,7 +196,10 @@ impl Hub {
             }
             let mut table = lock(room);
             // Uma sala só com gente desconectada não é companhia para ninguém.
-            if table.joinable() && table.cap() == seats && table.online() > 0
+            if table.joinable()
+                && table.version == version
+                && table.cap() == seats
+                && table.online() > 0
                 && let Ok(pass) = table.join(name.to_owned(), link, tx.clone(), now)
             {
                 found = Some(Session {
@@ -206,11 +218,15 @@ impl Hub {
     /// Salas públicas com vaga, as mais novas primeiro. Sem jogo, vêm as de
     /// todos. A resposta pronta vale por um segundo, então
     /// mil telas atualizando custam uma varredura.
-    pub fn list(&self, game: &str, now: Instant) -> Bytes {
+    pub fn list(&self, game: &str, version: u32, now: Instant) -> Bytes {
         if !(game.is_empty() || valid_game(game)) {
             return Bytes::from_static(br#"{"rooms":[]}"#);
         }
-        if let Some((at, body)) = lock(&self.lists).get(game)
+        if !(OLDEST_PROTOCOL..=PROTOCOL).contains(&version) {
+            return Bytes::from_static(br#"{"rooms":[]}"#);
+        }
+        let key = (version, game.to_owned());
+        if let Some((at, body)) = lock(&self.lists).get(&key)
             && now.saturating_duration_since(*at) < LIST_AGE
         {
             return body.clone();
@@ -227,7 +243,8 @@ impl Hub {
             .iter()
             .filter_map(|r| {
                 let room = lock(r);
-                (room.joinable() && room.online() > 0).then(|| (room.opened, room.summary()))
+                (room.version == version && room.joinable() && room.online() > 0)
+                    .then(|| (room.opened, room.summary()))
             })
             .collect();
         list.sort_by_key(|(opened, _)| std::cmp::Reverse(*opened));
@@ -238,7 +255,7 @@ impl Hub {
         if lists.len() >= 256 {
             lists.retain(|_, (at, _)| now.saturating_duration_since(*at) < LIST_AGE);
         }
-        lists.insert(game.to_owned(), (now, body.clone()));
+        lists.insert(key, (now, body.clone()));
         body
     }
 

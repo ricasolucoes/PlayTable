@@ -202,10 +202,20 @@ async fn health(State(app): State<Arc<App>>) -> Response {
 struct Wanted {
     #[serde(default)]
     game: String,
+    /// Aplicativo que não diz a versão é da 2, a primeira com esta lista.
+    #[serde(default = "first_listed")]
+    v: u32,
+}
+
+fn first_listed() -> u32 {
+    2
 }
 
 async fn list(State(app): State<Arc<App>>, Query(wanted): Query<Wanted>) -> Response {
-    json(app.hub.list(&wanted.game, Instant::now()), "no-store")
+    json(
+        app.hub.list(&wanted.game, wanted.v, Instant::now()),
+        "no-store",
+    )
 }
 
 async fn friends_call(

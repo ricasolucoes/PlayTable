@@ -17,21 +17,21 @@ O que isso não protege: um aplicativo modificado pode ler as mãos dos outros, 
 
 | Chamada | Para quê |
 |---|---|
-| `GET /api/v2/rooms` | salas públicas com vaga de todos os jogos, as mais novas primeiro, até 200; `?game=<id>` traz só as de um, `{"rooms":[{"code","game","host","players","cap"}]}` |
+| `GET /api/v2/rooms?v=3` | salas públicas com vaga de todos os jogos, as mais novas primeiro, até 200; `&game=<id>` traz só as de um. Sem `v`, as da versão 2. `{"rooms":[{"code","game","host","players","cap"}]}` |
 | `GET /api/v2/rooms/play` (WebSocket) | abrir, encontrar, jogar e voltar |
 | `GET /health` | contagens, só para a máquina do servidor |
 
-O v1 (`/api/v1/rooms`, dois aparelhos) continua atendendo os aplicativos antigos. As duas versões não se misturam: `RoomWire.PROTOCOL` separa.
+O servidor atende a versão atual e a anterior (`PROTOCOL` e `OLDEST_PROTOCOL` em `wire.rs`). Cada sala só recebe aparelhos da mesma versão, na entrada, na partida rápida e na lista. Assim uma atualização das lojas não tira ninguém do ar.
 
 ## Conversa
 
 A primeira mensagem é texto, em até 10 s:
 
 ```json
-{"op":"create","v":2,"game":"ludo","name":"Ana","seats":4,"min":2,"public":false}
-{"op":"quick","v":2,"game":"ludo","name":"Ana","seats":4,"min":2}
-{"op":"join","v":2,"code":"K7PQM","name":"Bia"}
-{"op":"resume","v":2,"code":"K7PQM","token":"…","seen":41}
+{"op":"create","v":3,"game":"ludo","name":"Ana","seats":4,"min":2,"public":false}
+{"op":"quick","v":3,"game":"ludo","name":"Ana","seats":4,"min":2}
+{"op":"join","v":3,"code":"K7PQM","name":"Bia"}
+{"op":"resume","v":3,"code":"K7PQM","token":"…","seen":41}
 ```
 
 A sala responde com a visão de quem entrou e a repete a cada mudança antes do começo:
@@ -76,8 +76,9 @@ Quadro de até 16 KiB. Por conexão, 30 mensagens por segundo com folga de 120. 
 5. Mais de duas cadeiras: `SeatTable` diz quem produz a jogada de cada uma e `MatchSync` confere quem mandou. A máquina é calculada só no anfitrião. Em `_on_net_player_left(seat)`, chame `table.seat_left(seat - 1)` e, se a vez era dessa cadeira, faça a máquina jogar.
 6. Se a jogada anima antes de a mesa aceitar a próxima, sobrescreva `net_busy()` para devolver `true` nesse tempo. As jogadas que chegarem esperam na fila.
 7. Várias pessoas agindo ao mesmo tempo: `NetworkManager.send_ordered()`, e só aplique quando a ação voltar.
-8. Em rede não há desfazer, dica, troca de modo nem ajuste de dificuldade no meio da partida. O resultado usa `{"mode": "online"}`.
-9. Escreva `tests/net/<jogo>.gd` e rode `python3 tests/run_rooms_network.py <jogo>`, também com `--cut 2` e, se a máquina assume cadeiras, `--people 3 --quit 2`.
+8. Diga em `net_waiting_me()` quando a mesa espera a pessoa daqui: quem passa 3 minutos parado sai. Em mesa de duas pessoas use `net_side()`, que alterna quem abre, e não o lugar.
+9. Em rede não há desfazer, dica, troca de modo nem ajuste de dificuldade no meio da partida. O resultado usa `{"mode": "online"}`.
+10. Escreva `tests/net/<jogo>.gd` e rode `python3 tests/run_rooms_network.py <jogo>`, também com `--cut 2` e, se a máquina assume cadeiras, `--people 3 --quit 2`.
 
 O exemplo de duas pessoas é `games/damas/CheckersGame.gd`.
 

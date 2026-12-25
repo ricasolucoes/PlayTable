@@ -386,3 +386,24 @@ fn online_cache_is_bound_to_the_installation_and_rejects_modified_bytes() {
     fs::write(cache, bytes).unwrap();
     assert!(Wallet::open(&source.0).is_err());
 }
+
+/// Dias de partidas sem abrir o cassino chegam ao servidor de uma vez.
+#[test]
+fn a_backlog_of_one_game_is_imported_without_the_pace_limit() {
+    let device = Profile::new();
+    let mut local = device.open();
+    for day in 0..30 {
+        local.begin("memoria".into());
+        local.finish_at(done(), 1_000 + day * 3_600).unwrap();
+    }
+    let server = Profile::new();
+    let mut remote = server.open();
+    let key = "ab".repeat(32);
+    for index in 0..30 {
+        remote
+            .import_report(local.report(index, &key).unwrap(), &key)
+            .unwrap();
+    }
+    assert_eq!(remote.status().matches, 30);
+    assert_eq!(remote.status().earned, local.status().earned);
+}

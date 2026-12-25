@@ -16,6 +16,10 @@ use std::{
 };
 use tables::{Casino, Command};
 
+/// Tentativas seguidas, uma por segundo, antes de reabrir o serviço. Com menos,
+/// o systemd atingiria o limite de reinícios por minuto e desistiria.
+const GIVE_UP: u32 = 15;
+
 type Shared = Arc<Mutex<Service>>;
 struct Service {
     casino: Casino,
@@ -210,10 +214,21 @@ async fn main() -> io::Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let ticker = service.clone();
     std::thread::spawn(move || {
+        let mut failures = 0;
         loop {
-            if ticker.lock().unwrap().advance().is_err() {
-                eprintln!(r#"{{"event":"settlement_unavailable"}}"#);
-                std::thread::sleep(Duration::from_secs(1));
+            // Uma gravação que falhou só se resolve relendo os diários. Encerrar
+            // deixa o systemd reabrir o serviço, que retoma do que foi gravado.
+            match ticker.lock().map(|mut service| service.advance().is_ok()) {
+                Ok(true) => failures = 0,
+                Ok(false) => {
+                    failures += 1;
+                    eprintln!(r#"{{"event":"settlement_unavailable"}}"#);
+                    if failures >= GIVE_UP {
+                        std::process::exit(1);
+                    }
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                Err(_) => std::process::exit(1),
             }
             std::thread::sleep(Duration::from_millis(50));
         }

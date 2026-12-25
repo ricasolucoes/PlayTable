@@ -1,7 +1,7 @@
 //! Uma sala: quem está nela, em que ordem as jogadas saíram e o que cada
 //! aparelho ainda não recebeu. Não conhece rede nem relógio: o instante chega
 //! por parâmetro, e a saída é um canal por aparelho.
-use crate::wire::{EVERYONE, HEADER, MAX_SEATS, Refusal, header, stamp, text};
+use crate::wire::{EVERYONE, HEADER, MAX_SEATS, PROTOCOL, Refusal, header, stamp, text};
 use axum::extract::ws::Message;
 use bytes::Bytes;
 use serde_json::{Value, json};
@@ -57,6 +57,8 @@ pub struct Room {
     pub code: String,
     pub game: String,
     pub public: bool,
+    /// Versão do aplicativo de quem abriu. Regras diferentes não se misturam.
+    pub version: u32,
     pub opened: Instant,
     cap: usize,
     min: usize,
@@ -88,6 +90,7 @@ impl Room {
             code,
             game,
             public: false,
+            version: PROTOCOL,
             opened: now,
             cap,
             min: min.clamp(2, cap),
@@ -152,13 +155,7 @@ impl Room {
 
     // ----------------------------------------------------------- entradas
 
-    pub fn join(
-        &mut self,
-        name: String,
-        link: u64,
-        tx: Tx,
-        now: Instant,
-    ) -> Result<Pass, Refusal> {
+    pub fn join(&mut self, name: String, link: u64, tx: Tx, now: Instant) -> Result<Pass, Refusal> {
         if self.closed {
             return Err(Refusal::NotFound);
         }

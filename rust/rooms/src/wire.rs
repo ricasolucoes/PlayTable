@@ -25,7 +25,10 @@ use axum::extract::ws::{Message, Utf8Bytes};
 use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 2;
+/// A versão atual do contrato e das regras. Durante uma atualização das lojas o
+/// servidor atende também a anterior, e cada sala só recebe quem tem a dela.
+pub const PROTOCOL: u32 = 3;
+pub const OLDEST_PROTOCOL: u32 = 2;
 pub const MAX_SEATS: usize = 8;
 pub const HEADER: usize = 5;
 pub const EVERYONE: u8 = 255;
