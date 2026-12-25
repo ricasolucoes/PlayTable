@@ -18,6 +18,7 @@ func _ready() -> void:
 	holdem.started.connect(_start_holdem)
 	holdem.changed.connect(_sync_holdem)
 	holdem.completed.connect(_finish_holdem)
+	holdem.controls_resized.connect(_fit_controls)
 	add_child(holdem)
 	move_child(holdem, top_bar.get_index())
 	get_viewport().size_changed.connect(_schedule_refit)
@@ -59,6 +60,12 @@ func _on_net_peer_left() -> void:
 func _apply_fit() -> void:
 	_recompute_mobile_hud_metrics()
 	holdem.arrange(mobile_hud_metrics)
+
+
+## O painel de valor pede mais altura, e a mesa encolhe para não ficar coberta.
+func _fit_controls() -> void:
+	$Controls.custom_minimum_size.y = holdem.controls_height()
+	_apply_fit()
 
 
 func _start_holdem() -> void:

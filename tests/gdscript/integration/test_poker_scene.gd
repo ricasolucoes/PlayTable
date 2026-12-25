@@ -92,9 +92,10 @@ func test_holdem_deals_in_order_and_ai_completes_one_hand() -> void:
 	assert_true(table._can_act())
 	assert_eq(table.felt.visible_hands, [2, 2, 2, 2, 2])
 	await _tap_button(table.raise_bet)
-	assert_eq(int(table.slider.value), 4)
+	# Antes do flop o painel abre em 3× a aposta, e + anda um big blind.
+	assert_eq(int(table.slider.value), 6)
 	await _tap_button(table.plus)
-	assert_eq(int(table.slider.value), 5)
+	assert_eq(int(table.slider.value), 8)
 	assert_true(game.voltar_do_aparelho())
 	await wait_process_frames(3)
 	assert_false(table.raise_row.visible)
@@ -135,6 +136,9 @@ func test_holdem_raise_all_in_and_fold_controls_are_exclusive() -> void:
 	await _tap_button(table.raise_bet)
 	await _tap_button(table.all_in)
 	assert_eq(int(table.slider.value), 100)
+	assert_true(table.confirm.visible)
+	# O toque que abre o painel não pode confirmar se vier duplicado.
+	await wait_seconds(0.35)
 	await _tap_button(table.confirm)
 	assert_eq(table.game.seats[0].stack, 0)
 	assert_eq(table.game.pot(), 103)
@@ -143,6 +147,98 @@ func test_holdem_raise_all_in_and_fold_controls_are_exclusive() -> void:
 	table._play("fold")
 	assert_false(table.game.seats[0].folded)
 	assert_eq(WalletService.revision(), 0)
+
+
+## Uma vez da pessoa com o pote e a aposta pedidos, sem depender das cartas.
+func _my_turn(pot: int, price: int, stack: int) -> void:
+	var table = game.holdem
+	table.deal.pressed.emit()
+	table.felt._process(6)
+	var rules = table.game
+	rules.board.assign(rules.deck.draw_many(3))
+	rules.street = 1
+	rules.price = price
+	rules.last_raise = maxi(2, price)
+	rules.actor = 0
+	for seat in rules.seats:
+		seat.paid = 0
+		seat.bet = 0
+		seat.acted_at = -1
+	rules.seats[1].paid = pot
+	rules.seats[0].stack = stack
+	table._sync()
+	await wait_process_frames(3)
+
+
+func test_bet_shortcuts_follow_the_pot_and_open_at_half() -> void:
+	var table = game.holdem
+	await _my_turn(27, 0, 92)
+	await _tap_button(table.raise_bet)
+	assert_eq(table._amounts, [9, 14, 27] as Array[int])
+	assert_eq(int(table.slider.value), 14)
+	await _tap_button(table.presets[2])
+	assert_eq(int(table.slider.value), 27)
+	assert_string_contains(table.confirm.text, "27")
+	assert_string_contains(table.felt.message, "92 → 65")
+	await wait_seconds(0.35)
+	await _tap_button(table.confirm)
+	assert_eq(table.game.seats[0].bet, 27)
+	assert_eq(table.game.seats[0].stack, 65)
+
+
+func test_raise_shortcuts_count_the_call_and_hide_illegal_amounts() -> void:
+	var table = game.holdem
+	await _my_turn(24, 12, 40)
+	await _tap_button(table.raise_bet)
+	# Mínimo 24, máximo 40: o pote pediria 48 e some.
+	assert_eq(table._amounts, [24, 30, -1] as Array[int])
+	assert_false(table.presets[2].visible)
+	table._cancel_amount()
+	# Pilha menor que o mínimo anterior: o limite tem de acompanhar.
+	table.game.seats[0].stack = 15
+	table._choose_amount()
+	assert_eq(int(table.slider.max_value), 15)
+	assert_eq(int(table.slider.value), 15)
+
+
+func test_double_tap_on_bet_does_not_confirm() -> void:
+	var table = game.holdem
+	await _my_turn(27, 0, 92)
+	await _tap_button(table.raise_bet)
+	await _tap_button(table.confirm)
+	assert_true(table._raising)
+	assert_eq(table.game.seats[0].bet, 0)
+
+
+func test_fold_and_check_work_with_the_amount_panel_open() -> void:
+	var table = game.holdem
+	await _my_turn(27, 0, 92)
+	var place: Vector2 = table.call_bet.global_position
+	await _tap_button(table.raise_bet)
+	assert_almost_eq(table.call_bet.global_position, place, Vector2.ONE)
+	assert_lte(table.felt.get_global_rect().end.y, table.raise_row.global_position.y)
+	await _tap_button(table.call_bet)
+	assert_eq(table.game.seats[0].stack, 92)
+	assert_ne(table.game.actor, 0)
+	assert_false(table.raise_row.visible)
+
+
+func test_slider_snaps_and_holding_plus_repeats_without_extra_step() -> void:
+	var table = game.holdem
+	await _my_turn(27, 0, 92)
+	await _tap_button(table.raise_bet)
+	table._dragging = true
+	table.slider.value = 26
+	assert_eq(int(table.slider.value), 27)
+	table._dragging = false
+	table.plus.button_down.emit()
+	table._repeat_step(0.45)
+	assert_eq(int(table.slider.value), 29)
+	table.plus.button_up.emit()
+	table._step(1)
+	assert_eq(int(table.slider.value), 29)
+	table._step(1)
+	assert_eq(int(table.slider.value), 31)
 
 
 func test_rules_pause_dealing_and_fold_keeps_the_bots_playing() -> void:
