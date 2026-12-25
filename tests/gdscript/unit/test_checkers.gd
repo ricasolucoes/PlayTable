@@ -198,15 +198,15 @@ func test_variantes_formatadas_devolvem_captured_singular() -> void:
 
 
 func test_fim_de_jogo_quando_um_lado_fica_sem_pecas() -> void:
-	assert_eq(RulesScript.check_game_over(RulesScript.create_initial_board()), 0, "abertura segue")
+	assert_eq(RulesScript.check_game_over(RulesScript.create_initial_board(), 1), 0, "abertura segue")
 
 	var so_brancas := _vazio()
 	so_brancas.set_cell(4, 4, BRANCA)
-	assert_eq(RulesScript.check_game_over(so_brancas), 1, "brancas vencem")
+	assert_eq(RulesScript.check_game_over(so_brancas, -1), 1, "brancas vencem")
 
 	var so_pretas := _vazio()
 	so_pretas.set_cell(4, 4, PRETA)
-	assert_eq(RulesScript.check_game_over(so_pretas), -1, "pretas vencem")
+	assert_eq(RulesScript.check_game_over(so_pretas, 1), -1, "pretas vencem")
 
 
 func test_fim_de_jogo_quando_um_lado_fica_sem_jogada() -> void:
@@ -214,7 +214,23 @@ func test_fim_de_jogo_quando_um_lado_fica_sem_jogada() -> void:
 	var g := _vazio()
 	g.set_cell(0, 0, BRANCA)
 	g.set_cell(5, 5, PRETA)
-	assert_eq(RulesScript.check_game_over(g), -1, "brancas travadas perdem")
+	assert_eq(RulesScript.check_game_over(g, 1), -1, "brancas travadas perdem")
+	assert_eq(RulesScript.check_game_over(g, -1), 0, "na vez das pretas a partida segue")
+
+
+func test_vinte_lances_de_dama_sem_captura_empatam() -> void:
+	NetworkManager._test_activate("damas", 1)
+	var jogo = add_child_autofree(load("res://games/damas/CheckersGame.tscn").instantiate())
+	var g := _vazio()
+	g.set_cell(7, 0, 2)
+	g.set_cell(0, 7, -2)
+	jogo.grid_data = g
+	jogo._sync_pieces_3d()
+	jogo._sem_progresso = RulesScript.DRAW_LIMIT - 1
+	jogo._execute_player_move(Vector2i(7, 0), {"to": Vector2i(6, 1), "captured": Vector2i(-1, -1)})
+	assert_true(jogo.game_over)
+	assert_eq(jogo._ultimo_resultado.slice(1, 3), [false, true], "empate")
+	NetworkManager.leave()
 
 
 func test_ia_escolhe_jogada_valida() -> void:
@@ -237,7 +253,7 @@ func test_partida_completa_termina() -> void:
 		var g: Grid2D = RulesScript.create_initial_board()
 		var lado := 1
 		var jogadas := 0
-		while RulesScript.check_game_over(g) == 0 and jogadas < 400:
+		while RulesScript.check_game_over(g, lado) == 0 and jogadas < 400:
 			var moves: Array[Dictionary] = RulesScript.get_all_valid_moves(g, lado)
 			assert_false(moves.is_empty(), "check_game_over prometeu jogada para o lado %d" % lado)
 			moves.shuffle()
@@ -246,7 +262,7 @@ func test_partida_completa_termina() -> void:
 			lado = -lado
 		assert_true(jogadas > 0, "a partida andou")
 		assert_true(jogadas < 400, "a partida terminou sem estourar o limite")
-		assert_ne(RulesScript.check_game_over(g), 0, "houve um vencedor")
+		assert_ne(RulesScript.check_game_over(g, lado), 0, "houve um vencedor")
 
 
 ## `CheckersAI._expandir` nao chama `CheckersRules.get_piece_captures`: repete a
@@ -378,7 +394,7 @@ func test_a_cena_reproduz_a_jogada_que_a_busca_calculou() -> void:
 		var g: Grid2D = RulesScript.create_initial_board()
 		var lado := -1
 		for _jogada in range(40):
-			if RulesScript.check_game_over(g) != 0:
+			if RulesScript.check_game_over(g, lado) != 0:
 				break
 			var turno: Dictionary = AIScript.choose_turn(g, lado, 3)
 			if turno.is_empty():
@@ -414,7 +430,7 @@ func test_o_degrau_alto_ganha_do_degrau_baixo() -> void:
 		var lado := -1
 		var fim := 0
 		for _jogada in range(220):
-			fim = RulesScript.check_game_over(g)
+			fim = RulesScript.check_game_over(g, lado)
 			if fim != 0:
 				break
 			var turno: Dictionary = AIScript.choose_turn(g, lado, 5 if lado == forte else 1)

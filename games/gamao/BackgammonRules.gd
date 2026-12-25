@@ -341,6 +341,50 @@ static func get_all_legal_single_moves(state: Dictionary, player: int, available
 	return moves
 
 
+## Os lances que a regra permite agora: quem pode usar todos os dados é obrigado
+## a usar, e quando só um dos dois cabe tem de ser o maior.
+static func get_turn_moves(state: Dictionary, player: int, available_dice: Array) -> Array[Dictionary]:
+	var moves := get_all_legal_single_moves(state, player, available_dice)
+	if available_dice.size() < 2 or moves.is_empty():
+		return moves
+	var memo := {}
+	var most := _most_dice(state, player, available_dice, memo)
+	var allowed: Array[Dictionary] = []
+	var largest := 0
+	for move in moves:
+		if 1 + _after(state, player, available_dice, move, memo) == most:
+			allowed.append(move)
+			largest = maxi(largest, move["die"])
+	if most == 1:
+		allowed = allowed.filter(func(move: Dictionary) -> bool: return move["die"] == largest)
+	return allowed
+
+
+static func _after(state: Dictionary, player: int, dice: Array, move: Dictionary, memo: Dictionary) -> int:
+	var next := clone_state(state)
+	apply_move_inplace(next, player, move["from"], move["die"])
+	var rest := dice.duplicate()
+	rest.erase(move["die"])
+	# A última peça recolhida encerra a partida: não sobra dado a dever.
+	return rest.size() if is_game_over(next) else _most_dice(next, player, rest, memo)
+
+
+## Quantos dos dados dá para usar a partir daqui. Para assim que couberem todos.
+static func _most_dice(state: Dictionary, player: int, dice: Array, memo: Dictionary) -> int:
+	if dice.is_empty():
+		return 0
+	var key := [state["board"], state["bar_white"], state["bar_black"], dice].hash()
+	if memo.has(key):
+		return memo[key]
+	var best := 0
+	for move in get_all_legal_single_moves(state, player, dice):
+		best = maxi(best, 1 + _after(state, player, dice, move, memo))
+		if best == dice.size():
+			break
+	memo[key] = best
+	return best
+
+
 ## Retorna os destinos válidos para uma peça selecionada em 'from_pos'.
 ## Retorna lista de Dictionaries com {"die": int, "to": int, "is_hit": bool, "is_bear_off": bool}
 static func get_valid_moves_for_position(state: Dictionary, player: int, from_pos: int, available_dice: Array) -> Array[Dictionary]:
@@ -582,6 +626,9 @@ static func _melhor_turno(state: Dictionary, player: int, available_dice: Array,
 	for seq in sequences:
 		if seq.size() == max_len:
 			max_sequences.append(seq)
+	if max_len == 1:
+		var largest: int = max_sequences.map(func(seq: Array) -> int: return seq[0]["die"]).max()
+		max_sequences.assign(max_sequences.filter(func(seq: Array) -> bool: return seq[0]["die"] == largest))
 
 	if max_sequences.is_empty():
 		return []

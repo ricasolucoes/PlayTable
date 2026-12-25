@@ -615,3 +615,7 @@ func _update_mode_button() -> void:
 				var prev := tr(solo if _em_disputa() else key)
 				if label.text.ends_with(prev):
 					label.text = label.text.trim_suffix(prev) + tr(key if _em_disputa() else solo)
+
+
+func net_waiting_me() -> bool:
+	return _minha_vez()

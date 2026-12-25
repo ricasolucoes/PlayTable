@@ -80,9 +80,9 @@ class Sheet extends Control:
 
 func rules() -> String:
 	return local_text(
-		"Cada pessoa começa com as faces de 1 a 6 e só pode usar cada uma uma vez. A soma dos dados mostra quantos pontos a rodada vale. Os rivais escolhem em segredo antes de você. As três escolhas aparecem juntas. Faces repetidas se anulam e a maior das restantes pontua. Se as três forem iguais, ninguém pontua. Vence a maior soma em seis rodadas.",
-		"Each player has faces 1 to 6 to use once each. The sum of the dice determines the round's points. Rivals choose in secret before you act. All faces are revealed together. Repeated faces cancel out and the highest remaining face wins the points. If all match, no one scores. Highest total after six rounds wins.",
-		"Cada persona puede usar cada cara del 1 al 6 una vez. La suma de los dados indica los puntos de la ronda. Tus rivales eligen en secreto antes que tú. Se revelan las tres caras a la vez. Las repetidas se anulan y la mayor de las restantes suma los puntos. Si todas son iguales, no puntúa nadie. Gana el total más alto tras seis rondas."
+		"Cada pessoa começa com as faces de 1 a 6 e só pode usar cada uma uma vez. A soma dos dados mostra quantos pontos a rodada vale. Todos escolhem em segredo. As três escolhas aparecem juntas. Faces repetidas se anulam e a maior das restantes pontua. Se as três forem iguais, ninguém pontua. Vence a maior soma em seis rodadas.",
+		"Each player has faces 1 to 6 to use once each. The sum of the dice determines the round's points. Everyone chooses in secret. All faces are revealed together. Repeated faces cancel out and the highest remaining face wins the points. If all match, no one scores. Highest total after six rounds wins.",
+		"Cada persona puede usar cada cara del 1 al 6 una vez. La suma de los dados indica los puntos de la ronda. Todos eligen en secreto. Se revelan las tres caras a la vez. Las repetidas se anulan y la mayor de las restantes suma los puntos. Si todas son iguales, no puntúa nadie. Gana el total más alto tras seis rondas."
 	)
 
 

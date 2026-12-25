@@ -104,19 +104,24 @@ static func apply_move(grid: Grid2D, from_pos: Vector2i, to_pos: Vector2i, captu
 	}
 	return execute_move(grid, move)
 
-static func check_game_over(grid: Grid2D) -> int:
-	var p1_moves := get_all_valid_moves(grid, 1)
-	var p2_moves := get_all_valid_moves(grid, -1)
+## Meios-lances seguidos só de damas, sem captura, que encerram em empate:
+## vinte de cada lado.
+const DRAW_LIMIT := 40
+
+
+## Quem venceu, com a vez de `side`: 1, -1 ou 0 se a partida segue. Só perde por
+## falta de jogada quem tem de jogar agora.
+static func check_game_over(grid: Grid2D, side: int) -> int:
 	var p1_pieces: int = 0
 	var p2_pieces: int = 0
 	for cell in grid.cells:
 		if cell > 0: p1_pieces += 1
 		elif cell < 0: p2_pieces += 1
-	if p1_pieces == 0 or p1_moves.is_empty():
+	if p1_pieces == 0:
 		return -1
-	if p2_pieces == 0 or p2_moves.is_empty():
+	if p2_pieces == 0:
 		return 1
-	return 0
+	return -side if get_all_valid_moves(grid, side).is_empty() else 0
 
 static func get_piece_moves(grid: Grid2D, r: int, c: int) -> Array[Dictionary]:
 	var moves := get_piece_captures(grid, r, c)

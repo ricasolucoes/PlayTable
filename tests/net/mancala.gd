@@ -6,7 +6,7 @@ func my_turn() -> bool:
 
 
 func play() -> void:
-	var first: int = 7 * (net.local_seat - 1)
+	var first: int = 7 * table._meu_lado
 	var options := range(first, first + 6).filter(func(pit: int) -> bool: return table.pits[pit] > 0)
 	table.picker.target_tapped.emit(pick(options))
 

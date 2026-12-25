@@ -127,7 +127,7 @@ func _start_new_game() -> void:
 ## da vez na mesa compartilhada, e sempre as pretas contra a maquina.
 func _meu() -> int:
 	if em_rede:
-		return NetworkManager.local_seat
+		return NetworkManager.local_side()
 	return 1 if vs_ai else _lado_local
 
 
@@ -660,3 +660,7 @@ func _settle_left() -> float:
 func _kill_tween(tween: Tween) -> void:
 	if tween != null and tween.is_valid():
 		tween.kill()
+
+
+func net_waiting_me() -> bool:
+	return is_player_turn

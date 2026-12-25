@@ -17,6 +17,11 @@ extends CanvasLayer
 signal primary_pressed
 signal menu_pressed
 signal dismissed
+## A pessoa tocou fora do cartão para olhar a mesa.
+signal put_away
+
+## A cena não tem outro botão de recomeçar: o toque fora não fecha o cartão.
+var sticky := false
 
 ## Quanto a comemoracao da mesa fica sozinha antes de o cartao entrar.
 const ATRASO := 0.9
@@ -252,7 +257,10 @@ func _on_veu_input(evento: InputEvent) -> void:
 	var clique := evento is InputEventMouseButton and (evento as InputEventMouseButton).pressed
 	if toque or clique:
 		_veu.accept_event()
+		if sticky:
+			return
 		dismiss()
+		put_away.emit()
 
 
 # -------------------------------------------------------------- para a suite

@@ -1381,3 +1381,7 @@ func _cor_por_extenso(cor: int) -> String:
 
 func _nome_da_cor(cor: int) -> String:
 	return "%s (%s)" % [table.display_name(cor, self), _cor_por_extenso(cor)]
+
+
+func net_waiting_me() -> bool:
+	return _vez_humana() and _espera != Espera.NADA

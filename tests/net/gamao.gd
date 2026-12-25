@@ -19,7 +19,7 @@ func play() -> void:
 
 
 func _choose() -> Dictionary:
-	var moves: Array[Dictionary] = BackgammonRules.get_all_legal_single_moves(
+	var moves: Array[Dictionary] = BackgammonRules.get_turn_moves(
 		table.game_state, table.current_player, table.available_moves)
 	if rng.randf() < 0.25:
 		return pick(moves)

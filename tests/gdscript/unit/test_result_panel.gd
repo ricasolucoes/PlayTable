@@ -210,3 +210,20 @@ func test_o_cartao_sai_do_centro_da_mesa_nas_duas_orientacoes() -> void:
 		assert_false(cartao.has_point(centro), "deixa o centro livre em %s" % tela)
 		if tela.x > tela.y:
 			assert_gt(cartao.position.x, tela.x * 0.65, "encosta à direita em %s" % tela)
+
+
+func test_dispensar_o_cartao_deixa_o_botao_de_jogar_de_novo() -> void:
+	var toque := InputEventMouseButton.new()
+	toque.pressed = true
+	var jogo = add_child_autofree(load("res://games/domino/DominoGame.tscn").instantiate())
+	await wait_process_frames(2)
+	jogo.game_over = true
+	jogo.btn_restart.hide()
+	jogo.result_panel.present_now(true, false, 0, 0, "fim")
+	jogo.result_panel._on_veu_input(toque)
+	assert_false(jogo.result_panel.is_showing())
+	assert_true(jogo.btn_restart.visible)
+	jogo.result_panel.sticky = true
+	jogo.result_panel.present_now(true, false, 0, 0, "fim")
+	jogo.result_panel._on_veu_input(toque)
+	assert_true(jogo.result_panel.is_showing(), "sem outro botao o cartao fica")

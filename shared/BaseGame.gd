@@ -144,8 +144,15 @@ func _montar_resultado() -> void:
 	result_panel.name = "ResultPanel"
 	result_panel.primary_pressed.connect(_on_result_primary)
 	result_panel.menu_pressed.connect(go_back_to_menu)
+	result_panel.put_away.connect(_on_result_put_away)
 	add_child(result_panel)
 	result_panel.visibility_changed.connect(_sync_restart_visibility)
+
+
+## Quem dispensa o cartão para ver a mesa continua podendo jogar de novo.
+func _on_result_put_away() -> void:
+	if game_over and is_instance_valid(btn_restart):
+		btn_restart.show()
 
 
 func _sync_restart_visibility() -> void:
@@ -211,6 +218,12 @@ func net_seat() -> int:
 	return NetworkManager.local_seat if net_active() else 0
 
 
+## O lado deste aparelho numa mesa de duas pessoas: o 1 abre, e alterna a cada
+## rodada. Zero fora da rede.
+func net_side() -> int:
+	return NetworkManager.local_side() if net_active() else 0
+
+
 ## Quantas pessoas começaram a partida em rede.
 func net_seats() -> int:
 	return NetworkManager.players.size() if net_active() else 0
@@ -238,6 +251,12 @@ func net_send(payload: Dictionary) -> void:
 ## anima a jogada antes de aceitar a próxima sobrescreve; sem isso, uma jogada
 ## que chegasse no meio da animação seria recusada e os aparelhos discordariam.
 func net_busy() -> bool:
+	return false
+
+
+## A mesa espera uma decisão da pessoa daqui? Cada jogo em rede responde: quem
+## fica muito tempo sem jogar na própria vez é avisado e depois sai.
+func net_waiting_me() -> bool:
 	return false
 
 

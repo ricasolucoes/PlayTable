@@ -397,3 +397,7 @@ func _end_game(msg: String, is_player_win: bool, draw: bool = false) -> void:
 	stage.settle(0 if draw else 1 if is_player_win else -1)
 	finish_game(msg, is_player_win, {"draw": draw})
 	_set_actions_disabled(true)
+
+
+func net_waiting_me() -> bool:
+	return not btn_hit.disabled

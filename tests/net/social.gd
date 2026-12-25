@@ -21,7 +21,12 @@ func play() -> void:
 		"dados_blefe":
 			table.play(touch)
 		_:
-			table.act(touch)
+			if touch == "hint":
+				# A tela não oferece a dica em rede; o piloto pede direto ao motor.
+				table._native.prepare(touch)
+				table._adopt(table._native.view())
+			else:
+				table.act(touch)
 
 
 func options() -> Array:

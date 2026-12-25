@@ -284,7 +284,7 @@ func _start_new_game() -> void:
 	_last_move = []
 	game_over = false
 	em_rede = net_active()
-	var lado := net_seat() - 1 if em_rede else 0
+	var lado := net_side() - 1 if em_rede else 0
 	if lado != _meu_lado:
 		_meu_lado = lado
 		_layout_board()
@@ -539,3 +539,7 @@ func _check_game_over() -> bool:
 			finish_game(tr("RESULT_DRAW_SCORE") % [pits[6], pits[13]], false, {"draw": true})
 		return true
 	return false
+
+
+func net_waiting_me() -> bool:
+	return is_player_turn

@@ -7,7 +7,7 @@ const SOCIAL_UI := preload("res://core/telas/CasinoUI.gd")
 
 ## Só valem no ponto da partida em que foram tocadas: duas pessoas avançando
 ## juntas avançam uma vez.
-const STEP_BOUND := ["next", "bot", "confirm"]
+const STEP_BOUND := ["next", "bot", "confirm", "accept", "fold", "raise"]
 ## Em rede, o tempo para todos lerem o que saiu antes de alguém avançar.
 const READ_MS := 1200
 
@@ -157,6 +157,25 @@ func _on_net_move(payload: Dictionary) -> void:
 	_adopt(_native.view())
 	_report_outcome()
 	_redraw(command, mine)
+
+
+## `next` não conta: qualquer pessoa da mesa pode tocar.
+func net_waiting_me() -> bool:
+	if _waiting_echo:
+		return false
+	match game_id:
+		"purrinha":
+			return not state.revealed and (state.own == null or state.turn == 0)
+		"batalha_dados":
+			return state.picks == null and state.pick == null
+		"stop":
+			return state.stage == "review" and state.judge
+		"dados_blefe":
+			return not state.over and state.result == null and state.turn == state.me
+	return state.get("buttons", []).any(func(entry: Dictionary) -> bool:
+			return entry.action not in ["sort", "clear", "hint", "next"]) \
+		or state.get("hand", []).any(func(card: Dictionary) -> bool:
+			return card.has("action") and not str(card.action).begins_with("card:"))
 
 
 func _on_net_player_left(seat: int) -> void:

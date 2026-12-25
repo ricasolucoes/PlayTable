@@ -36,6 +36,7 @@ func _start_new_game() -> void:
 	game_over = false
 	if net_active():
 		holdem.start_online(self)
+		result_panel.sticky = true
 	else:
 		holdem.leave_online()
 
@@ -103,3 +104,7 @@ func voltar_do_aparelho() -> bool:
 		holdem._cancel_amount()
 		return true
 	return super.voltar_do_aparelho()
+
+
+func net_waiting_me() -> bool:
+	return holdem._can_act()

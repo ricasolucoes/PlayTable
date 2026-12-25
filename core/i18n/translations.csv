@@ -1639,3 +1639,5 @@ FRIENDS_ERR_LIMIT,"Limite de amigos ou de pedidos atingido.","Friend or request 
 FRIENDS_ERR_GONE,"Este pedido não existe mais.","This request no longer exists.","Esta solicitud ya no existe."
 FRIENDS_ERR_RATE,"Muitas tentativas. Espere um minuto.","Too many attempts. Wait a minute.","Demasiados intentos. Espera un minuto."
 FRIENDS_ERR_SERVER,"Amigos indisponível agora. Tente de novo mais tarde.","Friends is unavailable right now. Try again later.","Amigos no está disponible ahora. Inténtalo más tarde."
+NET_IDLE_WARNING,"É a sua vez. Toque na tela ou você sai em %d s.","It's your turn. Tap the screen or you'll leave in %d s.","Es tu turno. Toca la pantalla o saldrás en %d s."
+NET_IDLE_LEFT,"Você saiu da mesa por ficar 3 minutos sem jogar.","You left the table after 3 minutes without playing.","Saliste de la mesa tras 3 minutos sin jugar."

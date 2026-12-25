@@ -958,3 +958,7 @@ func _net_pintar_adversarios() -> void:
 func _nome_curto(seat: int) -> String:
 	var nome := table.display_name(seat, self)
 	return nome if nome.length() <= 12 else nome.left(11) + "…"
+
+
+func net_waiting_me() -> bool:
+	return is_player_turn

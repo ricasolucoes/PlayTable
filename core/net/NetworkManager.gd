@@ -181,14 +181,20 @@ func is_online(seat: int) -> bool:
 	return has_human(seat) and bool(players[seat - 1].get("on", true))
 
 
-## O outro lugar de uma partida de duas pessoas.
-func remote_seat() -> int:
-	return 2 if local_seat == 1 else 1
+## O lado deste aparelho numa partida de duas pessoas: o 1 abre. Alterna a cada
+## rodada, para a revanche não ser sempre de quem abriu a sala.
+func local_side() -> int:
+	return local_seat if round_number < 1 or round_number % 2 == 1 else 3 - local_seat
 
 
-## De quem é a vez, na convenção de lugares: `player` é 1 ou 2.
+## O outro lado de uma partida de duas pessoas.
+func remote_side() -> int:
+	return 3 - local_side()
+
+
+## De quem é a vez, na convenção de lados: `player` é 1 ou 2.
 func is_my_turn(player: int) -> bool:
-	return player == local_seat
+	return player == local_side()
 
 
 func player_name() -> String:
@@ -342,7 +348,7 @@ func fetch_public_rooms(p_game_id := "") -> void:
 		add_child(_http)
 		_http.request_completed.connect(_on_list)
 	_http.cancel_request()
-	_http.request(api_base() + "/rooms" + ("" if p_game_id == "" else "?game=" + p_game_id.uri_encode()))
+	_http.request(api_base() + "/rooms?v=%d" % PROTOCOL + ("" if p_game_id == "" else "&game=" + p_game_id.uri_encode()))
 
 
 func _on_list(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
@@ -611,6 +617,17 @@ func _drop_player(seat: int, new_host: int) -> void:
 		player_left.emit(seat)
 	else:
 		_table_over()
+
+
+## A mesa espera por este aparelho? É o que o aviso de demora pergunta.
+func table_waits_for_me() -> bool:
+	return is_active() and is_instance_valid(_table) and not _table.game_over and _table.net_waiting_me()
+
+
+## Quem parou de jogar na própria vez devolve o lugar, e a mesa segue.
+func leave_idle() -> void:
+	end_reason_key = "NET_IDLE_LEFT"
+	_table_over()
 
 
 func _table_over() -> void:

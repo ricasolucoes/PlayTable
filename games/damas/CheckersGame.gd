@@ -26,6 +26,8 @@ const FOLGA_PX := 10.0
 var grid_data: Grid2D
 var selected_pos: Vector2i = Vector2i(-1, -1)
 var valid_moves: Array[Dictionary] = []
+## Meios-lances seguidos sem captura nem avanço de pedra.
+var _sem_progresso := 0
 var is_player_turn: bool = true
 var continuing_capture_pos: Vector2i = Vector2i(-1, -1)
 var pieces_3d: Dictionary = {}
@@ -322,8 +324,9 @@ func _start_new_game() -> void:
 	_drag_from = Vector2i(-1, -1)
 	game_over = false
 	em_rede = net_active()
-	is_player_turn = not em_rede or net_seat() == 1
+	is_player_turn = not em_rede or net_side() == 1
 	_lado_local = 1
+	_sem_progresso = 0
 	selected_pos = Vector2i(-1, -1)
 	continuing_capture_pos = Vector2i(-1, -1)
 	valid_moves.clear()
@@ -338,7 +341,7 @@ func _start_new_game() -> void:
 			top_bar.esconder_modo()
 		else:
 			top_bar.oferecer_modo(vs_ai)
-	board_3d.rotation.y = PI if em_rede and net_seat() == 2 else 0.0
+	board_3d.rotation.y = PI if em_rede and net_side() == 2 else 0.0
 	pieces_root.rotation.y = board_3d.rotation.y
 	_mirar_casas()
 	assento.winner = false
@@ -388,7 +391,7 @@ func _lado() -> int:
 
 ## O lado das minhas pecas em rede.
 func _meu_lado() -> int:
-	return 1 if net_seat() == 1 else -1
+	return 1 if net_side() == 1 else -1
 
 
 ## O lado como numero de jogador, para as frases: marfim e o 1, obsidiana o 2.
@@ -583,6 +586,7 @@ func _execute_player_move(from_pos: Vector2i, move_dict: Dictionary) -> void:
 	# na primeira jogada de cada peca e a animacao rodava de novo a cada passo.
 	# A coroacao de verdade e a peca simples que virou dama neste lance.
 	var era_dama := _is_queen(from_pos)
+	_contar_progresso(era_dama, captured_pos)
 	CheckersRules.apply_move(grid_data, from_pos, to_pos, captured_pos)
 	var coroou := not era_dama and _is_queen(to_pos)
 	if piece_3d and coroou:
@@ -618,8 +622,8 @@ func _execute_player_move(from_pos: Vector2i, move_dict: Dictionary) -> void:
 func _check_game_end_or_ai_turn() -> void:
 	var round_id := _round_serial
 	_update_score()
-	var winner := CheckersRules.check_game_over(grid_data)
-	if winner != 0:
+	var winner := CheckersRules.check_game_over(grid_data, -_lado_local if em_rede or not vs_ai else -1)
+	if winner != 0 or _sem_progresso >= CheckersRules.DRAW_LIMIT:
 		_end_game(winner)
 		return
 		
@@ -705,6 +709,7 @@ func _play_ai_turn(turno: Dictionary) -> void:
 			_recolher(comida)
 
 		var era_dama := _is_queen(pos)
+		_contar_progresso(era_dama, comida)
 		CheckersRules.apply_move(grid_data, pos, destino, comida)
 		var coroou := not era_dama and _is_queen(destino)
 		if piece_3d and coroou:
@@ -717,13 +722,17 @@ func _play_ai_turn(turno: Dictionary) -> void:
 	_ultimo_destino = pos
 	_clear_marks()
 	_marcar_ultimo_lance()
-	var winner := CheckersRules.check_game_over(grid_data)
-	if winner != 0:
+	var winner := CheckersRules.check_game_over(grid_data, 1)
+	if winner != 0 or _sem_progresso >= CheckersRules.DRAW_LIMIT:
 		_end_game(winner)
 		return
 
 	is_player_turn = true
 	_abrir_vez()
+
+
+func _contar_progresso(dama: bool, captured: Vector2i) -> void:
+	_sem_progresso = _sem_progresso + 1 if dama and captured == Vector2i(-1, -1) else 0
 
 
 func _is_queen(pos: Vector2i) -> bool:
@@ -794,7 +803,7 @@ func _encenar_fim(winner: int) -> void:
 	_clear_marks()
 	_lower_all_pieces()
 	assento.active = false
-	assento.react(1 if winner == _lado_do_assento() else -1, SALTO)
+	assento.react(0 if winner == 0 else (1 if winner == _lado_do_assento() else -1), SALTO)
 	var ordem := 0
 	for casa: Vector2i in pieces_3d:
 		if signi(int(grid_data.get_cell(casa.x, casa.y))) == winner and casa != _ultimo_destino:
@@ -804,6 +813,10 @@ func _encenar_fim(winner: int) -> void:
 
 func _end_game(winner: int) -> void:
 	_encenar_fim(winner)
+	if winner == 0:
+		finish_game(tr("DRAW_TITLE"), false, {"draw": true,
+			"mode": "online" if em_rede else ("ai" if vs_ai else "versus")})
+		return
 	if em_rede:
 		var venci := winner == _meu_lado()
 		finish_game(tr("RESULT_YOU_WIN") if venci else tr("NET_OPPONENT_WINS") % net_opponent_name(),
@@ -828,3 +841,7 @@ func _end_game(winner: int) -> void:
 	var aviso := DifficultyManager.change_notice(depois, depois - antes)
 	if aviso != "":
 		set_status("%s\n%s" % [status_label.text, aviso])
+
+
+func net_waiting_me() -> bool:
+	return is_player_turn

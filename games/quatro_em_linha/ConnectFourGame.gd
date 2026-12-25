@@ -457,7 +457,7 @@ func _on_net_move(payload: Dictionary) -> void:
 	if col < 0 or col >= COLS or not ConnectFourRules.can_drop(board, col):
 		return
 	var lado := _lado_da_vez()
-	if lado != NetworkManager.remote_seat():
+	if lado != NetworkManager.remote_side():
 		return
 	_make_move(col, lado)
 
@@ -703,6 +703,11 @@ func _start_new_game() -> void:
 	is_player_turn = true
 	ai_level = DifficultyManager.get_level(game_id)
 	_ler_modo_de_rede()
+	if em_rede and NetworkManager.round_number > 1:
+		# As cores trocam de dono na revanche, e o placar acompanha a pessoa.
+		var placar := score_p1
+		score_p1 = score_p2
+		score_p2 = placar
 	_update_mode_button()
 	_started_at = Time.get_ticks_msec() / 1000.0
 	begin_match(_modo())
@@ -733,3 +738,7 @@ func _update_mode_button() -> void:
 		btn_mode_toggle.visible = false
 	if top_bar != null and not em_rede:
 		top_bar.oferecer_modo(vs_ai)
+
+
+func net_waiting_me() -> bool:
+	return _my_side() != 0

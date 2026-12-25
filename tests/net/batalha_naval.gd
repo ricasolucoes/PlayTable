@@ -45,5 +45,5 @@ func describe() -> Variant:
 		"maps": maps,
 		"ships": fleets.map(BattleshipRules.fleet_to_wire),
 		"sunk": fleets.map(BattleshipRules.count_sunk_ships),
-		"turn": 1 if taken[0] == taken[1] else 2,
+		"even": taken[0] == taken[1],
 	}

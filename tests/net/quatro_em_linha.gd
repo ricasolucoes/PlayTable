@@ -2,7 +2,7 @@ extends "res://tests/net/pilot.gd"
 
 
 func my_turn() -> bool:
-	return not table.is_animating and table._lado_da_vez() == net.local_seat
+	return not table.is_animating and table._lado_da_vez() == net.local_side()
 
 
 func play() -> void:

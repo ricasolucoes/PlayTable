@@ -13,7 +13,7 @@ extends RefCounted
 
 ## Muda quando o contrato OU a regra de um jogo em rede muda: os aparelhos
 ## calculam a mesma partida, e versões diferentes chegariam a mesas diferentes.
-const PROTOCOL := 2
+const PROTOCOL := 3
 const MAX_SEATS := 8
 const HEADER := 5
 const MAX_FRAME := 16384

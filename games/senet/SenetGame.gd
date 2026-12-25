@@ -265,7 +265,7 @@ func _start_new_game() -> void:
 	ai_level = DifficultyManager.get_level(game_id)
 	btn_restart.hide()
 	em_rede = net_active()
-	_meu_lado = net_seat() if em_rede else 1
+	_meu_lado = net_side() if em_rede else 1
 	if top_bar != null:
 		if em_rede:
 			top_bar.esconder_modo()
@@ -657,3 +657,7 @@ func _end_game(winner: int) -> void:
 		finish_game(tr("SENET_WIN"), true, extra)
 	else:
 		finish_game(tr("SENET_LOSE"), false, extra)
+
+
+func net_waiting_me() -> bool:
+	return _vez_humana()

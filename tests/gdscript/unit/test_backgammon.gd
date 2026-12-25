@@ -381,3 +381,37 @@ func test_desfazer_tres_lances_preserva_dados_e_pontos() -> void:
 		jogo._on_btn_undo_pressed()
 		assert_eq(Rules.calculate_pip_count(jogo.game_state, Rules.PLAYER_WHITE), pip)
 		assert_eq(jogo.available_moves.size(), pip - 163)
+
+
+func _so_com(brancas: Dictionary, pretas: Dictionary) -> Dictionary:
+	var state := BackgammonRules.create_initial_state()
+	state["board"].fill(0)
+	for pt: int in brancas:
+		state["board"][pt] = brancas[pt]
+	for pt: int in pretas:
+		state["board"][pt] = -int(pretas[pt])
+	return state
+
+
+func _lances(state: Dictionary, dados: Array) -> Array:
+	return BackgammonRules.get_turn_moves(state, 1, dados).map(
+		func(m: Dictionary) -> Array: return [m["from"], m["die"]])
+
+
+func test_quem_pode_usar_os_dois_dados_e_obrigado() -> void:
+	# O 6 da peça da 20 está fechado. Gastar o 5 na da 10 deixaria o 6 sem uso.
+	var state := _so_com({20: 1, 10: 1}, {14: 2, 9: 2})
+	assert_eq(BackgammonRules.get_all_legal_single_moves(state, 1, [6, 5]).size(), 3)
+	assert_eq(_lances(state, [6, 5]), [[10, 6], [20, 5]])
+
+
+func test_se_so_um_dado_cabe_tem_de_ser_o_maior() -> void:
+	# Da 24 cabem o 6 e o 5, e a seguinte está fechada para os dois.
+	var state := _so_com({24: 1}, {13: 2})
+	assert_eq(_lances(state, [6, 5]), [[24, 6]])
+
+
+func test_dupla_nao_demora_para_conferir() -> void:
+	var inicio := Time.get_ticks_msec()
+	assert_false(_lances(BackgammonRules.create_initial_state(), [1, 1, 1, 1]).is_empty())
+	assert_lt(Time.get_ticks_msec() - inicio, 100)

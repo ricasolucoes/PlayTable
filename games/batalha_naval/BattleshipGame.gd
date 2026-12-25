@@ -831,7 +831,7 @@ func _comecar_batalha() -> void:
 	fase = Fase.BATALHA
 	_clear_preview()
 	setup_bar.visible = false
-	is_player_turn = not em_rede or net_seat() == 1
+	is_player_turn = not em_rede or net_side() == 1
 	_update_fleet_status_labels()
 	set_status(_frase_da_vez())
 	_enquadrar_a_fase()
@@ -1243,3 +1243,7 @@ func _end_game(is_player_win: bool) -> void:
 			is_player_win, {"mode": "online"})
 		return
 	finish_game(tr("BATTLESHIP_WIN" if is_player_win else "BATTLESHIP_LOSE"), is_player_win)
+
+
+func net_waiting_me() -> bool:
+	return fase == Fase.POSICIONANDO or _can_shoot()

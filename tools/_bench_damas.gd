@@ -10,7 +10,7 @@ func _initialize() -> void:
 		var jogadas := 0
 		var soma := 0
 		var pior := 0
-		while CheckersRules.check_game_over(g) == 0 and jogadas < 120:
+		while CheckersRules.check_game_over(g, lado) == 0 and jogadas < 120:
 			var t1 := Time.get_ticks_usec()
 			var turno: Dictionary = CheckersAI.choose_turn(g, lado, nivel if lado == -1 else 3)
 			if turno.is_empty():

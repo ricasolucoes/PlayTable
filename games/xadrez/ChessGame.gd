@@ -263,7 +263,7 @@ func _modo() -> String:
 ## contra a maquina, e o lado da vez na mesa compartilhada.
 func _meu() -> int:
 	if em_rede:
-		return ChessRules.WHITE if net_seat() == 1 else ChessRules.BLACK
+		return ChessRules.WHITE if net_side() == 1 else ChessRules.BLACK
 	if vs_ai:
 		return player_side
 	return int(estado["turn"])
@@ -1163,3 +1163,7 @@ func _terminar(resultado: int) -> void:
 	else:
 		extra["draw"] = true
 		finish_game(motivo, false, extra)
+
+
+func net_waiting_me() -> bool:
+	return int(estado["turn"]) == _meu()

@@ -9,6 +9,10 @@ extends CanvasLayer
 const PATIENCE := 1.2
 const BELOW_BAR := 104.0
 const NEWS_TIME := 4.0
+## Tempo na própria vez sem tocar na tela. Pensar no xadrez cabe nele, e
+## qualquer toque recomeça a conta.
+const IDLE_LIMIT := 180.0
+const IDLE_WARNING := 30.0
 
 var _label: Label = null
 var _box: PanelContainer = null
@@ -16,6 +20,7 @@ var _self_down := false
 var _shown_after := 0.0
 var _news := ""
 var _news_for := 0.0
+var _idle := 0.0
 
 
 func _ready() -> void:
@@ -33,7 +38,16 @@ func _ready() -> void:
 		_news_for = NEWS_TIME)
 
 
+func _input(event: InputEvent) -> void:
+	if event.is_pressed() or event is InputEventScreenDrag or event is InputEventMouseMotion:
+		_idle = 0.0
+
+
 func _process(delta: float) -> void:
+	_idle = _idle + delta if NetworkManager.table_waits_for_me() else 0.0
+	if _idle >= IDLE_LIMIT:
+		_idle = 0.0
+		NetworkManager.leave_idle()
 	_news_for = maxf(0.0, _news_for - delta)
 	var text := _text()
 	if text == "":
@@ -57,6 +71,8 @@ func _text() -> String:
 		return ""
 	if _self_down:
 		return tr("NET_RECONNECTING")
+	if _idle > IDLE_LIMIT - IDLE_WARNING:
+		return tr("NET_IDLE_WARNING") % ceili(IDLE_LIMIT - _idle)
 	if NetworkManager.is_active():
 		if _news_for > 0.0:
 			return _news

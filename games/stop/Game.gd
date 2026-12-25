@@ -19,6 +19,11 @@ var _seconds: int
 
 
 func rules() -> String:
+	if net_active():
+		return local_text(
+			"Cada pessoa joga no próprio aparelho. São 45 segundos para escrever quatro palavras com a letra sorteada, ou encerre antes com STOP! Quando todos entregam, uma pessoa confere as respostas e aceita ou rejeita cada uma. Iniciais erradas e espaços vazios valem zero. Uma palavra única vale 10, repetida vale 5. Acentos não diferenciam palavras. Vence o maior total em três rodadas.",
+			"Everyone plays on their own device. You have 45 seconds to write four words starting with the drawn letter, or finish early with STOP! Once everyone is done, one person reviews the answers and accepts or rejects each one. Blank or wrong initial scores zero. Unique answers earn 10, duplicates earn 5. Accents are ignored. Highest total after three rounds wins.",
+			"Cada persona juega en su dispositivo. Hay 45 segundos para escribir cuatro palabras con la letra indicada, o termina antes con STOP! Cuando todos entregan, una persona revisa las respuestas y acepta o rechaza cada una. Las vacías o con otra inicial valen cero. Una palabra única vale 10, una repetida 5. No se distinguen acentos. Gana la mayor suma en tres rondas.")
 	return local_text(
 		"De 2 a 6 pessoas dividem o aparelho. Cada pessoa tem 45 segundos para escrever quatro palavras com a letra sorteada ou encerrar antes com STOP! Esconda a tela dos outros até todos terminarem. Confiram em grupo cada categoria e toquem para rejeitar ou aceitar uma resposta. Iniciais erradas e espaços vazios valem zero. Uma palavra única vale 10, repetida vale 5. Acentos não diferenciam palavras. Vence o maior total em três rodadas.",
 		"2–6 people share the device. Each gets 45 seconds to write four words starting with the drawn letter or finish early with STOP! Hide your screen until everyone is done. Review each category together and tap answers to reject or accept them. Blank or wrong initial scores zero. Unique answers earn 10, duplicates earn 5. Accents are ignored. Highest total after three rounds wins.",

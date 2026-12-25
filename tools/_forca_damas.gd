@@ -19,7 +19,7 @@ func _partida(pretas: int, brancas: int) -> int:
 	var g: Grid2D = CheckersRules.create_initial_board()
 	var lado := -1
 	for _i in range(300):
-		var fim := CheckersRules.check_game_over(g)
+		var fim := CheckersRules.check_game_over(g, lado)
 		if fim != 0:
 			return fim
 		var nivel := pretas if lado == -1 else brancas

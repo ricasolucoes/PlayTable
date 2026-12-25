@@ -471,7 +471,7 @@ func _paint_halos() -> void:
 
 	var origins := {}
 	if has_rolled_dice and minha_vez:
-		for move in Rules.get_all_legal_single_moves(game_state, current_player, available_moves):
+		for move in Rules.get_turn_moves(game_state, current_player, available_moves):
 			origins[move.from] = true
 	for pt in range(1, 25):
 		var cor := Color.TRANSPARENT
@@ -541,7 +541,7 @@ func _vez_da_ia() -> bool:
 
 ## O toque daqui vale agora? Na dupla local vale sempre.
 func _minha_vez() -> bool:
-	return current_player == net_seat() if em_rede else not _vez_da_ia()
+	return current_player == net_side() if em_rede else not _vez_da_ia()
 
 
 func _frase_da_vez() -> String:
@@ -770,7 +770,10 @@ func _select_position(pt: int) -> void:
 		return
 
 	# Calcula destinos válidos
-	var moves := Rules.get_valid_moves_for_position(game_state, current_player, pt, available_moves)
+	var moves: Array[Dictionary] = []
+	for lance in Rules.get_turn_moves(game_state, current_player, available_moves):
+		if lance["from"] == pt and not moves.any(func(m: Dictionary) -> bool: return m["to"] == lance["to"]):
+			moves.append(lance)
 	if moves.is_empty():
 		set_status(tr("BACKGAMMON_NO_MOVE_HERE"))
 		_paint_halos()
@@ -902,7 +905,7 @@ func _on_net_move(payload: Dictionary) -> void:
 			var dado: Variant = payload.get("die")
 			if not has_rolled_dice or not de is int or not dado is int:
 				return
-			for lance in Rules.get_all_legal_single_moves(game_state, current_player, available_moves):
+			for lance in Rules.get_turn_moves(game_state, current_player, available_moves):
 				if lance["from"] == de and lance["die"] == dado:
 					_jogar_de_la(lance)
 					return
@@ -1201,7 +1204,7 @@ func _update_ui_stats() -> void:
 	var white_pip := Rules.calculate_pip_count(game_state, Rules.PLAYER_WHITE)
 	var black_pip := Rules.calculate_pip_count(game_state, Rules.PLAYER_BLACK)
 	if em_rede:
-		var sou_brancas := net_seat() == Rules.PLAYER_WHITE
+		var sou_brancas := net_side() == Rules.PLAYER_WHITE
 		set_duel_score(white_pip if sou_brancas else black_pip, black_pip if sou_brancas else white_pip,
 			"SCORE_YOU", net_opponent_name())
 	elif is_vs_ai:
@@ -1225,7 +1228,7 @@ func _handle_game_over(winner: int) -> void:
 
 	var win_type := Rules.get_win_type(game_state, winner)
 	assento.active = false
-	assento.react(-1 if winner == (net_seat() if em_rede else Rules.PLAYER_WHITE) else 1)
+	assento.react(-1 if winner == (net_side() if em_rede else Rules.PLAYER_WHITE) else 1)
 	var is_player_win := (winner == Rules.PLAYER_WHITE)
 
 	var win_type_title := tr("BACKGAMMON_WIN_SINGLE")
@@ -1239,7 +1242,7 @@ func _handle_game_over(winner: int) -> void:
 
 	var msg := ""
 	if em_rede:
-		var venci := winner == net_seat()
+		var venci := winner == net_side()
 		msg = tr("RESULT_YOU_WIN") if venci else tr("NET_OPPONENT_WINS") % net_opponent_name()
 		finish_game(msg + " · " + win_type_title, venci, {"mode": "online"})
 		return
@@ -1258,3 +1261,7 @@ func _handle_game_over(winner: int) -> void:
 		"turns": turn_count,
 		"time": shell.timer.get_time(),
 	})
+
+
+func net_waiting_me() -> bool:
+	return _minha_vez()

@@ -273,7 +273,7 @@ func _setup_cells() -> void:
 
 ## O lado de quem segura o aparelho. No duelo local é o do X.
 func _near_side() -> int:
-	return NetworkManager.local_seat if em_rede else 1
+	return NetworkManager.local_side() if em_rede else 1
 
 
 ## A mão de cada lado, em coordenadas da mesa: a de cá fica na borda de baixo e
@@ -322,7 +322,7 @@ func _on_net_move(payload: Dictionary) -> void:
 	if idx < 0 or idx >= 9 or board.cells[idx] != 0:
 		return
 	var lado := _lado_da_vez()
-	if lado != NetworkManager.remote_seat():
+	if lado != NetworkManager.remote_side():
 		return
 	_place_move(idx, lado)
 
@@ -419,9 +419,9 @@ func _rival_name() -> String:
 ## O placar da barra: em rede, o meu numero e o do meu assento.
 func _pintar_placar() -> void:
 	if em_rede:
-		var meu := score_x if NetworkManager.local_seat == 1 else score_o
-		var dele := score_o if NetworkManager.local_seat == 1 else score_x
-		var x := NetworkManager.local_seat == 1
+		var meu := score_x if NetworkManager.local_side() == 1 else score_o
+		var dele := score_o if NetworkManager.local_side() == 1 else score_x
+		var x := NetworkManager.local_side() == 1
 		set_duel_score(meu, dele, tr("NET_YOU") + (" · X" if x else " · O"), tr("NET_OPPONENT") + (" · O" if x else " · X"))
 	elif vs_ai:
 		set_duel_score(score_x, score_o)
@@ -463,6 +463,11 @@ func _start_new_game() -> void:
 		score_x = 0
 		score_o = 0
 		_score_mode = _modo()
+	elif em_rede and NetworkManager.round_number > 1:
+		# X e O trocam de dono na revanche, e o placar acompanha a pessoa.
+		var placar := score_x
+		score_x = score_o
+		score_o = placar
 	_update_level_label()
 	_update_mode_button()
 	board.fill(0)
@@ -500,3 +505,7 @@ func _update_mode_button() -> void:
 		btn_mode_toggle.visible = false
 	if top_bar != null and not em_rede:
 		top_bar.oferecer_modo(vs_ai)
+
+
+func net_waiting_me() -> bool:
+	return NetworkManager.is_my_turn(_lado_da_vez())

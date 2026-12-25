@@ -903,3 +903,7 @@ func _get_event_bus() -> Node:
 
 func _get_audio_mgr() -> Node:
 	return get_node_or_null("/root/AudioManager")
+
+
+func net_waiting_me() -> bool:
+	return _vez_daqui()

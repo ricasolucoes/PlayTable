@@ -103,6 +103,8 @@ func _layout() -> void:
 
 
 func act(action: String) -> bool:
+	if action == "hint" and net_active():
+		return false
 	if action == "restart":
 		restart()
 		# Em rede isto só pede: a mesa nova chega por `_on_net_restart()`.
@@ -374,6 +376,8 @@ func _actions(width: float) -> void:
 				container.custom_minimum_size.y = 94.0 + GAP + UIKit.TOQUE_MIN
 				container.alignment = BoxContainer.ALIGNMENT_END
 				break
+	if net_active():
+		commands = commands.filter(func(entry: Dictionary) -> bool: return entry.action != "hint")
 	_controls.add_child(container)
 	var row: HBoxContainer
 	var used := 0.0

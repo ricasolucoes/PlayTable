@@ -48,7 +48,7 @@ func test_os_assentos() -> void:
 	NetworkManager._test_activate("jogo_da_velha", 1)
 	assert_true(NetworkManager.is_active(), "em partida")
 	assert_true(NetworkManager.is_host(), "assento 1 e quem abriu a sala")
-	assert_eq(NetworkManager.remote_seat(), 2, "o outro e o 2")
+	assert_eq(NetworkManager.remote_side(), 2, "o outro e o 2")
 	assert_true(NetworkManager.is_my_turn(1), "minha vez quando joga o 1")
 	assert_false(NetworkManager.is_my_turn(2), "nao e minha vez quando joga o 2")
 	NetworkManager.leave()
@@ -235,6 +235,48 @@ func test_quem_sai_depois_do_fim_nao_apaga_a_vitoria() -> void:
 	assert_eq(jogo.result_panel.title_text(), tr("WIN_TITLE"))
 	assert_string_contains(jogo.result_panel._mensagem.text, "Venci")
 	assert_ne(jogo.result_panel.primary_text(), tr("BTN_RESTART"), "nao ha mais revanche em rede")
+
+
+func test_quem_abre_alterna_a_cada_rodada() -> void:
+	for jogo_id: String in ["quatro_em_linha", "jogo_da_velha", "damas", "xadrez",
+			"reversi", "mancala", "senet", "gamao", "nim"]:
+		for lugar: int in [1, 2]:
+			NetworkManager._test_activate(jogo_id, lugar)
+			var jogo = add_child_autofree(load(GameCatalog.net_game(jogo_id).scene_path).instantiate())
+			await wait_process_frames(1)
+			for rodada: int in [1, 2, 3]:
+				if rodada > 1:
+					NetworkManager._open_round(rodada, 100 + rodada)
+				var minha: bool = NetworkManager.local_side() == 1
+				assert_eq(minha, (lugar == 1) == (rodada % 2 == 1))
+				assert_eq(jogo.net_waiting_me(), minha, "%s lugar %d rodada %d" % [jogo_id, lugar, rodada])
+			NetworkManager.leave()
+			jogo.queue_free()
+
+
+func test_quem_para_na_propria_vez_e_avisado_e_sai() -> void:
+	NetworkManager._test_activate("jogo_da_velha", 1)
+	var jogo = add_child_autofree(VelhaScene.instantiate())
+	await wait_process_frames(2)
+	var aviso: Node = NetworkManager.get_children().filter(func(n: Node) -> bool: return n is CanvasLayer)[0]
+	aviso._idle = aviso.IDLE_LIMIT - 10.0
+	assert_string_contains(aviso._text(), "10")
+	var toque := InputEventScreenTouch.new()
+	toque.pressed = true
+	aviso._input(toque)
+	assert_eq(aviso._idle, 0.0, "um toque recomeca a conta")
+	aviso._idle = aviso.IDLE_LIMIT
+	await wait_process_frames(2)
+	assert_true(jogo.game_over)
+	assert_false(NetworkManager.is_active())
+	assert_eq(jogo.result_panel._mensagem.text, tr("NET_IDLE_LEFT"))
+
+
+func test_na_vez_do_outro_o_tempo_nao_conta() -> void:
+	NetworkManager._test_activate("jogo_da_velha", 2)
+	add_child_autofree(VelhaScene.instantiate())
+	await wait_process_frames(2)
+	assert_false(NetworkManager.table_waits_for_me())
 
 
 class MesaOcupada extends BaseGame:
