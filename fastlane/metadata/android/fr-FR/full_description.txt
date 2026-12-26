@@ -1,35 +1,26 @@
-PlayTable est la collection ultime de 22 jeux de société, jeux de cartes et casse-têtes classiques réunis dans une seule application — 100% gratuit, sans publicité et entièrement hors-ligne !
+PlayTable réunit 35 jeux de plateau, de cartes et d'ambiance dans une seule application gratuite, sans publicité ni achats. Les 35 jeux fonctionnent sans internet et sont débloqués dès le début.
 
-🎲 16 JEUX DE SOCIÉTÉ ET DE RÉFLEXION :
-• Dames (Checkers) : Plateau classique 8x8 avec promotion et prises obligatoires.
-• Bataille Navale : Grilles 10x10 avec radar et flotte contre une IA tactique Hunt & Target.
-• Démineur : Le jeu de logique légendaire avec premier clic sécurisé et drapeaux.
-• Sudoku : Grilles 9x9 pures avec annotations au crayon et détection d'erreurs.
-• Dominos : 28 dominos (double 6) avec pioche stratégique et règles traditionnelles.
-• Backgammon : Plateau 24 flèches, capture et dés 3D virtuels.
-• Reversi (Othello) : Retournement de pions tactique avec algorithme Minimax.
-• Ludo (Petits Chevaux) : La course familiale classique de 4 pions.
-• Puissance 4 : Alignez 4 jetons à l'horizontale, verticale ou diagonale.
-• Morpion (Tic-Tac-Toe) : Parties rapides et amusantes contre l'IA ou à deux.
-• Mancala (Kalah) : Le jeu de semis africain millénaire.
-• Senet : Le mystérieux jeu de l'Égypte antique.
-• Solitaire à Pions (Peg Solitaire) : Éliminez les billes pour n'en laisser qu'une seule.
-• Tours de Hanoï : Le casse-tête mathématique emblématique.
-• Nim : Jeu mathématique classique de retrait de bâtonnets.
-• Chemin Numérique : Puzzle logique de parcours continu séquentiel (style Hidato).
+PLATEAU ET RÉFLEXION (17)
+Dames, Échecs, Bataille navale, Puissance 4, Solitaire à pions, Démineur, Dominos, Petits chevaux (Ludo), Reversi, Mancala, Backgammon, Sudoku, Chemin numérique, Senet, Tours de Hanoï, Nim et Morpion.
 
-🃏 6 JEUX DE CARTES CLASSIQUES :
-• Solitaire Klondike : La patience de cartes la plus célèbre au monde.
-• Solitaire Spider : Défi captivant d'ordonnancement de 10 colonnes.
-• Blackjack (21) : Battez le croupier sans dépasser 21.
-• Jeu de Mémoire : Retrouvez toutes les paires de cartes cachées.
-• UnoLike : Débarrassez-vous de vos cartes par couleur et chiffre avec cartes action.
-• Vidéo Poker : Jacks or Better avec tirage stratégique et tableau officiel des gains.
+CARTES (13)
+Solitaire Klondike, Solitaire Spider, Jeu de mémoire, Blackjack 21, Cartes des couleurs, Poker Texas Hold'em, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife et Sept et demi.
 
-✨ POINTS FORTS :
-• 100% Gratuit & Sans Pub : Aucune publicité, aucun achat intégré et aucune interruption.
-• 100% Hors-ligne : Jouez n'importe où sans wifi ni données mobiles.
-• Mode Deux Joueurs Local : Jouez à deux sur le même appareil (pass-and-play) ou contre l'IA.
-• Open Source : Développé avec Godot 4 sous la communauté GitHub ricasolucoes.
+AMBIANCE (5)
+Dés menteurs, Bataille de dés, Purrinha, Où est l'As ? et Stop.
 
-Téléchargez PlayTable dès aujourd'hui et profitez de 22 chefs-d'œuvre du jeu classique !
+JOUEZ À PLUSIEURS
+• 27 jeux proposent des parties en réseau, de 2 à 6 appareils.
+• Sur le même Wi-Fi sans internet, ou de n'importe où avec un code, un salon ouvert ou une partie rapide.
+• En cas de perte de signal, vous retrouvez la même place.
+• Amis (facultatif) : ajoutez par code, voyez qui est en ligne et invitez dans un salon.
+
+DANS L'APPLICATION
+• Favoris, recherche, profil avec historique, succès et défis.
+• Aucune inscription obligatoire.
+• Disponible en portugais, anglais et espagnol.
+
+CASINO SIMULÉ
+L'application comprend 7 jeux de casino (Roulette américaine, Keno, Baccarat, Machines à sous, Roue de la fortune, Dragon Tiger et Video Poker) avec des pièces fictives gagnées en jouant. Il n'y a ni argent réel, ni achat de pièces, ni prix. La catégorie se débloque avec 10 pièces et demande d'accepter un avertissement. Gagner à des jeux simulés n'indique pas une réussite aux jeux d'argent réel.
+
+PlayTable est open source : github.com/ricasolucoes/PlayTable

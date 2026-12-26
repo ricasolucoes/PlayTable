@@ -1,5 +1,26 @@
-PlayTable vereint 22 zeitlose Brett- und Kartenspiele sowie Logikrätsel in einer einzigen Premium-App — 100% kostenlos, komplett werbefrei und vollständig offline spielbar!
+PlayTable vereint 35 Brett-, Karten- und Partyspiele in einer kostenlosen App ohne Werbung und ohne Käufe. Alle 35 Spiele funktionieren ohne Internet und sind von Anfang an freigeschaltet.
 
-Enthält Dame, Schiffe versenken, Minesweeper, Sudoku, Domino, Backgammon, Reversi (Othello), Ludo (Mensch ärgere dich nicht), Vier Gewinnt, Tic-Tac-Toe, Mancala, Senet, Solitär (Peg Solitaire), Türme von Hanoi, Nim, Zahlenpfad sowie Klondike Solitaire, Spider Solitaire, Blackjack 21, Memory, UnoLike und Video Poker.
+BRETT UND DENKSPIELE (17)
+Dame, Schach, Schiffe versenken, Vier gewinnt, Solitär, Minesweeper, Domino, Ludo, Reversi, Mancala, Backgammon, Sudoku, Zahlenpfad, Senet, Türme von Hanoi, Nim und Tic-Tac-Toe.
 
-Keine Werbung, keine In-App-Käufe, kein Internet erforderlich. Mit Google Play Games Sidekick und lokalem Mehrspielermodus. Open Source auf GitHub unter ricasolucoes!
+KARTEN (13)
+Klondike-Patience, Spider-Patience, Memory, Blackjack 21, Farbkarten, Texas-Hold'em-Poker, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife und Siebeneinhalb.
+
+PARTY (5)
+Würfelbluff, Würfelschlacht, Purrinha, Wo ist das Ass? und Stop.
+
+MIT ANDEREN SPIELEN
+• 27 Spiele bieten Netzwerkpartien mit 2 bis 6 Geräten.
+• Im selben WLAN ohne Internet oder von überall per Raumcode, offenem Raum oder Schnellspiel.
+• Bei Signalverlust kehrst du an denselben Platz zurück.
+• Freunde (optional): per Code hinzufügen, sehen, wer online ist, und in einen Raum einladen.
+
+IN DER APP
+• Favoriten, Suche, Profil mit Verlauf, Erfolge und Herausforderungen.
+• Keine Registrierung nötig.
+• Verfügbar auf Portugiesisch, Englisch und Spanisch.
+
+SIMULIERTES CASINO
+Die App enthält 7 Casinospiele (Amerikanisches Roulette, Keno, Baccarat, Spielautomaten, Glücksrad, Dragon Tiger und Video Poker) mit fiktiven Münzen, die man durch Spielen erhält. Es gibt kein echtes Geld, keinen Münzkauf und keine Preise. Die Kategorie wird mit 10 Münzen freigeschaltet und erfordert die Bestätigung eines Hinweises. Gewinne in simulierten Spielen bedeuten keinen Erfolg beim Glücksspiel mit echtem Geld.
+
+PlayTable ist Open Source: github.com/ricasolucoes/PlayTable

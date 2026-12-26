@@ -1,5 +1,26 @@
-PlayTable, 22 klasik masa, kart ve zeka oyununu tek bir uygulamada toplayan hepsi bir arada oyun koleksiyonudur — %100 ücretsiz, reklamsız ve tamamen çevrimdışı!
+PlayTable, 35 masa, kart ve parti oyununu reklamsız ve satın alımsız tek bir ücretsiz uygulamada toplar. 35 oyunun tamamı internetsiz çalışır ve baştan açıktır.
 
-Dama, Amiral Battı, Mayın Tarlası, Sudoku, Domino, Tavla (Backgammon), Reversi (Othello), Kızma Birader (Ludo), Hedef 4 (Connect 4), Sos (Tic-Tac-Toe), Mangala, Senet, Solo Test, Hanoi Kuleleri, Nim, Sayı Yolu, Klasik Solitaire (Klondike), Spider Solitaire, Blackjack 21, Hafıza Kartı, UnoLike ve Video Poker içerir.
+MASA VE ZEKA (17)
+Dama, Satranç, Amiral Battı, Dörtlü Sıra, Tek Taş Solitaire, Mayın Tarlası, Domino, Ludo, Reversi, Mangala, Tavla, Sudoku, Sayı Yolu, Senet, Hanoi Kuleleri, Nim ve XOX.
 
-İnternetsiz oynanabilir, reklam içermez, Google Play Games Sidekick destekli ve GitHub'da (ricasolucoes) açık kaynak kodludur.
+KART (13)
+Klondike Solitaire, Spider Solitaire, Hafıza Oyunu, Blackjack 21, Renk Kartları, Texas Hold'em Poker, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife ve Yedi Buçuk.
+
+PARTİ (5)
+Blöf Zarı, Zar Savaşı, Purrinha, As Nerede? ve Stop.
+
+BAŞKALARIYLA OYNAYIN
+• 27 oyunda 2 ila 6 cihazla ağ üzerinden maç yapılır.
+• Aynı Wi-Fi ağında internetsiz ya da oda kodu, açık oda veya hızlı maçla her yerden.
+• Bağlantınız koparsa aynı yerinize dönersiniz.
+• Arkadaşlar (isteğe bağlı): kodla ekleyin, kimin çevrimiçi olduğunu görün ve odaya davet edin.
+
+UYGULAMADA
+• Favoriler, arama, geçmişli profil, başarımlar ve görevler.
+• Kayıt zorunlu değildir.
+• Portekizce, İngilizce ve İspanyolca olarak sunulur.
+
+SİMÜLASYON KUMARHANE
+Uygulamada, oynayarak kazanılan kurgusal jetonlarla 7 kumarhane oyunu (Amerikan Ruleti, Keno, Bakara, Slot, Çarkıfelek, Dragon Tiger ve Video Poker) bulunur. Gerçek para, jeton satışı veya ödül yoktur. Bu bölüm 10 jetonla açılır ve bir uyarının kabul edilmesini gerektirir. Simülasyon oyunlarında kazanmak, gerçek paralı oyunlarda başarı anlamına gelmez.
+
+PlayTable açık kaynaklıdır: github.com/ricasolucoes/PlayTable

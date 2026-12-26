@@ -1,40 +1,26 @@
-PlayTable reúne 22 juegos clásicos de mesa, cartas y lógica para jugar sin conexión en tu teléfono o tablet. Damas, Dominó, Sudoku, Buscaminas, Solitario y otros clásicos en una sola app, sin anuncios ni compras integradas.
+PlayTable reúne 35 juegos de tablero, cartas y fiesta en una sola app gratuita, sin anuncios ni compras. Los 35 juegos funcionan sin internet y están desbloqueados desde el principio.
 
-Explora los juegos, completa retos diarios y semanales y sigue tus logros, niveles y récords en el perfil local. Los 22 juegos están disponibles desde el principio, sin tener que desbloquearlos con XP.
+TABLERO Y LÓGICA (17)
+Damas, Ajedrez, Batalla Naval, Cuatro en Línea, Senku, Buscaminas, Dominó, Parchís (Ludo), Reversi, Mancala, Backgammon, Sudoku, Camino Numérico, Senet, Torres de Hanói, Nim y Tres en Raya.
 
-Juega en solitario o utiliza los modos locales de los juegos compatibles. Tres en Raya, Cuatro en Línea y Reversi también ofrecen partidas online opcionales mediante códigos de sala; solo este modo necesita internet.
+CARTAS (13)
+Solitario Klondike, Solitario Spider, Juego de Memoria, Blackjack 21, Cartas de Colores, Póker Texas Hold'em, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife y Siete y Medio.
 
-🎲 16 JUEGOS DE MESA Y LÓGICA:
-• Damas: Tablero clásico 8x8 con damas voladoras y capturas múltiples obligatorias.
-• Batalla Naval: Cuadrículas de radar y flota 10x10 con IA táctica Hunt & Target.
-• Buscaminas: El legendario juego de deducción con primer toque seguro y banderas.
-• Sudoku: Cuadrículas lógicas 9x9 con notas a lápiz y validación instantánea.
-• Dominó: 28 fichas (doble seis) con modo clásico de robo y bloqueo.
-• Backgammon: Tablero de 24 puntos, captura en barra y lanzamiento de dados.
-• Reversi (Othello): Domina el tablero volteando las fichas rivales con IA Minimax.
-• Ludo: La clásica carrera familiar de 4 peones hasta la meta.
-• Cuatro en Línea: Conecta cuatro fichas seguidas en horizontal, vertical o diagonal.
-• Tres en Línea (Ta-Te-Ti): Partidas rápidas y dinámicas para todas las edades.
-• Mancala (Kalah): El milenario juego africano de siembra y recolección.
-• Senet: El juego de mesa sagrado del Antiguo Egipto.
-• Solitario de Clavijas (Senku): Salta y elimina clavijas hasta dejar una sola.
-• Torre de Hanói: El clásico desafío matemático de traslado de discos.
-• Nim: Clásico juego matemático de equilibrio y eliminación de pilas.
-• Camino Numérico: Desafío de conexión secuencial continua estilo Hidato.
+FIESTA (5)
+Dados Mentirosos, Batalla de Dados, Purrinha, ¿Dónde está el As? y Stop.
 
-🃏 6 JUEGOS DE CARTAS CLÁSICOS:
-• Solitario Klondike: El solitario de cartas más famoso y adictivo del mundo.
-• Solitario Spider: Desafío de ordenamiento de naipes en 10 columnas.
-• Blackjack (Veintiuno): Vence al crupier sumando 21 sin pasarte.
-• Juego de Memoria: Encuentra y empareja todas las cartas ocultas.
-• UnoLike: Juego de descarte por colores y números con cartas de acción y cambio de sentido.
-• Video Poker: Jacks or Better con descarte estratégico y tabla oficial de pagos.
+JUEGA CON OTRAS PERSONAS
+• 27 juegos tienen partidas en red, de 2 a 6 dispositivos.
+• En la misma Wi-Fi sin internet, o desde cualquier lugar con código, sala abierta o partida rápida.
+• Si pierdes la señal, vuelves al mismo lugar.
+• Amigos (opcional): añade por código, mira quién está conectado e invítalo a una sala.
 
-✨ CARACTERÍSTICAS DESTACADAS:
-• 100% Gratis: Sin anuncios molestos, sin banners y sin microtransacciones.
-• 100% Fuera de Línea (Offline): Juega en viajes, aviones o zonas sin cobertura.
-• Modos Versátiles: Juega contra la IA o con amigos en el mismo dispositivo (modo local).
-• Privacidad Absoluta: Tus récords, estadísticas y preferencias se quedan en tu dispositivo.
-• Código Abierto: Desarrollado con Godot 4 bajo la organización ricasolucoes en GitHub.
+EN LA APP
+• Favoritos, búsqueda, perfil con historial, logros y desafíos.
+• Sin registro obligatorio.
+• Disponible en portugués, inglés y español.
 
-¡Descarga PlayTable ahora y disfruta de 22 grandes clásicos en cualquier lugar!
+CASINO SIMULADO
+La app incluye 7 juegos de casino (Ruleta Americana, Keno, Baccarat, Tragamonedas, Rueda de la Fortuna, Dragon Tiger y Video Poker) con monedas ficticias que se obtienen jugando. No hay dinero real, compra de monedas ni premios. La categoría se desbloquea con 10 monedas y exige aceptar un aviso. Ganar en juegos simulados no indica éxito en juegos con dinero real.
+
+PlayTable es de código abierto: github.com/ricasolucoes/PlayTable

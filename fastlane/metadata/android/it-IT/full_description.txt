@@ -1,5 +1,26 @@
-PlayTable è la collezione definitiva di 22 grandi giochi classici da tavolo, carte e logica in un'unica applicazione — 100% gratuita, senza pubblicità e completamente offline!
+PlayTable riunisce 35 giochi da tavolo, di carte e di gruppo in un'unica app gratuita, senza pubblicità e senza acquisti. Tutti i 35 giochi funzionano senza internet e sono sbloccati fin dall'inizio.
 
-Include Dama, Battaglia Navale, Campo Minato, Sudoku, Domino, Backgammon, Reversi (Othello), Ludo, Forza Quattro, Tris (Filetto), Mancala, Senet, Solitario della Pallina, Torre di Hanoi, Nim, Percorso Numerico, Solitario Klondike, Solitario Spider, Blackjack 21, Gioco della Memoria, UnoLike e Video Poker.
+TAVOLO E LOGICA (17)
+Dama, Scacchi, Battaglia navale, Forza 4, Solitario a pioli, Campo minato, Domino, Ludo, Reversi, Mancala, Backgammon, Sudoku, Percorso numerico, Senet, Torri di Hanoi, Nim e Tris.
 
-100% offline, zero pubblicità, supporto a Google Play Games Sidekick e multiplayer locale sullo stesso dispositivo. Open source su GitHub (ricasolucoes).
+CARTE (13)
+Solitario Klondike, Solitario Spider, Memory, Blackjack 21, Carte dei colori, Poker Texas Hold'em, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife e Sette e mezzo.
+
+GRUPPO (5)
+Dadi bugiardi, Battaglia di dadi, Purrinha, Dov'è l'Asso? e Stop.
+
+GIOCA CON ALTRI
+• 27 giochi hanno partite in rete, da 2 a 6 dispositivi.
+• Sulla stessa Wi-Fi senza internet, o da qualsiasi luogo con codice, stanza aperta o partita veloce.
+• Se perdi il segnale, torni allo stesso posto.
+• Amici (facoltativo): aggiungi con un codice, guarda chi è online e invita in una stanza.
+
+NELL'APP
+• Preferiti, ricerca, profilo con cronologia, obiettivi e sfide.
+• Nessuna registrazione obbligatoria.
+• Disponibile in portoghese, inglese e spagnolo.
+
+CASINÒ SIMULATO
+L'app include 7 giochi da casinò (Roulette americana, Keno, Baccarat, Slot, Ruota della fortuna, Dragon Tiger e Video Poker) con monete fittizie ottenute giocando. Non ci sono denaro reale, acquisto di monete né premi. La categoria si sblocca con 10 monete e richiede di accettare un avviso. Vincere nei giochi simulati non indica successo nel gioco con denaro reale.
+
+PlayTable è open source: github.com/ricasolucoes/PlayTable

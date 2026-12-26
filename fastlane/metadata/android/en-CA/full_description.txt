@@ -1,40 +1,26 @@
-PlayTable brings together 22 classic board games, card games and logic puzzles to play offline on your phone or tablet. Checkers, Dominoes, Sudoku, Minesweeper, Solitaire and more in one app, with no ads or in-app purchases.
+PlayTable brings 35 board, card and party games into one free app, with no ads and no purchases. All 35 games work without internet and are unlocked from the start.
 
-Explore the games, complete daily and weekly challenges, and track achievements, levels and personal records in your local profile. All 22 games are available from the start, without unlocking them with XP.
+BOARD AND PUZZLE (17)
+Checkers, Chess, Battleship, Four in a Row, Peg Solitaire, Minesweeper, Dominoes, Ludo, Reversi, Mancala, Backgammon, Sudoku, Number Path, Senet, Tower of Hanoi, Nim and Tic-Tac-Toe.
 
-Play solo or use local modes in supported games. Tic-Tac-Toe, Connect Four and Reversi also offer optional online matches using room codes; only this mode needs internet.
+CARDS (13)
+Klondike Solitaire, Spider Solitaire, Memory, Blackjack 21, Color Cards, Texas Hold'em Poker, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife and Seven and a Half.
 
-🎲 16 CLASSIC BOARD & LOGIC GAMES:
-• Checkers (Draughts): Classic 8x8 board with king promotion and mandatory captures.
-• Battleship: 10x10 radar and fleet grids with intelligent Hunt & Target AI.
-• Minesweeper: Legendary logic puzzle featuring safe first clicks and flag placement.
-• Sudoku: Pure 9x9 logic grids with pencil notes and real-time conflict checking.
-• Dominoes: Traditional double-six 28-tile game with classic draw and blocking rules.
-• Backgammon: Classic 24-point board, bearing off, checker hits, and 3D dice rolling.
-• Reversi (Othello): Strategic piece flipping powered by advanced Minimax algorithms.
-• Ludo: Fun 4-token race track for quick matches and casual strategy.
-• Connect Four (4 in a Row): Drop chips and connect 4 horizontally, vertically, or diagonally.
-• Tic-Tac-Toe: Fast, crisp matches against adaptive AI or with a friend.
-• Mancala (Kalah): The ancient African pit and pebble sowing strategy game.
-• Senet: Explore the oldest known board game from Ancient Egypt.
-• Peg Solitaire: The timeless cross-shaped board puzzle of jumping and clearing pegs.
-• Tower of Hanoi: The classic mathematical disc-stacking puzzle.
-• Nim: Deep mathematical strategy game of stone pile management.
-• Number Path: Engaging sequential path puzzle (Hidato / Numbrix style).
+PARTY (5)
+Liar's Dice, Dice Battle, Purrinha, Where's the Ace? and Stop.
 
-🃏 6 TIMELESS CARD GAMES:
-• Klondike Solitaire: The world's most beloved single-player card game.
-• Spider Solitaire: High-challenge multi-column deck sequencing.
-• Blackjack (21): Face the dealer, double down, and hit 21 without busting.
-• Memory Match: Train and sharpen visual recall by matching hidden pairs.
-• UnoLike: Fast-paced shedding game with color matching, Skips, Reverses, and Wilds.
-• Video Poker: Classic Jacks or Better machine with strategic discard and payouts.
+PLAY WITH OTHERS
+• 27 games have network matches, from 2 to 6 devices.
+• On the same Wi-Fi without internet, or from anywhere by room code, open room or quick match.
+• If you lose signal, you return to the same seat.
+• Friends (optional): add by code, see who is online and invite them to a room.
 
-✨ TOP HIGHLIGHTS:
-• 100% Free: No ads, no popups, no subscriptions, and no microtransactions.
-• 100% Offline: Zero data usage — perfect for flights, commutes, and road trips.
-• Multiple Modes: Play solo against smart AI or challenge friends locally on the same device.
-• Local Stats & Privacy: All win streaks, personal bests, and records stay strictly on your device.
-• Open Source: Proudly built with Godot 4 and maintained by the ricasolucoes GitHub community.
+IN THE APP
+• Favorites, search, profile with history, achievements and challenges.
+• No sign-up required.
+• Available in Portuguese, English and Spanish.
 
-Download PlayTable today and carry a complete arcade of 22 classic games in your pocket!
+SIMULATED CASINO
+The app includes 7 casino games (American Roulette, Keno, Baccarat, Slots, Wheel of Fortune, Dragon Tiger and Video Poker) with fictional coins earned by playing. There is no real money, no coin purchase and no prizes. The category unlocks with 10 coins and requires accepting a notice. Winning in simulated games does not indicate success in real-money gambling.
+
+PlayTable is open source: github.com/ricasolucoes/PlayTable

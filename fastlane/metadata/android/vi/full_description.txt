@@ -1,5 +1,26 @@
-PlayTable là bộ sưu tập đỉnh cao gồm 22 trò chơi cờ, bài và giải đố kinh điển trong một ứng dụng duy nhất — 100% miễn phí, hoàn toàn không có quảng cáo và chơi ngoại tuyến không cần mạng!
+PlayTable gom 35 trò chơi bàn cờ, bài và tiệc trong một ứng dụng miễn phí, không quảng cáo, không mua hàng. Cả 35 trò đều chơi được không cần internet và mở khóa ngay từ đầu.
 
-Bao gồm: Cờ đam, Bắn tàu (Battleship), Dò mìn (Minesweeper), Sudoku, Domino, Cờ tào cáo (Backgammon), Cờ lật (Reversi/Othello), Cờ cá ngựa (Ludo), Nối 4 (Connect 4), Cờ ca-rô (Tic-Tac-Toe), Ô ăn quan (Mancala), Senet, Peg Solitaire, Tháp Hà Nội, Nim, Đường dẫn số, Xếp bài Solitaire (Klondike), Spider Solitaire, Xì dách (Blackjack 21), Lật hình ghi nhớ, UnoLike và Video Poker.
+BÀN CỜ VÀ TRÍ TUỆ (17)
+Cờ đam, Cờ vua, Bắn tàu, Bốn quân một hàng, Cờ một người, Dò mìn, Domino, Cờ cá ngựa, Cờ lật, Ô ăn quan (Mancala), Backgammon, Sudoku, Đường số, Senet, Tháp Hà Nội, Nim và Cờ ca-rô 3x3.
 
-Chơi mượt mà không tốn dung lượng mạng, mã nguồn mở trên GitHub (ricasolucoes).
+BÀI (13)
+Xếp bài Klondike, Xếp bài Nhện, Lật hình ghi nhớ, Blackjack 21, Bài màu, Poker Texas Hold'em, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife và Bảy rưỡi.
+
+TIỆC (5)
+Xúc xắc nói dối, Đấu xúc xắc, Purrinha, Quân Át ở đâu? và Stop.
+
+CHƠI CÙNG NGƯỜI KHÁC
+• 27 trò có ván chơi qua mạng, từ 2 đến 6 thiết bị.
+• Cùng Wi-Fi không cần internet, hoặc từ mọi nơi bằng mã phòng, phòng mở hay ghép nhanh.
+• Mất tín hiệu, bạn vẫn quay lại đúng chỗ.
+• Bạn bè (tùy chọn): thêm bằng mã, xem ai đang trực tuyến và mời vào phòng.
+
+TRONG ỨNG DỤNG
+• Yêu thích, tìm kiếm, hồ sơ có lịch sử, thành tích và thử thách.
+• Không bắt buộc đăng ký.
+• Có tiếng Bồ Đào Nha, tiếng Anh và tiếng Tây Ban Nha.
+
+SÒNG BÀI MÔ PHỎNG
+Ứng dụng có 7 trò sòng bài (Roulette Mỹ, Keno, Baccarat, Máy đánh bạc, Vòng quay may mắn, Dragon Tiger và Video Poker) dùng xu ảo kiếm được khi chơi. Không có tiền thật, không bán xu, không có giải thưởng. Mục này mở bằng 10 xu và yêu cầu chấp nhận thông báo. Thắng ở trò mô phỏng không cho thấy sẽ thắng khi chơi bằng tiền thật.
+
+PlayTable là mã nguồn mở: github.com/ricasolucoes/PlayTable

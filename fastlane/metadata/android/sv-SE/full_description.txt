@@ -1,5 +1,26 @@
-PlayTable är den kompletta samlingen med 22 klassiska brädspel, kortspel och logikpussel — 100% gratis, reklamfritt och helt offline!
+PlayTable samlar 35 bräd-, kort- och festspel i en gratis app utan annonser och utan köp. Alla 35 spel fungerar utan internet och är upplåsta från början.
 
-Innehåller Dam, Sänka skepp, Röj, Sudoku, Domino, Backgammon, Othello (Reversi), Fia med knuff (Ludo), Fyra i rad, Tre i rad, Kalaha (Mancala), Senet, Peg Solitaire, Tornen i Hanoi, Nim, Nummerväg, Harpan (Klondike Solitaire), Spindeln, Blackjack 21, Minnesspel, UnoLike och Video Poker.
+BRÄDE OCH PUSSEL (17)
+Dam, Schack, Sänka skepp, Fyra i rad, Solitär med pinnar, Minröj, Domino, Ludo, Reversi, Mancala, Backgammon, Sudoku, Sifferstigen, Senet, Tornen i Hanoi, Nim och Tre i rad.
 
-Kräver inget internet och har inga köp i appen. Open source på GitHub (ricasolucoes).
+KORT (13)
+Klondike-patiens, Spider-patiens, Memory, Blackjack 21, Färgkort, Texas Hold'em-poker, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife och Sju och en halv.
+
+FEST (5)
+Bluffärningar, Tärningsstrid, Purrinha, Var är esset? och Stop.
+
+SPELA MED ANDRA
+• 27 spel har nätverksmatcher med 2 till 6 enheter.
+• På samma Wi-Fi utan internet, eller varifrån som helst med rumskod, öppet rum eller snabbmatch.
+• Tappar du signalen kommer du tillbaka till samma plats.
+• Vänner (valfritt): lägg till med kod, se vem som är online och bjud in till ett rum.
+
+I APPEN
+• Favoriter, sökning, profil med historik, prestationer och utmaningar.
+• Ingen registrering krävs.
+• Finns på portugisiska, engelska och spanska.
+
+SIMULERAT KASINO
+Appen har 7 kasinospel (amerikansk roulette, Keno, Baccarat, spelautomater, lyckohjul, Dragon Tiger och Video Poker) med låtsasmynt som man får genom att spela. Det finns inga riktiga pengar, inga myntköp och inga priser. Kategorin låses upp med 10 mynt och kräver att man godkänner ett meddelande. Att vinna i simulerade spel säger inget om framgång i spel om riktiga pengar.
+
+PlayTable har öppen källkod: github.com/ricasolucoes/PlayTable

@@ -1,1 +1,26 @@
-PlayTable est la collection ultime de 22 jeux de société, jeux de cartes et casse-têtes classiques — 100% gratuit, sans pub et hors-ligne ! (Dames, Bataille Navale, Démineur, Sudoku, Dominos, Backgammon, Reversi, Ludo, Puissance 4, Solitaire Klondike, Solitaire Spider, Blackjack 21, Vidéo Poker et plus). Sans pub, sans internet, open source ricasolucoes.
+PlayTable réunit 35 jeux de plateau, de cartes et d'ambiance dans une seule application gratuite, sans publicité ni achats. Les 35 jeux fonctionnent sans internet et sont débloqués dès le début.
+
+PLATEAU ET RÉFLEXION (17)
+Dames, Échecs, Bataille navale, Puissance 4, Solitaire à pions, Démineur, Dominos, Petits chevaux (Ludo), Reversi, Mancala, Backgammon, Sudoku, Chemin numérique, Senet, Tours de Hanoï, Nim et Morpion.
+
+CARTES (13)
+Solitaire Klondike, Solitaire Spider, Jeu de mémoire, Blackjack 21, Cartes des couleurs, Poker Texas Hold'em, Truco Paulista, Truco Mineiro, Fodinha, Buraco, Cacheta, Pife et Sept et demi.
+
+AMBIANCE (5)
+Dés menteurs, Bataille de dés, Purrinha, Où est l'As ? et Stop.
+
+JOUEZ À PLUSIEURS
+• 27 jeux proposent des parties en réseau, de 2 à 6 appareils.
+• Sur le même Wi-Fi sans internet, ou de n'importe où avec un code, un salon ouvert ou une partie rapide.
+• En cas de perte de signal, vous retrouvez la même place.
+• Amis (facultatif) : ajoutez par code, voyez qui est en ligne et invitez dans un salon.
+
+DANS L'APPLICATION
+• Favoris, recherche, profil avec historique, succès et défis.
+• Aucune inscription obligatoire.
+• Disponible en portugais, anglais et espagnol.
+
+CASINO SIMULÉ
+L'application comprend 7 jeux de casino (Roulette américaine, Keno, Baccarat, Machines à sous, Roue de la fortune, Dragon Tiger et Video Poker) avec des pièces fictives gagnées en jouant. Il n'y a ni argent réel, ni achat de pièces, ni prix. La catégorie se débloque avec 10 pièces et demande d'accepter un avertissement. Gagner à des jeux simulés n'indique pas une réussite aux jeux d'argent réel.
+
+PlayTable est open source : github.com/ricasolucoes/PlayTable
