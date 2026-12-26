@@ -78,3 +78,4 @@ graph TD
 - [ ] **Efeitos Sonoros (SFX):** Sons procedurais ou livres de royalties (colocação de peças, virada de cartas, vitória e derrota).
 - [ ] **Distribuição Open Source:** Publicação nas lojas e repositórios livres (F-Droid, GitHub Releases e APK direto).
 - [ ] **Suporte iOS (Xcode):** Exportação para macOS/iOS via Mac host.
+- [ ] **Ideia para a Coreia do Sul (KR)** — Avaliar uma edição do PlayTable só com jogos de mesa, sem cassino nem outras simulações de apostas. Manter a edição dos demais países intacta. Excluir da compilação regional os modos restritos, recursos, atalhos e convites para essas partidas. Testar também offline, com outros idiomas e com partidas salvas. Antes de solicitar a distribuição em KR, confirmar com as lojas a forma de entrega regional, revisar a ficha e verificar as exigências de classificação do GRAC. Manter KR fora da distribuição até a aprovação.
