@@ -23,4 +23,4 @@ NELL'APP
 CASINÒ SIMULATO
 L'app include 7 giochi da casinò (Roulette americana, Keno, Baccarat, Slot, Ruota della fortuna, Dragon Tiger e Video Poker) con monete fittizie ottenute giocando. Non ci sono denaro reale, acquisto di monete né premi. La categoria si sblocca con 10 monete e richiede di accettare un avviso. Vincere nei giochi simulati non indica successo nel gioco con denaro reale.
 
-PlayTable è open source: github.com/ricasolucoes/PlayTable
+PlayTable è open source: github.com/ricagames-studio/PlayTable

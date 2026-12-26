@@ -23,4 +23,4 @@ Klondike 接龙、蜘蛛纸牌、记忆翻牌、21点、彩色纸牌、德州扑
 模拟娱乐场
 应用内含7款娱乐场游戏（美式轮盘、基诺、百家乐、老虎机、幸运轮、龙虎和视频扑克），使用通过游玩获得的虚拟币。没有真钱、不出售游戏币、没有奖品。该分类需10枚币解锁并同意提示。在模拟游戏中获胜不代表在真钱博彩中能成功。
 
-PlayTable 为开源项目： github.com/ricasolucoes/PlayTable
+PlayTable 为开源项目： github.com/ricagames-studio/PlayTable

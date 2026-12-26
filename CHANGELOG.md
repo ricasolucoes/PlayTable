@@ -7,11 +7,11 @@
 - [ ] **Overlay de vitória de 3 s com o Veo** — só se o orçamento do APK sobreviver ao lote acima; senão vai para `fastlane/` com `.gdignore`
 - [ ] **Os 70 ids vazios em `core/configs/play_games_ids.json`** — só o Play Console resolve
 
-## [Unreleased](https://github.com/ricasolucoes/PlayTable/compare/v0.14.0...develop)
+## [Unreleased](https://github.com/ricagames-studio/PlayTable/compare/v0.14.0...develop)
 
 ---
 
-## [v0.14.0 (2026-12-25)](https://github.com/ricasolucoes/PlayTable/compare/v0.13.0...v0.14.0)
+## [v0.14.0 (2026-12-25)](https://github.com/ricagames-studio/PlayTable/compare/v0.13.0...v0.14.0)
 
 ### 🎨 Melhorias
 
@@ -43,7 +43,7 @@
 
 ---
 
-## [v0.13.0 (2026-12-24)](https://github.com/ricasolucoes/PlayTable/compare/v0.12.0...v0.13.0)
+## [v0.13.0 (2026-12-24)](https://github.com/ricagames-studio/PlayTable/compare/v0.12.0...v0.13.0)
 
 ### 🎨 Melhorias
 
@@ -57,7 +57,7 @@
 
 ---
 
-## [v0.12.0 (2026-12-22)](https://github.com/ricasolucoes/PlayTable/compare/v0.11.1...v0.12.0)
+## [v0.12.0 (2026-12-22)](https://github.com/ricagames-studio/PlayTable/compare/v0.11.1...v0.12.0)
 
 ### ✨ Novidades
 
@@ -97,7 +97,7 @@
 
 ---
 
-## [v0.11.1 (2026-12-20)](https://github.com/ricasolucoes/PlayTable/compare/v0.11.0...v0.11.1)
+## [v0.11.1 (2026-12-20)](https://github.com/ricagames-studio/PlayTable/compare/v0.11.0...v0.11.1)
 
 - Em Damas, o tabuleiro destaca as capturas obrigatórias e limpa a seleção ao reiniciar durante um arraste.
 - Em partidas locais para duas pessoas, o painel de resultados oferece uma nova partida sem sugerir avanço de nível. Empates deixam de repetir o título.
@@ -105,7 +105,7 @@
 
 ---
 
-## [v0.11.0 (2026-12-20)](https://github.com/ricasolucoes/PlayTable/compare/v0.10.1...v0.11.0)
+## [v0.11.0 (2026-12-20)](https://github.com/ricagames-studio/PlayTable/compare/v0.10.1...v0.11.0)
 
 ### ✨ Novidades
 
@@ -133,7 +133,7 @@
 
 ---
 
-## [v0.10.1 (2026-12-15)](https://github.com/ricasolucoes/PlayTable/compare/ios-v0.9.2...v0.10.1)
+## [v0.10.1 (2026-12-15)](https://github.com/ricagames-studio/PlayTable/compare/ios-v0.9.2...v0.10.1)
 
 ### ✨ Novidades
 
@@ -166,7 +166,7 @@
 
 ---
 
-## [v0.9.2 (2026-09-22)](https://github.com/ricasolucoes/PlayTable/compare/v0.9.1...ios-v0.9.2)
+## [v0.9.2 (2026-09-22)](https://github.com/ricagames-studio/PlayTable/compare/v0.9.1...ios-v0.9.2)
 
 ### ✨ Novidades
 
@@ -191,7 +191,7 @@
 
 ---
 
-## [v0.9.1 (2026-09-08)](https://github.com/ricasolucoes/PlayTable/compare/v0.9.0...v0.9.1)
+## [v0.9.1 (2026-09-08)](https://github.com/ricagames-studio/PlayTable/compare/v0.9.0...v0.9.1)
 
 ### ✨ Novidades
 
@@ -214,7 +214,7 @@
 
 ---
 
-## [v0.9.0 (2026-09-06)](https://github.com/ricasolucoes/PlayTable/compare/v0.8.1...v0.9.0)
+## [v0.9.0 (2026-09-06)](https://github.com/ricagames-studio/PlayTable/compare/v0.8.1...v0.9.0)
 
 ### ✨ Novidades
 
@@ -244,7 +244,7 @@
 
 ---
 
-## [v0.8.1 (2026-09-06)](https://github.com/ricasolucoes/PlayTable/compare/v0.8.0...v0.8.1)
+## [v0.8.1 (2026-09-06)](https://github.com/ricagames-studio/PlayTable/compare/v0.8.0...v0.8.1)
 
 ### 🐛 Correções
 
@@ -256,7 +256,7 @@
 
 ---
 
-## [v0.8.0 (2026-09-06)](https://github.com/ricasolucoes/PlayTable/compare/v0.7.0...v0.8.0)
+## [v0.8.0 (2026-09-06)](https://github.com/ricagames-studio/PlayTable/compare/v0.7.0...v0.8.0)
 
 ### ✨ Novidades
 
@@ -326,7 +326,7 @@
 
 ---
 
-## [v0.7.0 (2026-08-31)](https://github.com/ricasolucoes/PlayTable/compare/v0.6.0...v0.7.0)
+## [v0.7.0 (2026-08-31)](https://github.com/ricagames-studio/PlayTable/compare/v0.6.0...v0.7.0)
 
 ### ✨ Novidades
 
@@ -400,7 +400,7 @@
 
 ---
 
-## [v0.6.0 (2026-08-27)](https://github.com/ricasolucoes/PlayTable/compare/v0.5.0...v0.6.0)
+## [v0.6.0 (2026-08-27)](https://github.com/ricagames-studio/PlayTable/compare/v0.5.0...v0.6.0)
 
 ### ✨ Novidades
 
@@ -450,7 +450,7 @@
 
 ---
 
-## [v0.5.0 (2026-08-26)](https://github.com/ricasolucoes/PlayTable/compare/v0.4.0...v0.5.0)
+## [v0.5.0 (2026-08-26)](https://github.com/ricagames-studio/PlayTable/compare/v0.4.0...v0.5.0)
 
 ### ✨ Novidades
 
@@ -485,7 +485,7 @@
 - [x] **Tipo de retorno em todas as funções** — eram 41 sem declarar, agora zero. Declarar o retorno destravou a inferência rio abaixo: `shared/` foi de 66% para 95% tipado sem escrever um tipo à mão
 - [x] **Os 70 `@onready` ganharam tipo** — `:=` não serve neles: inferiria `Node` e quebraria o acesso aos membros da subclasse. O tipo real saiu da própria cena, lendo os `.tscn`. Os casos que sobravam vinham de `Grid2D.get_cell()`, que devolve `Variant`, e foram anotados com o tipo que o código já assumia. O parser reprovou 16 dessas anotações de primeira, todas em `MinesweeperRules`, onde eu tinha escrito `int` sobre um `Dictionary` — exatamente o erro que a tipagem existe para expor
 - [x] **39 constantes `preload` mortas** em 20 arquivos, todas duplicando classes que já têm `class_name` e nenhuma usada uma única vez
-- [x] **Os links do CHANGELOG estavam quebrados** — apontavam para `github.com/ricardosierra/PlayTable`, que responde *Repository not found*. O repositório é `ricasolucoes/PlayTable`, e os seis links de comparação de versão não abriam
+- [x] **Os links do CHANGELOG estavam quebrados** — apontavam para `github.com/ricagames-studio/PlayTable`, que responde *Repository not found*. O repositório é `ricagames-studio/PlayTable`, e os seis links de comparação de versão não abriam
 
 - [x] **Framework de jogadores e rede removido** — `IPlayerController`, `HumanPlayerController`, `AIPlayerController`, `RemotePlayerController`, `TurnManager`, `Player` e `GameAction` somavam 235 linhas e nenhum dos 16 jogos instanciava qualquer uma delas; os dois únicos usos do identificador `Player` fora do `core_engine` eram comentários. Pior que o peso morto: `test_core_systems.gd` cobria `TurnManager` e `GameAction` com dez testes, então parte da suíte verde falava de código que o aplicativo não executa. Saiu junto, com `ConnectFourBoardVisual.gd`, que ninguém referenciava
 - [x] **O Quatro em Linha tinha duas implementações completas das mesmas regras** — a cena usava `ConnectFourBoard` e `ConnectFourAI`; a suíte exercitava `ConnectFourRules`, que ninguém chamava. Ficou o `ConnectFourRules`, melhor nos dois pontos onde diferiam: clona o grid para simular em vez de escrever em `board.grid` e desfazer depois — o próprio `ConnectFourAI` trazia um *"WARNING: Simulates moves by directly mutating board.grid"* no cabeçalho — e tem a preferência pela coluna central que faltava. `ROWS` e `COLS` eram declarados em cinco arquivos e `CELL_SIZE` em três, com o raio do furo sob dois nomes para o mesmo `34.0`
@@ -499,7 +499,7 @@
 - [x] **Engine migrada para o Godot 4.7.2** — `config/features` saiu de `4.3`, que ja nao correspondia ao editor em uso (o `Godot.app` da raiz e 4.6 e a CI fixava `4.6.3-stable`), e passou a declarar `4.7`. O pin da CI foi para `4.7.2-stable` e o template de build Android foi reinstalado a partir da `android_source.zip` da versao nova, que sobe `compileSdk` e `targetSdk` para 36 e exige JDK 17. A suite inteira roda na engine nova sem uma linha alterada: 404 testes, 398 passando, 6 pending de layout que ja existiam
 
 
-## [v0.4.0 (2026-08-24)](https://github.com/ricasolucoes/PlayTable/compare/v0.3.0...v0.4.0)
+## [v0.4.0 (2026-08-24)](https://github.com/ricagames-studio/PlayTable/compare/v0.3.0...v0.4.0)
 
 ### ✨ Novidades
 
@@ -543,7 +543,7 @@
 - [x] **Nomes dos jogos nunca são traduzidos** — *resolvido na v0.7.0 (`977aa1f`)* — o `GameCatalog` aponta para chaves `GAME_DESC_*` que não existem no `translations.csv`, enquanto o CSV traz 16 chaves `GAME_*` com o nome de cada jogo que ninguém consome: `MenuTabuleiro` e `MenuCartas` montam o botão com `game.title`, texto fixo em português
 - [x] **`KlondikeRules.can_place_on_foundation` não confere o naipe na fundação vazia** — *resolvido na v0.5.0 (`195bcc9`)* — aceita qualquer ás em qualquer uma das quatro. Só não vira bug porque `KlondikeGame` confere `card.suit == req_suit` antes de chamar
 
-## [v0.3.0 (2026-08-23)](https://github.com/ricasolucoes/PlayTable/compare/v0.2.1...v0.3.0)
+## [v0.3.0 (2026-08-23)](https://github.com/ricagames-studio/PlayTable/compare/v0.2.1...v0.3.0)
 
 ### 🎨 Melhorias
 
@@ -554,7 +554,7 @@
 - [x] **Migração para Godot 4.6** — a 4.3 não tem como ser compilada no buildserver do F-Droid: o Debian trixie de lá só oferece JDK 21 e 25, o Godot exige exatamente o 17 em todas as versões, e o Gradle 8.2 que a 4.3 carrega sequer roda em Java 21 (suporte veio no 8.5). A 4.6 traz Gradle 8.11.1 e AGP 8.6.1, que rodam em 21. Os 70 scripts e 27 cenas importaram e exportaram sem uma única alteração em `project.godot` ou `export_presets.cfg`
 - [x] **Arquivos `.uid` versionados** — o Godot 4.4+ passou a identificar cada script por UID em vez de caminho; os 70 arquivos entram no versionamento, como a documentação do Godot exige, para que mover um script não quebre as referências
 
-## [v0.2.1 (2026-08-22)](https://github.com/ricasolucoes/PlayTable/compare/v0.2.0...v0.2.1)
+## [v0.2.1 (2026-08-22)](https://github.com/ricagames-studio/PlayTable/compare/v0.2.0...v0.2.1)
 
 ### 🐛 Correções
 
@@ -569,7 +569,7 @@
 - [x] **Keystore de release removida do histórico** — a chave privada de assinatura estava versionada e publicamente acessível no GitHub e no GitLab, com a senha em claro no `build_apk.sh`. Histórico reescrito com `git filter-repo`, senha redigida e chave marcada como comprometida. Os SHAs de todos os commits mudaram e as tags foram recriadas
 - [x] **`build_apk.sh`** — export sempre sem assinatura; assinatura virou passo separado com `apksigner`, usando `KEYSTORE_PATH` (fora do repositório) e `KEYSTORE_PASSWORD` via ambiente
 
-## [v0.2.0 (2026-08-19)](https://github.com/ricasolucoes/PlayTable/compare/v0.1.0...v0.2.0)
+## [v0.2.0 (2026-08-19)](https://github.com/ricagames-studio/PlayTable/compare/v0.1.0...v0.2.0)
 
 ### ✨ Novidades
 
@@ -600,7 +600,7 @@
 
 ---
 
-## [v0.1.0 (2026-08-18)](https://github.com/ricasolucoes/PlayTable/releases/tag/v0.1.0)
+## [v0.1.0 (2026-08-18)](https://github.com/ricagames-studio/PlayTable/releases/tag/v0.1.0)
 
 ### ✨ Novidades
 

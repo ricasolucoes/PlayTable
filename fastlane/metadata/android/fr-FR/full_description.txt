@@ -23,4 +23,4 @@ DANS L'APPLICATION
 CASINO SIMULÉ
 L'application comprend 7 jeux de casino (Roulette américaine, Keno, Baccarat, Machines à sous, Roue de la fortune, Dragon Tiger et Video Poker) avec des pièces fictives gagnées en jouant. Il n'y a ni argent réel, ni achat de pièces, ni prix. La catégorie se débloque avec 10 pièces et demande d'accepter un avertissement. Gagner à des jeux simulés n'indique pas une réussite aux jeux d'argent réel.
 
-PlayTable est open source : github.com/ricasolucoes/PlayTable
+PlayTable est open source : github.com/ricagames-studio/PlayTable

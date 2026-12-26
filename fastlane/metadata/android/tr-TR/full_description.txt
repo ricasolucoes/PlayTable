@@ -23,4 +23,4 @@ UYGULAMADA
 SİMÜLASYON KUMARHANE
 Uygulamada, oynayarak kazanılan kurgusal jetonlarla 7 kumarhane oyunu (Amerikan Ruleti, Keno, Bakara, Slot, Çarkıfelek, Dragon Tiger ve Video Poker) bulunur. Gerçek para, jeton satışı veya ödül yoktur. Bu bölüm 10 jetonla açılır ve bir uyarının kabul edilmesini gerektirir. Simülasyon oyunlarında kazanmak, gerçek paralı oyunlarda başarı anlamına gelmez.
 
-PlayTable açık kaynaklıdır: github.com/ricasolucoes/PlayTable
+PlayTable açık kaynaklıdır: github.com/ricagames-studio/PlayTable

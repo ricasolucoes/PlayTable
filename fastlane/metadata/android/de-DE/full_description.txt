@@ -23,4 +23,4 @@ IN DER APP
 SIMULIERTES CASINO
 Die App enthält 7 Casinospiele (Amerikanisches Roulette, Keno, Baccarat, Spielautomaten, Glücksrad, Dragon Tiger und Video Poker) mit fiktiven Münzen, die man durch Spielen erhält. Es gibt kein echtes Geld, keinen Münzkauf und keine Preise. Die Kategorie wird mit 10 Münzen freigeschaltet und erfordert die Bestätigung eines Hinweises. Gewinne in simulierten Spielen bedeuten keinen Erfolg beim Glücksspiel mit echtem Geld.
 
-PlayTable ist Open Source: github.com/ricasolucoes/PlayTable
+PlayTable ist Open Source: github.com/ricagames-studio/PlayTable

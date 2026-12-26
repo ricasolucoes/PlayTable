@@ -23,4 +23,4 @@ IN THE APP
 SIMULATED CASINO
 The app includes 7 casino games (American Roulette, Keno, Baccarat, Slots, Wheel of Fortune, Dragon Tiger and Video Poker) with fictional coins earned by playing. There is no real money, no coin purchase and no prizes. The category unlocks with 10 coins and requires accepting a notice. Winning in simulated games does not indicate success in real-money gambling.
 
-PlayTable is open source: github.com/ricasolucoes/PlayTable
+PlayTable is open source: github.com/ricagames-studio/PlayTable

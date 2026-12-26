@@ -23,4 +23,4 @@ PlayTable은 보드, 카드, 파티 게임 35종을 담은 무료 앱입니다. 
 시뮬레이션 카지노
 플레이로 얻는 가상 코인을 쓰는 카지노 게임 7종(아메리칸 룰렛, 키노, 바카라, 슬롯, 행운의 바퀴, 드래곤 타이거, 비디오 포커)이 있습니다. 실제 돈, 코인 판매, 상품은 없습니다. 코인 10개로 열리며 안내문에 동의해야 합니다. 시뮬레이션 게임의 승리는 실제 돈 도박의 성공을 뜻하지 않습니다.
 
-PlayTable은 오픈 소스입니다: github.com/ricasolucoes/PlayTable
+PlayTable은 오픈 소스입니다: github.com/ricagames-studio/PlayTable

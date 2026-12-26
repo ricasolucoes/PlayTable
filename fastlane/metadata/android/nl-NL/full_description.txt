@@ -23,4 +23,4 @@ IN DE APP
 GESIMULEERD CASINO
 De app bevat 7 casinospellen (Amerikaans roulette, Keno, Baccarat, Gokkasten, Rad van fortuin, Dragon Tiger en Video Poker) met fictieve munten die je verdient door te spelen. Er is geen echt geld, geen aankoop van munten en er zijn geen prijzen. De categorie ontgrendelt met 10 munten en vraagt om een melding te accepteren. Winnen in gesimuleerde spellen zegt niets over succes bij gokken met echt geld.
 
-PlayTable is open source: github.com/ricasolucoes/PlayTable
+PlayTable is open source: github.com/ricagames-studio/PlayTable

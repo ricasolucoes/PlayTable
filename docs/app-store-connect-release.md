@@ -3,7 +3,7 @@
 O projeto da Apple está associado exclusivamente à equipe **Sierra Tecnologia
 LTDA**, Team ID `28X7P94SF5`. O App ID é `org.playtable.app` e o registro
 criado no App Store Connect é o app `PlayTable` (ID `6814064617`). Este
-repositório continua em `github.com/ricasolucoes/PlayTable`; não há relação
+repositório continua em `github.com/ricagames-studio/PlayTable`; não há relação
 com a organização Banlek.
 
 ## O que o workflow faz
@@ -29,7 +29,7 @@ Fastlane.
 
 ## Secrets do GitHub
 
-Configure os secrets no repositório `ricasolucoes/PlayTable` — nunca versiona
+Configure os secrets no repositório `ricagames-studio/PlayTable` — nunca versiona
 arquivos `.p12`, `.mobileprovision`, `.p8` ou senhas:
 
 | Secret | Conteúdo |

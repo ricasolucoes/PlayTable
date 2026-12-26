@@ -23,4 +23,4 @@ I APPEN
 SIMULERAT KASINO
 Appen har 7 kasinospel (amerikansk roulette, Keno, Baccarat, spelautomater, lyckohjul, Dragon Tiger och Video Poker) med låtsasmynt som man får genom att spela. Det finns inga riktiga pengar, inga myntköp och inga priser. Kategorin låses upp med 10 mynt och kräver att man godkänner ett meddelande. Att vinna i simulerade spel säger inget om framgång i spel om riktiga pengar.
 
-PlayTable har öppen källkod: github.com/ricasolucoes/PlayTable
+PlayTable har öppen källkod: github.com/ricagames-studio/PlayTable

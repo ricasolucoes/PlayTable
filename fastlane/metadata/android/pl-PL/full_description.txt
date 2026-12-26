@@ -23,4 +23,4 @@ W APLIKACJI
 SYMULOWANE KASYNO
 Aplikacja zawiera 7 gier kasynowych (ruletka amerykańska, Keno, Bakarat, automaty, Koło fortuny, Dragon Tiger i Video Poker) na fikcyjne monety zdobywane w grze. Nie ma prawdziwych pieniędzy, zakupu monet ani nagród. Kategoria odblokowuje się za 10 monet i wymaga zaakceptowania komunikatu. Wygrane w grach symulowanych nie oznaczają sukcesu w grach na prawdziwe pieniądze.
 
-PlayTable ma otwarty kod: github.com/ricasolucoes/PlayTable
+PlayTable ma otwarty kod: github.com/ricagames-studio/PlayTable

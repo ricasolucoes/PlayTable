@@ -23,4 +23,4 @@ DI APLIKASI
 KASINO SIMULASI
 Aplikasi ini memuat 7 game kasino (Roulette Amerika, Keno, Baccarat, Slot, Roda Keberuntungan, Dragon Tiger, dan Video Poker) dengan koin fiktif yang diperoleh dengan bermain. Tidak ada uang asli, pembelian koin, atau hadiah. Kategori ini terbuka dengan 10 koin dan meminta persetujuan atas pemberitahuan. Menang di game simulasi tidak berarti akan berhasil berjudi dengan uang asli.
 
-PlayTable bersumber terbuka: github.com/ricasolucoes/PlayTable
+PlayTable bersumber terbuka: github.com/ricagames-studio/PlayTable

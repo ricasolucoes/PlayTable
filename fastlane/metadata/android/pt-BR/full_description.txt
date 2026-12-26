@@ -23,4 +23,4 @@ NO APP
 CASSINO SIMULADO
 O app inclui 7 jogos de cassino (Roleta Americana, Keno, Baccarat, Caça-níqueis, Roda da Fortuna, Dragon Tiger e Video Poker) com moedas fictícias, obtidas jogando. Não há dinheiro real, compra de moedas nem prêmios. A categoria é liberada com 10 moedas e exige aceitar um aviso. Ganhar em jogos simulados não indica sucesso em jogos com dinheiro real.
 
-PlayTable tem código aberto: github.com/ricasolucoes/PlayTable
+PlayTable tem código aberto: github.com/ricagames-studio/PlayTable

@@ -23,4 +23,4 @@ Klondike 接龍、蜘蛛接龍、記憶翻牌、21點、彩色紙牌、德州撲
 模擬賭場
 應用程式內含7款賭場遊戲（美式輪盤、基諾、百家樂、拉霸機、幸運輪、龍虎和視訊撲克），使用透過遊玩取得的虛擬幣。沒有真錢、不販售遊戲幣、沒有獎品。此分類需10枚幣解鎖並同意提示。在模擬遊戲中獲勝不代表在真錢博弈中能成功。
 
-PlayTable 為開源專案： github.com/ricasolucoes/PlayTable
+PlayTable 為開源專案： github.com/ricagames-studio/PlayTable

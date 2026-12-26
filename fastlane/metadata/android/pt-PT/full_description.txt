@@ -23,4 +23,4 @@ NA APLICAÇÃO
 CASINO SIMULADO
 A aplicação inclui 7 jogos de casino (Roleta Americana, Keno, Bacará, Slot machines, Roda da Sorte, Dragon Tiger e Video Poker) com moedas fictícias obtidas a jogar. Não há dinheiro real, compra de moedas nem prémios. A categoria é desbloqueada com 10 moedas e exige aceitar um aviso. Ganhar em jogos simulados não indica sucesso em jogos a dinheiro.
 
-O PlayTable tem código aberto: github.com/ricasolucoes/PlayTable
+O PlayTable tem código aberto: github.com/ricagames-studio/PlayTable

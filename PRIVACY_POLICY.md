@@ -74,7 +74,7 @@ Os jogos funcionam sem conta e sem dados pessoais. O cassino simulado não é de
 
 **Controlador:** Rica Soluções Tecnologia Ltda. — CNPJ 37.108.077/0001-90 — Rio de Janeiro, RJ, Brasil
 
-**Código do aplicativo:** [github.com/ricasolucoes/PlayTable](https://github.com/ricasolucoes/PlayTable)
+**Código do aplicativo:** [github.com/ricagames-studio/PlayTable](https://github.com/ricagames-studio/PlayTable)
 
 ---
 

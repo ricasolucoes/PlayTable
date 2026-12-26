@@ -23,4 +23,4 @@ TRONG ỨNG DỤNG
 SÒNG BÀI MÔ PHỎNG
 Ứng dụng có 7 trò sòng bài (Roulette Mỹ, Keno, Baccarat, Máy đánh bạc, Vòng quay may mắn, Dragon Tiger và Video Poker) dùng xu ảo kiếm được khi chơi. Không có tiền thật, không bán xu, không có giải thưởng. Mục này mở bằng 10 xu và yêu cầu chấp nhận thông báo. Thắng ở trò mô phỏng không cho thấy sẽ thắng khi chơi bằng tiền thật.
 
-PlayTable là mã nguồn mở: github.com/ricasolucoes/PlayTable
+PlayTable là mã nguồn mở: github.com/ricagames-studio/PlayTable

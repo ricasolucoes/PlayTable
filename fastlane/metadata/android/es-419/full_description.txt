@@ -23,4 +23,4 @@ EN LA APP
 CASINO SIMULADO
 La app incluye 7 juegos de casino (Ruleta Americana, Keno, Baccarat, Tragamonedas, Rueda de la Fortuna, Dragon Tiger y Video Poker) con monedas ficticias que se obtienen jugando. No hay dinero real, compra de monedas ni premios. La categoría se desbloquea con 10 monedas y exige aceptar un aviso. Ganar en juegos simulados no indica éxito en juegos con dinero real.
 
-PlayTable es de código abierto: github.com/ricasolucoes/PlayTable
+PlayTable es de código abierto: github.com/ricagames-studio/PlayTable
